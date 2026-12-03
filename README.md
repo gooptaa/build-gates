@@ -12,12 +12,15 @@ tools such as Webpack, Rollup, esbuild, Vite, and Rspack, test tooling such as
 Jest, and a CLI for target validation and build orchestration. The same target
 and predicate must have the same meaning across these entry points.
 
-**Project status:** Design and planning. The first milestone verifies the
-compile-time import contract in a real consumer build. See the compatibility
-record for evidence as integrations are implemented.
+**Project status:** Foundation prototype. The [RFC-001 fixture](fixtures/consumer/rfc-001/check.mjs)
+tests a packed, declaration-only import in real builds and test runs. The
+compatibility record describes the tested profiles and their limits. Use the
+Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 
 - [Architecture](docs/architecture.md) for workspace layout and package boundaries.
 - [Design seed](docs/design-seed.md) for requirements and proposed mechanisms.
 - [Roadmap](docs/roadmap.md) for the next contribution and release milestones.
 - [Compatibility](docs/compatibility.md) for toolchain results and support status.
 - [Contributing](CONTRIBUTING.md) for development and review.
+
+Build Gates is licensed under [Apache License 2.0](LICENSE).

@@ -10,5 +10,11 @@ both the build with the adapter and the same build with the adapter omitted.
 Use fresh output directories so a failed build cannot be mistaken for a
 successful earlier artifact.
 
-The maintainer still needs to select a project license. Coordinate licensing
-before submitting implementation patches.
+## Local checks
+
+Use the Node version in `.nvmrc`. Run `npm ci` followed by `npm test` from
+the repository root. The RFC-001 check packs the workspace prototype,
+installs it in an isolated consumer, and exercises real build and test tools.
+It also binds a Vite dev server to an ephemeral loopback port for one check.
+
+Contributions are licensed under [Apache License 2.0](LICENSE).

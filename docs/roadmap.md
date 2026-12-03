@@ -8,31 +8,28 @@ technical requirements and proposals. `build-gates` is the GitHub repository
 name and remains a working npm name. The public npm registry returned HTTP 404
 on December 3, 2026. Package ownership and trademark suitability are open.
 
-The maintainer's license choice is pending. Select and record the Node version,
-workspace tooling, lockfile, and CI commands with the first executable fixture,
-so the chosen checks can run from a clean checkout.
+The repository is licensed under [Apache License 2.0](../LICENSE). The npm
+workspace has a lockfile, a pinned Node version in `.nvmrc`, and CI running the
+packed-consumer checks.
 
-## Next work package — RFC-001
+## RFC-001 outcome
 
-Prove the compile-only module contract in a small consumer of a locally packed
-prototype. Read [seed sections 9 and 10](design-seed.md#9-the-fail-loud-compilation-contract)
-before choosing the fixture design.
+The declaration-only package entry passed the proof of concept for TypeScript,
+Webpack, esbuild, strict Rollup, and Jest. The Vite dev server and a Rollup watch
+rebuild were also exercised. Stock Rollup's warning-only behavior produced a
+residual import, so a later Rollup adapter must document and verify the strict
+host profile before claiming support. See the [compatibility record](compatibility.md)
+and [ADR 0001](adr/0001-compile-time-entry-point.md).
 
-1. Create declarations for the compile-time entry point and exercise the
-   consumer's TypeScript resolution using a packed install.
-2. Use a reachable predicate and observable branch markers. Try two explicit
-   targets with a minimal transformer. Confirm the expected marker for each
-   target and inspect emitted artifacts for residual imports and calls.
-3. Run the equivalent production build with the adapter omitted and with it
-   attached to the wrong file type. Require a nonzero exit and check for a
-   shippable artifact. Reject missing and invalid targets with the adapter enabled.
-4. Start with one production bundler and expand the spike to Webpack, Rollup,
-   and esbuild. Probe externalization, optimization and transpile ordering.
-   Record dev, watch and Jest behavior for each profile proposed for support.
-5. Update [compatibility](compatibility.md) with exact versions, commands,
-   diagnostics, and artifact observations. Write an ADR accepting or revising
-   the package-entry design. A successful build with a residual compile-time
-   dependency blocks the affected support claim.
+## Next work package — RFC-002
+
+Specify and implement the shared config and target validation contract. Cover a
+closed, case-sensitive environment set, duplicate and empty sets, and missing
+or unknown targets. Document how hosts supply one explicit target, resolve the
+config, and include both inputs in cache keys. Use the fixture's E2/E3 cases as
+integration controls, and retain the Rollup warning-only case as a documented
+boundary. The subsequent compiler work replaces the fixture rewrite with
+scope-aware transformations.
 
 ## Subsequent milestones
 
@@ -47,7 +44,7 @@ before choosing the fixture design.
    composition, cache isolation, and omission tests for each supported module mode.
 5. **CLI and release workflows.** Add target-matrix validation, diagnostics for
    project setup, and artifact provenance.
-6. **Beta and npm publication.** Resolve license and distribution decisions,
+6. **Beta and npm publication.** Resolve the npm distribution shape,
    verify packed installs in isolated consumers, document supported versions and
    optimizer limits, and meet the seed's beta acceptance criteria.
 
