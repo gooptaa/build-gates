@@ -45,7 +45,9 @@ decorators are not enabled. Modules are parsed as ES modules when they use
   side-effect imports fail.
 - **Calls:** `env('NAME')` with exactly one string literal, or a template
   literal without substitutions, becomes `true` when `NAME` is the target and
-  `false` otherwise. Escapes are compared by value, so `'E3'` is `E3`.
+  `false` otherwise. Escapes are compared by value, so `'E\u0033'` is `E3`.
+  The literal is padded with a space when an adjacent character could join it
+  into one token, as in `env('E3')in obj`.
 - **References:** references are resolved through lexical scope. Shadowing
   declarations, object keys, member names, and unrelated `env` identifiers are
   untouched. References in TypeScript type positions are erased by later
