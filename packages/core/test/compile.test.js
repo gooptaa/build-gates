@@ -13,8 +13,8 @@ function compile(source, { target = 'E3', filename = 'module.ts', ...rest } = {}
   return transform(source, { filename, resolution: { config, target }, ...rest });
 }
 
-/** Collapse whitespace so assertions do not depend on removed-import blank lines. */
-const squash = code => code.replace(/\s+/g, ' ').trim();
+/** Drop removed-import empty statements and collapse whitespace. */
+const squash = code => code.replace(/^;$/gm, '').replace(/\s+/g, ' ').trim();
 
 function diagnostics(source, options) {
   try {
@@ -124,6 +124,22 @@ describe('transform: predicate replacement', () => {
     assert.match(code, /c = true as boolean/);
     assert.match(code, /d = true satisfies boolean/);
     assert.match(code, /e = \[true\/\*\*\/, false\]/);
+  });
+
+  test('keeps statement boundaries where an import is removed', () => {
+    const source = [
+      'foo()',
+      IMPORT.trim(),
+      "[env('E3')].forEach(handle)",
+      'bar()',
+      "import { env as gate } from 'build-gates/compile-time'",
+      "(gate('E2') ? a : b)()",
+    ].join('\n');
+    const { code } = compile(source, { filename: 'a.js' });
+    const { program } = parse(code, { sourceType: 'module' });
+    const calls = program.body.filter(node => node.type === 'ExpressionStatement');
+    assert.deepEqual(calls.map(node => code.slice(node.start, node.end).replace(/\s*;$/, '')),
+      ['foo()', '[true].forEach(handle)', 'bar()', '(false ? a : b)()']);
   });
 
   test('removes type-only imports and multiple import declarations', () => {

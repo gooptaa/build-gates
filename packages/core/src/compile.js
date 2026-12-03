@@ -168,7 +168,9 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
       }
       locals.add(specifier.local.name);
     }
-    edits.remove(declaration.start, declaration.end);
+    // An empty statement keeps the boundary, so ASI cannot join the statements
+    // on either side, as in `foo()` followed by `[x].forEach(f)`.
+    edits.overwrite(declaration.start, declaration.end, ';');
   }
 
   traverse(ast, {
