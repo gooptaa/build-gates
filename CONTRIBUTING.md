@@ -32,7 +32,8 @@ the repository to be connected with code review enabled. See the
 ## Local checks
 
 Use the Node version in `.nvmrc`. Run `npm ci` followed by `npm test` from
-the repository root. The RFC-001 check packs the workspace prototype,
+the repository root. `npm test` runs the core unit tests (`npm run test:core`)
+and then the consumer fixture (`npm run test:consumer`). The fixture packs the workspace prototype,
 installs it in an isolated consumer, and exercises real build and test tools.
 It also binds a Vite dev server to an ephemeral loopback port for one check.
 

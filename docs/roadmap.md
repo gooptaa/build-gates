@@ -21,29 +21,41 @@ residual import, so a later Rollup adapter must document and verify the strict
 host profile before claiming support. See the [compatibility record](compatibility.md)
 and [ADR 0001](adr/0001-compile-time-entry-point.md).
 
-## Next work package — RFC-002
+## RFC-002 outcome
 
-Specify and implement the shared config and target validation contract. Cover a
-closed, case-sensitive environment set, duplicate and empty sets, and missing
-or unknown targets. Document how hosts supply one explicit target, resolve the
-config, and include both inputs in cache keys. Use the fixture's E2/E3 cases as
-integration controls, and retain the Rollup warning-only case as a documented
-boundary. The subsequent compiler work replaces the fixture rewrite with
-scope-aware transformations.
+[ADR 0002](adr/0002-config-and-target-resolution.md) defines the config and
+target contract. `packages/core` implements discovery, validation, target
+precedence, diagnostics `BG001`–`BG006`, and the cache key, with unit tests.
+`build-gates/config` exports `defineConfig`. The fixture's bundler and Jest
+cases now resolve a discovered consumer config through the core, including
+unknown, miscased, duplicate-config, and missing-config controls.
+
+## Next work package — compiler MVP (CORE-001 to CORE-003)
+
+Replace the fixture's text rewrite with scope-aware transformation in
+`packages/core`. Identify imports from `build-gates/compile-time` by binding,
+including aliases and shadowing. Replace valid `env('NAME')` calls with Boolean
+literals, remove the import, and reject unsupported uses with `BG1xx`
+diagnostics. Produce source maps. Take the target and environments from the
+`resolveBuildGates` result, and keep the fixture's positive and negative cases
+passing.
 
 ## Subsequent milestones
 
-1. **RFC-002 and compiler MVP.** Specify config and target semantics, then
-   implement scope-aware predicate replacement, diagnostics, and source maps.
+1. **Compiler MVP.** Implement scope-aware predicate replacement, diagnostics,
+   and source maps, including JSX and TSX parsing.
 2. **First production adapter.** Add a real consumer example and verify
-   positive and negative builds, watch invalidation, and target cache isolation.
+   positive and negative builds, watch invalidation, config reloading, and target
+   cache isolation. Decide whether core ships bundled in `build-gates` or as a
+   published dependency.
 3. **Bundler coverage.** Give Webpack, Rollup, and esbuild individual
    compatibility milestones. Add Vite and Rspack profiles with dedicated
    lifecycle tests, including Vite dev and build behavior.
 4. **Test integration.** Add Jest with explicit targets, existing transformer
    composition, cache isolation, and omission tests for each supported module mode.
 5. **CLI and release workflows.** Add target-matrix validation, diagnostics for
-   project setup, and artifact provenance.
+   project setup, and artifact provenance. Decide how `--target` and `--config`
+   reach host processes started by the CLI.
 6. **Beta and npm publication.** Resolve the npm distribution shape,
    verify packed installs in isolated consumers, document supported versions and
    optimizer limits, and meet the seed's beta acceptance criteria.

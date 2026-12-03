@@ -30,5 +30,21 @@ import if that specifier is explicitly externalized. Aliasing, persistent cache
 isolation, watched configuration changes, browser bundle profiles, and
 third-party Jest transformer composition still require evidence.
 
+## RFC-002 config and target controls
+
+The same fixture writes `build-gates.config.js` in the consumer root using
+`defineConfig` from the packed `build-gates/config`. Each host resolves it
+through `@build-gates/core` with the target supplied as the adapter option and
+an empty environment, so the developer's shell cannot affect results.
+
+| Check | Result on Node 24.23.0 |
+| --- | --- |
+| `build-gates/config` in the packed consumer | Node ESM `import` and CommonJS `require` load `defineConfig`. TypeScript 6.0.3 type-checks the config with `checkJs` under `bundler` and `nodenext`. |
+| Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | E2 and E3 builds pass using the discovered config. A missing target fails with `BG001`, `E99` and `e3` fail with `BG002`, an explicit config with duplicate names fails with `BG003`, and a missing explicit config fails with `BG004`. No failed case writes an artifact. |
+| Core unit tests (`npm run test:core`) | Config validation, discovery from `.js`, `.mjs`, `.cjs`, and `package.json`, parent search, ambiguity, load failures, target precedence, and cache keys pass. |
+
+Config reloading in watch mode and persistent cache isolation are not yet
+exercised in a host.
+
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.

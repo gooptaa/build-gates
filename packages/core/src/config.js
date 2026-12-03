@@ -1,0 +1,177 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+
+import { BuildGatesError, codes } from './diagnostics.js';
+
+/** The package.json key that holds an inline config. */
+export const PACKAGE_KEY = 'build-gates';
+
+/** Config file names checked in each directory during discovery. */
+export const configFileNames = Object.freeze([
+  'build-gates.config.js',
+  'build-gates.config.mjs',
+  'build-gates.config.cjs',
+]);
+
+const allowedKeys = new Set(['environments']);
+const loadModule = createRequire(import.meta.url);
+
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+function readPackageJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (cause) {
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      `could not read ${basename(file)}: ${cause.message}`, { file, cause });
+  }
+}
+
+function hasPackageKey(file) {
+  if (!isFile(file)) return false;
+  const pkg = readPackageJson(file);
+  return pkg !== null && typeof pkg === 'object' && Object.hasOwn(pkg, PACKAGE_KEY);
+}
+
+/**
+ * Locate the config for an invocation.
+ *
+ * With `configFile`, use that file and skip discovery. Otherwise search `cwd`
+ * and then each parent directory. The first directory with a config source
+ * wins. More than one source in that directory is an error.
+ *
+ * @param {{ cwd?: string, configFile?: string }} [options]
+ * @returns {{ file: string, kind: 'module' | 'package.json' }}
+ */
+export function findConfig({ cwd = process.cwd(), configFile } = {}) {
+  if (configFile !== undefined) {
+    const file = resolve(cwd, configFile);
+    if (!isFile(file)) {
+      throw new BuildGatesError(codes.CONFIG_NOT_FOUND,
+        'the explicitly selected config file does not exist.', { file });
+    }
+    if (basename(file) === 'package.json') {
+      if (!hasPackageKey(file)) {
+        throw new BuildGatesError(codes.CONFIG_NOT_FOUND,
+          `the selected package.json has no "${PACKAGE_KEY}" key.`, { file });
+      }
+      return { file, kind: 'package.json' };
+    }
+    if (!['.js', '.mjs', '.cjs'].includes(extname(file))) {
+      throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+        'a config file must be a .js, .mjs, or .cjs module or a package.json.', { file });
+    }
+    return { file, kind: 'module' };
+  }
+
+  const start = resolve(cwd);
+  for (let dir = start; ; dir = dirname(dir)) {
+    const found = configFileNames
+      .map(name => join(dir, name))
+      .filter(isFile)
+      .map(file => ({ file, kind: 'module' }));
+    const pkg = join(dir, 'package.json');
+    if (hasPackageKey(pkg)) found.push({ file: pkg, kind: 'package.json' });
+
+    if (found.length > 1) {
+      throw new BuildGatesError(codes.AMBIGUOUS_CONFIG,
+        `found more than one config in ${dir}: ${found.map(({ file }) => basename(file)).join(', ')}.`,
+        { hint: 'Keep exactly one config source per directory.' });
+    }
+    if (found.length === 1) return found[0];
+    if (dirname(dir) === dir) break;
+  }
+
+  throw new BuildGatesError(codes.CONFIG_NOT_FOUND,
+    `no config found in ${start} or any parent directory.`,
+    { hint: `Add ${configFileNames[0]} or a "${PACKAGE_KEY}" key in package.json.` });
+}
+
+/**
+ * Read the unvalidated config value from a located source. Config modules are
+ * loaded synchronously, so they must not use top-level await. Node caches
+ * loaded modules for the life of the process.
+ *
+ * @param {{ file: string, kind: 'module' | 'package.json' }} found
+ * @returns {unknown}
+ */
+export function loadConfig({ file, kind }) {
+  if (kind === 'package.json') return readPackageJson(file)[PACKAGE_KEY];
+
+  let exports;
+  try {
+    exports = loadModule(file);
+  } catch (cause) {
+    const hint = cause?.code === 'ERR_REQUIRE_ASYNC_MODULE'
+      ? 'Config modules are loaded synchronously and cannot use top-level await.'
+      : undefined;
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      `could not load the config module: ${cause?.message ?? cause}`, { file, hint, cause });
+  }
+  if (exports?.[Symbol.toStringTag] !== 'Module') return exports;
+  if (!Object.hasOwn(exports, 'default')) {
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      'an ES module config must have a default export.', { file });
+  }
+  return exports.default;
+}
+
+function invalid(message, file) {
+  return new BuildGatesError(codes.INVALID_CONFIG, message, {
+    file, hint: 'Expected { environments: [<one or more unique, non-empty names>] }.',
+  });
+}
+
+/**
+ * Check a config value and return a frozen, normalized copy. Names are
+ * compared exactly: no trimming or case folding.
+ *
+ * @param {unknown} value
+ * @param {string} [file] Reported in diagnostics.
+ * @returns {Readonly<{ environments: readonly string[] }>}
+ */
+export function validateConfig(value, file) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid('the config must be an object.', file);
+  }
+  const unknown = Object.keys(value).filter(key => !allowedKeys.has(key));
+  if (unknown.length > 0) {
+    throw invalid(`unknown config keys: ${unknown.map(key => JSON.stringify(key)).join(', ')}.`, file);
+  }
+  const { environments } = value;
+  if (!Array.isArray(environments)) {
+    throw invalid('"environments" must be an array of names.', file);
+  }
+  if (environments.length === 0) {
+    throw invalid('"environments" must list at least one name.', file);
+  }
+  const names = Array.from(environments);
+  const bad = names.findIndex(name => typeof name !== 'string' || name === '');
+  if (bad !== -1) {
+    throw invalid(`"environments"[${bad}] must be a non-empty string.`, file);
+  }
+  const duplicates = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
+  if (duplicates.length > 0) {
+    throw invalid(`duplicate environment names: ${duplicates.map(name => JSON.stringify(name)).join(', ')}.`, file);
+  }
+  return Object.freeze({ environments: Object.freeze(names) });
+}
+
+/**
+ * A stable digest of a normalized config for cache keys and build reports.
+ *
+ * @param {{ environments: readonly string[] }} config
+ */
+export function configDigest(config) {
+  const canonical = JSON.stringify({ schema: 1, environments: config.environments });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}

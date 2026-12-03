@@ -12,7 +12,7 @@ Use one monorepo. Add workspace packages as their first executable use lands.
 | Path | Responsibility |
 | --- | --- |
 | `packages/core/` | Validate and normalize configuration and targets. Resolve imported bindings, transform predicates, and produce diagnostics and source maps. |
-| `packages/build-gates/` | Own the stable application-facing compile-time import and configuration API. Validate the compile-time export shape in RFC-001. |
+| `packages/build-gates/` | Own the stable application-facing compile-time import and configuration API: `build-gates/compile-time` and `build-gates/config`. |
 | `packages/adapter-<host>/` | Integrate the shared compiler with one host. Own hook and loader ordering, file coverage, error propagation, and watch or cache behavior. |
 | `packages/cli/` | Expose target validation, matrix execution, and diagnostics for setup and release workflows. |
 | `fixtures/consumer/` | Exercise packed artifacts in real consumers with independent host configuration and shared scenario inputs where useful. |
@@ -26,10 +26,12 @@ mask missing files or incorrect exports.
 
 ## Public API and releases
 
-Keep the application-facing import stable across tools. Workspace boundaries
-support separate integration dependencies and ownership. Decide through the
-packaging experiments whether npm distribution uses subpaths, separate adapter
-packages, or both. Record that decision with the package dependency graph and
+Keep the application-facing import stable across tools. Applications install
+one package, `build-gates`, which exposes `build-gates/compile-time`,
+`build-gates/config`, and host integrations as subpaths with optional peer
+dependencies ([ADR 0002](adr/0002-config-and-target-resolution.md)). Workspace
+boundaries keep host dependencies out of the core. Decide how core code ships
+inside `build-gates` with the first adapter, and record the dependency graph and
 release versioning policy before the first public package release.
 
 Start with one reproducible workspace install, one lockfile, and a root

@@ -4,10 +4,14 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "files": ["compile-time.d.ts", "LICENSE"],
+  "files": ["compile-time.d.ts", "config.js", "config.d.ts", "LICENSE"],
   "exports": {
     "./compile-time": {
       "types": "./compile-time.d.ts"
+    },
+    "./config": {
+      "types": "./config.d.ts",
+      "default": "./config.js"
     }
   }
 }

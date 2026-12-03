@@ -6,3 +6,5 @@ evidence. Mark superseded decisions and link to their replacements.
 
 - [ADR 0001](0001-compile-time-entry-point.md) records the compile-time package
   entry decision and its tested limits.
+- [ADR 0002](0002-config-and-target-resolution.md) records config discovery,
+  target precedence, diagnostics, cache inputs, and the package shape.

@@ -13,7 +13,9 @@ Jest, and a CLI for target validation and build orchestration. The same target
 and predicate must have the same meaning across these entry points.
 
 **Project status:** Foundation prototype. The [RFC-001 fixture](fixtures/consumer/rfc-001/check.mjs)
-tests a packed, declaration-only import in real builds and test runs. The
+tests a packed, declaration-only import in real builds and test runs. The shared
+core resolves the project config and one explicit target for every host, as
+described in [ADR 0002](docs/adr/0002-config-and-target-resolution.md). The
 compatibility record describes the tested profiles and their limits. Use the
 Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 

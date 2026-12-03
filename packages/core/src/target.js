@@ -1,0 +1,54 @@
+import { BuildGatesError, codes } from './diagnostics.js';
+
+export const TARGET_ENV_VAR = 'BUILD_GATES_TARGET';
+
+/** Target sources, highest precedence first. */
+export const targetSources = Object.freeze(['cli', 'option', 'env']);
+
+const describe = {
+  cli: 'the --target flag',
+  option: 'the adapter target option',
+  env: `the ${TARGET_ENV_VAR} environment variable`,
+};
+
+const hint = `Pass --target, set the adapter's target option, or set ${TARGET_ENV_VAR}.`;
+
+/**
+ * Select the one active target for an invocation and check it against the
+ * configured environments.
+ *
+ * A source counts as supplied when its value is not `undefined`. The
+ * highest-precedence supplied source wins, and it must hold a configured
+ * name: an empty or non-string value fails instead of falling through to a
+ * lower source.
+ *
+ * @param {{ environments: readonly string[] }} config A validated config.
+ * @param {{ cli?: unknown, option?: unknown, env?: Record<string, string | undefined> }} inputs
+ *   `env` defaults to `process.env`.
+ * @returns {{ target: string, source: 'cli' | 'option' | 'env',
+ *   overridden: { source: string, value: unknown }[] }}
+ */
+export function resolveTarget(config, { cli, option, env = process.env } = {}) {
+  const values = { cli, option, env: env[TARGET_ENV_VAR] };
+  const supplied = targetSources.filter(source => values[source] !== undefined);
+  if (supplied.length === 0) {
+    throw new BuildGatesError(codes.MISSING_TARGET, 'no target was supplied.', { hint });
+  }
+
+  const [source, ...rest] = supplied;
+  const target = values[source];
+  if (typeof target !== 'string' || target === '') {
+    throw new BuildGatesError(codes.MISSING_TARGET,
+      `${describe[source]} must be a non-empty string; received ${JSON.stringify(target) ?? String(target)}.`,
+      { hint });
+  }
+  if (!config.environments.includes(target)) {
+    throw new BuildGatesError(codes.UNKNOWN_TARGET,
+      `target ${JSON.stringify(target)} from ${describe[source]} is not a configured environment. ` +
+      `Configured: ${config.environments.map(name => JSON.stringify(name)).join(', ')}.`,
+      { hint: 'Environment names are case-sensitive and match exactly.' });
+  }
+
+  const overridden = rest.map(lower => ({ source: lower, value: values[lower] }));
+  return { target, source, overridden };
+}
