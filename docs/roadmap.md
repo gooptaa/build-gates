@@ -1,0 +1,50 @@
+# Roadmap
+
+## Current checkpoint
+
+The initial repository contains the design and contribution handoff. The
+original seed is retained locally and the public design seed preserves its
+technical requirements and proposals. `build-gates` is the GitHub repository
+name and remains a working npm name. The public npm registry returned HTTP 404
+on December 3, 2026. Package ownership and trademark suitability are open.
+
+The maintainer's license choice is pending. Select and record the Node version,
+package tooling, lockfile, and CI commands with the first executable fixture,
+so the chosen checks can run from a clean checkout.
+
+## Next work package — RFC-001
+
+Prove the compile-only module contract in a small consumer of a locally packed
+prototype. Read [seed sections 9 and 10](design-seed.md#9-the-fail-loud-compilation-contract)
+before choosing the fixture design.
+
+1. Create declarations for the compile-time entry point and exercise the
+   consumer's TypeScript resolution using a packed install.
+2. Use a reachable predicate and observable branch markers. Try two explicit
+   targets with a minimal transformer. Confirm the expected marker for each
+   target and inspect emitted artifacts for residual imports and calls.
+3. Run the equivalent production build with the adapter omitted and with it
+   attached to the wrong file type. Require a nonzero exit and check for a
+   shippable artifact. Reject missing and invalid targets with the adapter enabled.
+4. Start with one production bundler and expand the spike to Webpack, Rollup,
+   and esbuild. Probe externalization, optimization and transpile ordering.
+   Record dev, watch and Jest behavior for each profile proposed for support.
+5. Update [compatibility](compatibility.md) with exact versions, commands,
+   diagnostics, and artifact observations. Write an ADR accepting or revising
+   the package-entry design. A successful build with a residual compile-time
+   dependency blocks the affected support claim.
+
+## Subsequent milestones
+
+1. **RFC-002 and compiler MVP.** Specify config and target semantics, then
+   implement scope-aware predicate replacement, diagnostics, and source maps.
+2. **First production adapter.** Add a real consumer example and verify
+   positive and negative builds, watch invalidation, and target cache isolation.
+3. **Ecosystem expansion.** Prove additional adapters and test integrations
+   profile by profile.
+4. **Developer tooling.** Add target-matrix validation and artifact provenance.
+5. **Beta.** Verify an external packed-package install, document tested
+   support and optimizer limits, and meet the seed's beta acceptance criteria.
+
+See [seed sections 20–23](design-seed.md#20-phased-implementation-roadmap)
+for work package identifiers, release gates, and open design decisions.
