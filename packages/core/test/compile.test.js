@@ -108,6 +108,24 @@ describe('transform: predicate replacement', () => {
     assert.match(code, /typeof env/);
   });
 
+  test('keeps tokens separate when a call touches a keyword or identifier', () => {
+    const source = [
+      IMPORT,
+      "export const a = env('E3')in { true: 1 };",
+      "export const b = env('E2')instanceof Object;",
+      "export const c = env('E3')as boolean;",
+      "export const d = env('E3')satisfies boolean;",
+      "export const e = [env('E3')/**/, env('E2')];",
+    ].join('\n');
+    const { code } = compile(source);
+    parse(code, { sourceType: 'module', plugins: ['typescript'] });
+    assert.match(code, /a = true in \{/);
+    assert.match(code, /b = false instanceof Object/);
+    assert.match(code, /c = true as boolean/);
+    assert.match(code, /d = true satisfies boolean/);
+    assert.match(code, /e = \[true\/\*\*\/, false\]/);
+  });
+
   test('removes type-only imports and multiple import declarations', () => {
     const source = [
       "import type { env as EnvType } from 'build-gates/compile-time';",

@@ -27,6 +27,18 @@ const parserPlugins = {
 /** File extensions the compiler can parse. */
 export const supportedExtensions = Object.freeze(Object.keys(parserPlugins));
 
+const identifierPart = /[\p{ID_Continue}$\u200c\u200d\\]/u;
+
+/**
+ * The literal that replaces a call, padded where a neighboring character could
+ * otherwise join it into one token, as in `env('E3')in obj` or `env('E3')as T`.
+ */
+function replacement(source, { start, end }, value) {
+  const before = start > 0 && identifierPart.test(source[start - 1]) ? ' ' : '';
+  const after = end < source.length && identifierPart.test(source[end]) ? ' ' : '';
+  return `${before}${value}${after}`;
+}
+
 function excerpt(source, node) {
   const text = source.slice(node.start, node.end).replace(/\s+/g, ' ');
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
@@ -198,7 +210,7 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
                 environments.map(env => JSON.stringify(env)).join(', ')}.`);
             continue;
           }
-          edits.overwrite(call.node.start, call.node.end, String(value === target));
+          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value === target));
         }
       }
     },
