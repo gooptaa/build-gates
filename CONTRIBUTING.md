@@ -10,6 +10,25 @@ both the build with the adapter and the same build with the adapter omitted.
 Use fresh output directories so a failed build cannot be mistaken for a
 successful earlier artifact.
 
+## Milestone pull requests
+
+1. Fetch `origin` and branch from `origin/main` for each milestone. After
+   verifying the change, push the topic branch and open a PR against `main`.
+2. Once the PR is ready, check whether automatic Codex review has already
+   started. Otherwise post `@codex review` as a PR comment. Confirm Codex
+   reacts or posts a review. If there is no response, report that the review
+   request is unverified and check the repository connection and code review
+   settings.
+3. Address review findings on the topic branch. If changes warrant another
+   pass, check for a review of the latest revision before requesting one.
+   Report the PR link, CI result, and review status. The maintainer merges
+   through GitHub under the repository rules.
+
+Manual review requests can be sent with
+`gh pr comment <PR-number> --body '@codex review'`. Codex review requires
+the repository to be connected with code review enabled. See the
+[GitHub review integration guide](https://learn.chatgpt.com/docs/third-party/github).
+
 ## Local checks
 
 Use the Node version in `.nvmrc`. Run `npm ci` followed by `npm test` from
