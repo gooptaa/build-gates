@@ -17,15 +17,19 @@ const require = createRequire(import.meta.url);
 const fixturePath = name => fileURLToPath(new URL(name, import.meta.url));
 const root = await realpath(await mkdtemp(join(tmpdir(), 'build-gates-rfc-001-')));
 const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing))/i;
-const targetError = /requires an explicit E2 or E3 target/;
 const cases = [
   { mode: 'configured', target: 'E2' },
   { mode: 'configured', target: 'E3' },
   { mode: 'omitted', diagnostic: resolutionError },
   { mode: 'skipped', target: 'E3', diagnostic: resolutionError },
-  { mode: 'configured', diagnostic: targetError },
-  { mode: 'configured', target: 'E99', diagnostic: targetError },
+  { mode: 'configured', diagnostic: /\[BG001\]/ },
+  { mode: 'configured', target: 'E99', diagnostic: /\[BG002\]/ },
+  { mode: 'configured', target: 'e3', diagnostic: /\[BG002\]/ },
+  { mode: 'configured', target: 'E3', config: 'duplicate.config.mjs', diagnostic: /\[BG003\]/ },
+  { mode: 'configured', target: 'E3', config: 'missing.config.mjs', diagnostic: /\[BG004\]/ },
 ];
+const label = ({ mode, target, config }) =>
+  `${mode} ${target ?? '(no target)'}${config ? ` with ${config}` : ''}`;
 
 function run(args, { diagnostic, env } = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -59,12 +63,20 @@ async function prepareConsumer() {
   for (const name of ['flags.ts', 'index.tsx', 'flags.test.ts']) {
     await cp(fixturePath(name), join(root, name));
   }
+  // The consumer's discovered config and an invalid alternative selected by path.
+  await writeFile(join(root, 'build-gates.config.js'), [
+    "import { defineConfig } from 'build-gates/config';",
+    "export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });",
+  ].join('\n'));
+  await writeFile(join(root, 'duplicate.config.mjs'),
+    "export default { environments: ['E2', 'E3', 'E2'] };");
   await writeFile(join(root, 'tsconfig.json'), JSON.stringify({
     compilerOptions: {
       strict: true, noEmit: true, target: 'ES2022', jsx: 'preserve',
       allowImportingTsExtensions: true, verbatimModuleSyntax: true, types: [],
+      allowJs: true, checkJs: true,
     },
-    files: ['index.tsx', 'flags.ts'],
+    files: ['index.tsx', 'flags.ts', 'build-gates.config.js'],
   }));
 }
 
@@ -87,7 +99,7 @@ async function verifyBundlers() {
         await bundle(options);
         await verifyArtifact(artifact, scenario.target);
       }
-      console.log(`${host}: ${scenario.mode} ${scenario.target ?? '(no target)'} passed`);
+      console.log(`${host}: ${label(scenario)} passed`);
     }
     // Explicit externalization bypasses host resolution even with a missing
     // export. Document the unsupported profile by proving the residual import.
@@ -118,7 +130,7 @@ function verifyJest() {
         testEnvironment: 'node',
         extensionsToTreatAsEsm: esm ? ['.ts'] : [],
         transform: { '\\.tsx?$': [fixturePath('jest-transformer.cjs'), {
-          mode: scenario.mode, target: scenario.target,
+          mode: scenario.mode, root, target: scenario.target, config: scenario.config,
         }] },
       };
       run([
@@ -130,7 +142,7 @@ function verifyJest() {
         env: { EXPECT_MARKER: `marker-${scenario.target}` },
       });
     }
-    console.log(`Jest ${esm ? 'ESM' : 'CommonJS'}: six cases passed`);
+    console.log(`Jest ${esm ? 'ESM' : 'CommonJS'}: ${cases.length} cases passed`);
   }
 }
 
@@ -214,6 +226,12 @@ try {
   assert.ok(fixture.transpile(source, 'flags.ts').includes(fixture.specifier));
   assert.ok(fixture.transpile(source, 'flags.ts', ts.ModuleKind.CommonJS).includes(fixture.specifier));
   console.log('TypeScript bundler and NodeNext noEmit passed; Node ESM and CJS rejected the import');
+  const defineConfig = 'console.log(typeof defineConfig, defineConfig({ environments: ["E0"] }).environments[0])';
+  assert.equal(run(['--input-type=module', '-e',
+    `import { defineConfig } from 'build-gates/config'; ${defineConfig}`]), 'function E0');
+  assert.equal(run(['--input-type=commonjs', '-e',
+    `const { defineConfig } = require('build-gates/config'); ${defineConfig}`]), 'function E0');
+  console.log('Node ESM and CJS loaded build-gates/config');
 
   await verifyBundlers();
   verifyJest();

@@ -1,21 +1,24 @@
+const { resolveBuildGates } = require('@build-gates/core');
 const ts = require('typescript');
 
-const targets = new Set(['E2', 'E3']);
 const specifier = 'build-gates/compile-time';
 
-function validateTarget(target) {
-  if (!targets.has(target)) {
-    throw new Error('Build Gates fixture requires an explicit E2 or E3 target');
-  }
+// Resolve the consumer's config and the adapter-supplied target through the
+// shared core. An empty env keeps the developer's shell out of the results.
+function resolveFixture({ root, target, config }) {
+  return resolveBuildGates({ cwd: root, options: { target, config }, env: {} });
 }
 
 // This transform is deliberately limited to the exact fixture import and call
 // shapes. The compiler MVP will handle scopes, diagnostics, and source maps.
-function rewriteFixture(source, target) {
-  validateTarget(target);
+function rewriteFixture(source, { config, target }) {
   const declaration = "import { env } from 'build-gates/compile-time';";
-  const code = source.replace(declaration, '').replace(/\benv\('(E[23])'\)/g,
-    (_, name) => String(name === target));
+  const code = source.replace(declaration, '').replace(/\benv\('([^']*)'\)/g, (_, name) => {
+    if (!config.environments.includes(name)) {
+      throw new Error(`Unknown environment ${JSON.stringify(name)} in RFC-001 fixture`);
+    }
+    return String(name === target);
+  });
   if (code === source || code.includes(specifier) || /\benv\b/.test(code)) {
     throw new Error('Unexpected compile-time syntax in RFC-001 fixture');
   }
@@ -35,4 +38,4 @@ function transpile(source, filename, format = ts.ModuleKind.ESNext) {
   }).outputText;
 }
 
-module.exports = { rewriteFixture, specifier, transpile, validateTarget };
+module.exports = { resolveFixture, rewriteFixture, specifier, transpile };

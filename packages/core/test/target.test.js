@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+
+import {
+  BuildGatesError, TARGET_ENV_VAR, configDigest, resolveBuildGates, resolveTarget, validateConfig,
+} from '../src/index.js';
+
+const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
+const env = target => ({ [TARGET_ENV_VAR]: target });
+const fails = code => error => error instanceof BuildGatesError && error.code === code;
+
+describe('resolveTarget', () => {
+  test('selects one target from a single source', () => {
+    assert.deepEqual(resolveTarget(config, { cli: 'E1', env: {} }),
+      { target: 'E1', source: 'cli', overridden: [] });
+    assert.deepEqual(resolveTarget(config, { option: 'E2', env: {} }),
+      { target: 'E2', source: 'option', overridden: [] });
+    assert.deepEqual(resolveTarget(config, { env: env('E3') }),
+      { target: 'E3', source: 'env', overridden: [] });
+  });
+
+  test('ranks the CLI flag over the adapter option over the environment', () => {
+    assert.deepEqual(resolveTarget(config, { cli: 'E1', option: 'E2', env: env('E3') }), {
+      target: 'E1', source: 'cli',
+      overridden: [{ source: 'option', value: 'E2' }, { source: 'env', value: 'E3' }],
+    });
+    assert.deepEqual(resolveTarget(config, { option: 'E2', env: env('E3') }), {
+      target: 'E2', source: 'option', overridden: [{ source: 'env', value: 'E3' }],
+    });
+  });
+
+  test('reports a missing target with BG001 and never defaults', () => {
+    assert.throws(() => resolveTarget(config, { env: {} }), fails('BG001'));
+    assert.throws(() => resolveTarget(config, { env: {} }), { message: /--target.*BUILD_GATES_TARGET/s });
+  });
+
+  test('reads process.env by default', () => {
+    const previous = process.env[TARGET_ENV_VAR];
+    process.env[TARGET_ENV_VAR] = 'E0';
+    try {
+      assert.equal(resolveTarget(config).target, 'E0');
+    } finally {
+      if (previous === undefined) delete process.env[TARGET_ENV_VAR];
+      else process.env[TARGET_ENV_VAR] = previous;
+    }
+  });
+
+  test('fails on an empty or non-string value instead of falling through', () => {
+    for (const inputs of [
+      { cli: '', option: 'E2', env: env('E3') },
+      { option: '', env: env('E3') },
+      { option: null, env: env('E3') },
+      { option: 3, env: {} },
+      { env: env('') },
+    ]) {
+      assert.throws(() => resolveTarget(config, inputs), fails('BG001'), JSON.stringify(inputs));
+    }
+  });
+
+  test('rejects unknown targets with BG002, matching case and whitespace exactly', () => {
+    for (const target of ['E99', 'e3', ' E3', 'E3 ']) {
+      assert.throws(() => resolveTarget(config, { option: target, env: {} }), fails('BG002'), target);
+    }
+    assert.throws(() => resolveTarget(config, { cli: 'E99', option: 'E2', env: {} }),
+      { code: 'BG002', message: /"E99" from the --target flag.*Configured: "E0", "E1", "E2", "E3"/ });
+  });
+});
+
+describe('resolveBuildGates', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-core-target-')));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'build-gates.config.cjs'),
+    `module.exports = { environments: ['E0', 'E1', 'E2', 'E3'] };`);
+  writeFileSync(join(root, 'alt.config.cjs'), `module.exports = { environments: ['E2', 'E3', 'E4'] };`);
+
+  test('resolves config and target together', () => {
+    const resolution = resolveBuildGates({ cwd: root, options: { target: 'E2' }, env: env('E3') });
+    assert.equal(resolution.target, 'E2');
+    assert.equal(resolution.targetSource, 'option');
+    assert.deepEqual(resolution.overridden, [{ source: 'env', value: 'E3' }]);
+    assert.equal(resolution.configFile, join(root, 'build-gates.config.cjs'));
+    assert.equal(resolution.configDigest, configDigest(config));
+    assert.deepEqual(resolution.dependencies, [join(root, 'build-gates.config.cjs')]);
+    assert.ok(Object.isFrozen(resolution));
+  });
+
+  test('gives distinct cache keys to distinct targets and configs', () => {
+    const key = inputs => resolveBuildGates({ cwd: root, env: {}, ...inputs }).cacheKey;
+    const e2 = key({ options: { target: 'E2' } });
+    assert.equal(e2, key({ cli: { target: 'E2' } }));
+    assert.notEqual(e2, key({ options: { target: 'E3' } }));
+    assert.notEqual(e2, key({ options: { target: 'E2', config: 'alt.config.cjs' } }));
+  });
+
+  test('ranks the CLI config path over the adapter config option', () => {
+    const resolution = resolveBuildGates({
+      cwd: root, env: {},
+      cli: { config: 'alt.config.cjs', target: 'E4' },
+      options: { config: 'build-gates.config.cjs' },
+    });
+    assert.equal(resolution.configFile, join(root, 'alt.config.cjs'));
+    assert.equal(resolution.target, 'E4');
+    assert.throws(() => resolveBuildGates({ cwd: root, env: {}, options: { config: '', target: 'E2' } }),
+      fails('BG004'));
+  });
+
+  test('validates the config before the target', () => {
+    assert.throws(() => resolveBuildGates({ cwd: root, env: {}, options: { config: 'missing.cjs' } }),
+      fails('BG004'));
+  });
+});

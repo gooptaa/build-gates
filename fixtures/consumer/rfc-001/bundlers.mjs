@@ -11,7 +11,7 @@ import fixture from './transform.cjs';
 
 const loader = fileURLToPath(new URL('./webpack-loader.cjs', import.meta.url));
 
-export function fixturePlugins({ root, mode, target }) {
+export function fixturePlugins({ root, mode, target, config }) {
   const files = [join(root, 'flags.ts'), join(root, 'index.tsx')];
   const transpiler = {
     name: 'fixture-typescript',
@@ -21,14 +21,15 @@ export function fixturePlugins({ root, mode, target }) {
   };
   if (mode === 'omitted') return [transpiler];
 
+  let resolution;
   return [{
     name: 'build-gates-fixture',
     buildStart() {
-      fixture.validateTarget(target);
+      resolution = fixture.resolveFixture({ root, target, config });
     },
     transform(source, id) {
       const applies = mode === 'skipped' ? id.endsWith('.feature') : files.includes(id);
-      if (applies) return fixture.rewriteFixture(source, target);
+      if (applies) return fixture.rewriteFixture(source, resolution);
     },
   }, transpiler];
 }
@@ -50,7 +51,7 @@ export function rollupOptions(options) {
 }
 
 export const bundlers = {
-  async esbuild({ root, artifact, mode, target, external }) {
+  async esbuild({ root, artifact, mode, target, config, external }) {
     await build({
       absWorkingDir: root,
       entryPoints: ['index.tsx'],
@@ -64,12 +65,12 @@ export const bundlers = {
       plugins: mode === 'omitted' ? [] : [{
         name: 'build-gates-fixture',
         setup(api) {
-          fixture.validateTarget(target);
+          const resolution = fixture.resolveFixture({ root, target, config });
           api.onLoad({ filter: mode === 'configured' ? /\.[jt]sx?$/ : /\.feature$/ },
             async ({ path }) => {
               if (path !== join(root, 'flags.ts') && path !== join(root, 'index.tsx')) return;
               const source = await readFile(path, 'utf8');
-              return { contents: fixture.rewriteFixture(source, target),
+              return { contents: fixture.rewriteFixture(source, resolution),
                 loader: path.endsWith('.tsx') ? 'tsx' : 'ts' };
             });
         },
@@ -86,8 +87,8 @@ export const bundlers = {
     }
   },
 
-  async webpack({ root, artifact, mode, target, external, production = true }) {
-    if (mode !== 'omitted') fixture.validateTarget(target);
+  async webpack({ root, artifact, mode, target, config, external, production = true }) {
+    const resolution = mode === 'omitted' ? undefined : fixture.resolveFixture({ root, target, config });
     const compiler = webpack({
       context: root,
       entry: './index.tsx',
@@ -101,7 +102,7 @@ export const bundlers = {
           { test: /\.tsx?$/, loader },
           ...(mode === 'omitted' ? [] : [{
             test: mode === 'skipped' ? /\.feature$/ : /\.tsx?$/,
-            enforce: 'pre', loader, options: { rewrite: true, target },
+            enforce: 'pre', loader, options: { resolution },
           }]),
         ],
       },
