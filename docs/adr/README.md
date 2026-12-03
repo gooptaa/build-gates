@@ -8,3 +8,5 @@ evidence. Mark superseded decisions and link to their replacements.
   entry decision and its tested limits.
 - [ADR 0002](0002-config-and-target-resolution.md) records config discovery,
   target precedence, diagnostics, cache inputs, and the package shape.
+- [ADR 0003](0003-compiler-transform.md) records the compiler's parser and
+  editing stack, predicate semantics, and diagnostics.

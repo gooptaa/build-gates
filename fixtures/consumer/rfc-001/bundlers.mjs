@@ -29,7 +29,7 @@ export function fixturePlugins({ root, mode, target, config }) {
     },
     transform(source, id) {
       const applies = mode === 'skipped' ? id.endsWith('.feature') : files.includes(id);
-      if (applies) return fixture.rewriteFixture(source, resolution);
+      if (applies) return fixture.compileFixture(source, id, resolution);
     },
   }, transpiler];
 }
@@ -70,7 +70,7 @@ export const bundlers = {
             async ({ path }) => {
               if (path !== join(root, 'flags.ts') && path !== join(root, 'index.tsx')) return;
               const source = await readFile(path, 'utf8');
-              return { contents: fixture.rewriteFixture(source, resolution),
+              return { contents: fixture.compileFixture(source, path, resolution).code,
                 loader: path.endsWith('.tsx') ? 'tsx' : 'ts' };
             });
         },

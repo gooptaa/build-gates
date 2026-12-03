@@ -46,5 +46,20 @@ an empty environment, so the developer's shell cannot affect results.
 Config reloading in watch mode and persistent cache isolation are not yet
 exercised in a host.
 
+## Compiler MVP
+
+Since the compiler MVP, every fixture host runs `transform` from
+`@build-gates/core` (Babel parser and traverse 8.1.5, magic-string 1.4.5)
+instead of the RFC-001 text rewrite. The fixture plugins and loaders are test
+harnesses, not production adapters.
+
+| Check | Result on Node 24.23.0 |
+| --- | --- |
+| Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | All RFC-001 and RFC-002 cases still pass with compiler output. With a config that omits `E3`, the sources' `env('E3')` call fails each host with `BG102` and no artifact. Webpack and Rollup receive the compiler's source map. |
+| Vite 8.4.1 dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
+| Compiler unit tests (`npm run test:core`) | Binding resolution, aliases, shadowing, JSX and TSX, value contexts, every `BG101`–`BG104` form, and source-map positions after edits pass. |
+
+Host-level source-map chaining is not yet verified end to end.
+
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.

@@ -1,7 +1,7 @@
 /**
- * Stable diagnostic codes for configuration and target resolution.
- * Compiler codes (BG1xx) and integration codes (BG2xx, BG3xx) are added by
- * later work packages. See docs/adr/0002-config-and-target-resolution.md.
+ * Stable diagnostic codes. Config and target codes are defined in
+ * docs/adr/0002-config-and-target-resolution.md and compiler codes in
+ * docs/adr/0003-compiler-transform.md.
  */
 export const codes = Object.freeze({
   MISSING_TARGET: 'BG001',
@@ -10,22 +10,43 @@ export const codes = Object.freeze({
   CONFIG_NOT_FOUND: 'BG004',
   AMBIGUOUS_CONFIG: 'BG005',
   CONFIG_LOAD_FAILED: 'BG006',
+  INVALID_ARGUMENT: 'BG101',
+  UNKNOWN_ENVIRONMENT: 'BG102',
+  UNSUPPORTED_USE: 'BG103',
+  PARSE_FAILED: 'BG104',
+  RESIDUAL_IMPORT: 'BG201',
 });
 
-/** An error a host must report as a failed build or test run. */
+function location({ file, line, column }) {
+  if (!file) return '';
+  return line === undefined ? ` (${file})` : ` (${file}:${line}:${column})`;
+}
+
+/**
+ * An error a host must report as a failed build or test run. A compiler error
+ * carries every problem found in the module in `diagnostics`; the error's own
+ * code, file, and position are those of the first.
+ */
 export class BuildGatesError extends Error {
   /**
    * @param {string} code One of `codes`.
    * @param {string} message What went wrong, without the code prefix.
-   * @param {{ file?: string, hint?: string, cause?: unknown }} [details]
+   * @param {{ file?: string, line?: number, column?: number, hint?: string,
+   *   cause?: unknown, diagnostics?: { code: string, message: string, file?: string,
+   *   line?: number, column?: number }[] }} [details] `line` and `column` are 1-based.
    */
-  constructor(code, message, { file, hint, cause } = {}) {
-    const location = file ? ` (${file})` : '';
+  constructor(code, message, { file, line, column, hint, cause, diagnostics } = {}) {
+    const more = (diagnostics ?? []).slice(1)
+      .map(item => `\n  [${item.code}] ${item.message}${location(item)}`).join('');
     const remedy = hint ? `\n${hint}` : '';
-    super(`[${code}] Build Gates: ${message}${location}${remedy}`, { cause });
+    super(`[${code}] Build Gates: ${message}${location({ file, line, column })}${more}${remedy}`,
+      { cause });
     this.name = 'BuildGatesError';
     this.code = code;
     this.file = file;
+    this.line = line;
+    this.column = column;
     this.hint = hint;
+    this.diagnostics = diagnostics ?? [{ code, message, file, line, column }];
   }
 }

@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
+import { parse } from '@babel/parser';
+
+import { BuildGatesError, transform, validateConfig } from '../src/index.js';
+
+const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3', 'prod-eu', 'PROD'] });
+const IMPORT = "import { env } from 'build-gates/compile-time';\n";
+
+function compile(source, { target = 'E3', filename = 'module.ts', ...rest } = {}) {
+  return transform(source, { filename, resolution: { config, target }, ...rest });
+}
+
+/** Drop removed-import empty statements and collapse whitespace. */
+const squash = code => code.replace(/^;$/gm, '').replace(/\s+/g, ' ').trim();
+
+function diagnostics(source, options) {
+  try {
+    compile(source, options);
+  } catch (error) {
+    assert.ok(error instanceof BuildGatesError, error.stack);
+    return error;
+  }
+  assert.fail('expected a BuildGatesError');
+}
+
+describe('transform: predicate replacement', () => {
+  test('returns null for a module that never mentions the specifier', () => {
+    assert.equal(compile("const env = (x) => x; env('E3');"), null);
+  });
+
+  test('implements env(name) === target, with no ordering between names', () => {
+    const source = `${IMPORT}export const v = [env('E0'), env('E1'), env('E2'), env('E3')];`;
+    assert.equal(squash(compile(source, { target: 'E2' }).code),
+      'export const v = [false, false, true, false];');
+    assert.equal(squash(compile(source, { target: 'E3' }).code),
+      'export const v = [false, false, false, true];');
+  });
+
+  test('matches names exactly and case-sensitively', () => {
+    const source = `${IMPORT}export const v = [env('PROD'), env('prod-eu'), env(\`E3\`), env('E\\u0033')];`;
+    assert.equal(squash(compile(source, { target: 'PROD' }).code),
+      'export const v = [true, false, false, false];');
+    assert.equal(squash(compile(source, { target: 'E3' }).code),
+      'export const v = [false, false, true, true];');
+  });
+
+  test('supports aliases and leaves unrelated identifiers named env alone', () => {
+    const source = [
+      "import { env as gate } from 'build-gates/compile-time';",
+      "const env = () => 'runtime';",
+      "const obj = { env: 1, gate: 2 };",
+      "export const v = [gate('E3'), env(), obj.env, obj.gate, 'env(\\'E3\\')'];",
+    ].join('\n');
+    assert.equal(squash(compile(source).code), squash([
+      "const env = () => 'runtime';",
+      "const obj = { env: 1, gate: 2 };",
+      "export const v = [true, env(), obj.env, obj.gate, 'env(\\'E3\\')'];",
+    ].join('\n')));
+  });
+
+  test('respects lexical shadowing of the imported binding', () => {
+    const source = [
+      IMPORT,
+      "function inner(env) { return env('anything'); }",
+      "{ const env = (x) => x; env(42); }",
+      "export const v = env('E3') && inner((x) => x);",
+    ].join('\n');
+    const code = squash(compile(source).code);
+    assert.match(code, /function inner\(env\) \{ return env\('anything'\); \}/);
+    assert.match(code, /\{ const env = \(x\) => x; env\(42\); \}/);
+    assert.match(code, /export const v = true && inner/);
+  });
+
+  test('handles nested conditions, JSX, and TypeScript syntax', () => {
+    const source = [
+      IMPORT,
+      'type Props = { on: boolean };',
+      'const Flag = ({ on }: Props) => <b data-on={on}>{env("E2") ? "two" : "other"}</b>;',
+      'export const v = env("E1") || (env("E3") && !env("E0")) ? <Flag on={env("E3")} /> : null;',
+      'export const w = env<string>("E3") as boolean;',
+      'export const x: typeof env = null!;',
+    ].join('\n');
+    const code = squash(compile(source, { filename: 'view.tsx' }).code);
+    assert.match(code, /\{false \? "two" : "other"\}/);
+    assert.match(code, /export const v = false \|\| \(true && !false\) \? <Flag on=\{true\} \/> : null;/);
+    assert.match(code, /export const w = true as boolean;/);
+    assert.doesNotMatch(code, /build-gates\/compile-time/);
+  });
+
+  test('replaces calls in every value context', () => {
+    const statements = [
+      'class A { [env("E3")] = 1 }',
+      'enum X { A = env("E3") ? 1 : 2 }',
+      'namespace N { export const v = env("E3") }',
+      'const { a = env("E3") } = {}',
+      'function f(a = env("E3")) {}',
+      '@d(env("E3")) class B { @d(env("E3")) m() {} }',
+      'for (const x of [env("E3")]) {}',
+      'declare module "m" { const v: typeof env }',
+      'export default env("E3")',
+    ];
+    const { code } = compile(`${IMPORT}${statements.join('\n')}`);
+    assert.doesNotMatch(code, /\benv\(/);
+    assert.equal(code.match(/\btrue\b/g).length, 9);
+    assert.match(code, /typeof env/);
+  });
+
+  test('keeps tokens separate when a call touches a keyword or identifier', () => {
+    const source = [
+      IMPORT,
+      "export const a = env('E3')in { true: 1 };",
+      "export const b = env('E2')instanceof Object;",
+      "export const c = env('E3')as boolean;",
+      "export const d = env('E3')satisfies boolean;",
+      "export const e = [env('E3')/**/, env('E2')];",
+    ].join('\n');
+    const { code } = compile(source);
+    parse(code, { sourceType: 'module', plugins: ['typescript'] });
+    assert.match(code, /a = true in \{/);
+    assert.match(code, /b = false instanceof Object/);
+    assert.match(code, /c = true as boolean/);
+    assert.match(code, /d = true satisfies boolean/);
+    assert.match(code, /e = \[true\/\*\*\/, false\]/);
+  });
+
+  test('keeps statement boundaries where an import is removed', () => {
+    const source = [
+      'foo()',
+      IMPORT.trim(),
+      "[env('E3')].forEach(handle)",
+      'bar()',
+      "import { env as gate } from 'build-gates/compile-time'",
+      "(gate('E2') ? a : b)()",
+    ].join('\n');
+    const { code } = compile(source, { filename: 'a.js' });
+    const { program } = parse(code, { sourceType: 'module' });
+    const calls = program.body.filter(node => node.type === 'ExpressionStatement');
+    assert.deepEqual(calls.map(node => code.slice(node.start, node.end).replace(/\s*;$/, '')),
+      ['foo()', '[true].forEach(handle)', 'bar()', '(false ? a : b)()']);
+  });
+
+  test('removes type-only imports and multiple import declarations', () => {
+    const source = [
+      "import type { env as EnvType } from 'build-gates/compile-time';",
+      "import { type env as unused, env } from 'build-gates/compile-time';",
+      "import { env as again } from 'build-gates/compile-time';",
+      'export const v: typeof EnvType | boolean = env("E3") && again("E2");',
+    ].join('\n');
+    assert.equal(squash(compile(source).code), 'export const v: typeof EnvType | boolean = true && false;');
+  });
+
+  test('parses JavaScript with JSX, CommonJS-flavored extensions, and decorators in TypeScript', () => {
+    assert.equal(squash(compile(`${IMPORT}export default () => <i>{env('E3')}</i>;`,
+      { filename: 'a.jsx' }).code), 'export default () => <i>{true}</i>;');
+    assert.equal(squash(compile(`${IMPORT}export const v = env('E3');`, { filename: 'a.mjs' }).code),
+      'export const v = true;');
+    assert.equal(squash(compile(`${IMPORT}@sealed class A { m = env('E3'); }`, { filename: 'a.ts' }).code),
+      '@sealed class A { m = true; }');
+  });
+
+  test('passes through a module that only mentions the specifier in comments or strings', () => {
+    const source = "// see build-gates/compile-time\nexport const s = 'build-gates/compile-time';";
+    assert.equal(compile(source).code, source);
+  });
+
+  test('rejects a target outside the configured environments', () => {
+    assert.throws(() => compile(`${IMPORT}env('E3');`, { target: 'E9' }), { code: 'BG002' });
+  });
+});
+
+describe('transform: diagnostics', () => {
+  const cases = [
+    ['BG101', 'no argument', 'env()'],
+    ['BG101', 'two arguments', "env('E3', 'E2')"],
+    ['BG101', 'a variable argument', 'env(target)'],
+    ['BG101', 'a template with substitutions', 'env(`E${n}`)'],
+    ['BG101', 'a spread argument', "env(...['E3'])"],
+    ['BG101', 'a non-string literal', 'env(3)'],
+    ['BG102', 'an unknown name', "env('E99')"],
+    ['BG102', 'a miscased name', "env('e3')"],
+    ['BG102', 'an empty name', "env('')"],
+    ['BG103', 'optional call', "env?.('E3')"],
+    ['BG103', 'new', "new env('E3')"],
+    ['BG103', 'env.call', "env.call(null, 'E3')"],
+    ['BG103', 'a value reference', 'const f = env'],
+    ['BG103', 'a sequence callee', "(0, env)('E3')"],
+    ['BG103', 'a tagged template', 'env`E3`'],
+    ['BG103', 'a non-null callee', "env!('E3')"],
+    ['BG103', 'a reassignment', 'env = () => true'],
+    ['BG103', 'a local re-export', 'export { env }'],
+    ['BG103', 'a shorthand property', 'const o = { env }'],
+    ['BG103', 'export assignment', 'export = env'],
+    ['BG103', 'a member access', 'const n = env.name'],
+    ['BG103', 'a JSX element', '<Env />', "import { env as Env } from 'build-gates/compile-time';\n"],
+  ];
+  for (const [code, label, statement, header = IMPORT] of cases) {
+    test(`${code}: ${label}`, () => {
+      const error = diagnostics(`${header}${statement};`, { filename: 'case.tsx' });
+      assert.equal(error.code, code, error.message);
+      assert.equal(error.file, 'case.tsx');
+      assert.equal(error.line, 2);
+      assert.match(error.message, new RegExp(`^\\[${code}\\] Build Gates: .*\\(case\\.tsx:2:\\d+\\)`));
+    });
+  }
+
+  const moduleCases = [
+    ['a namespace import', "import * as bg from 'build-gates/compile-time';"],
+    ['a default import', "import bg from 'build-gates/compile-time';"],
+    ['an unknown named import', "import { other } from 'build-gates/compile-time';"],
+    ['a side-effect import', "import 'build-gates/compile-time';"],
+    ['a re-export', "export { env } from 'build-gates/compile-time';"],
+    ['an export star', "export * from 'build-gates/compile-time';"],
+    ['a dynamic import', "const m = import('build-gates/compile-time');"],
+    ['a require', "const m = require('build-gates/compile-time');"],
+    ['an import-equals', "import m = require('build-gates/compile-time');"],
+  ];
+  for (const [label, source] of moduleCases) {
+    test(`BG103: ${label}`, () => {
+      assert.equal(diagnostics(source).code, 'BG103');
+    });
+  }
+
+  test('allows a locally bound require', () => {
+    const source = "const require = (x) => x;\nexport const m = require('build-gates/compile-time');";
+    assert.equal(compile(source).code, source);
+  });
+
+  test('reports every problem in source order, with 1-based columns', () => {
+    const error = diagnostics(`${IMPORT}const a = env('E99');\nconst b = env(x);\nconst c = env;`);
+    assert.deepEqual(error.diagnostics.map(({ code, line, column }) => [code, line, column]),
+      [['BG102', 2, 15], ['BG101', 3, 11], ['BG103', 4, 11]]);
+    assert.match(error.message, /\n {2}\[BG101\] .*\(module\.ts:3:11\)\n {2}\[BG103\] /);
+  });
+
+  test('reports parse failures and unsupported extensions with BG104', () => {
+    const parseError = diagnostics(`${IMPORT}const = ;`);
+    assert.equal(parseError.code, 'BG104');
+    assert.equal(parseError.line, 2);
+    assert.equal(diagnostics(`${IMPORT}env('E3');`, { filename: 'a.vue' }).code, 'BG104');
+    assert.equal(diagnostics(`${IMPORT}const x = <div />;`, { filename: 'a.ts' }).code, 'BG104');
+  });
+});
+
+describe('transform: output', () => {
+  test('emits code that parses and has no compile-time import', () => {
+    const { code } = compile(`${IMPORT}if (env('E3')) { console.log('on'); }`, { filename: 'a.ts' });
+    const ast = parse(code, { sourceType: 'module', plugins: ['typescript'] });
+    assert.ok(ast.program.body.every(node => node.type !== 'ImportDeclaration'));
+  });
+
+  test('maps code after each edit back to its original position', () => {
+    const source = [
+      IMPORT.trim(),
+      "const first = env('E2');",
+      "export function marker() { return first ? 'two' : env('E3') ? 'three' : 'none'; }",
+    ].join('\n');
+    const { code, map } = compile(source, { filename: 'src/flags.ts' });
+    assert.deepEqual(map.sources, ['src/flags.ts']);
+    assert.deepEqual(map.sourcesContent, [source]);
+
+    const trace = new TraceMap(map);
+    const locate = (needle, text) => {
+      const index = text.indexOf(needle);
+      const before = text.slice(0, index).split('\n');
+      return { line: before.length, column: before.at(-1).length };
+    };
+    for (const needle of ['first =', "'two'", "'three'", "'none'"]) {
+      const generated = locate(needle, code);
+      const original = originalPositionFor(trace, generated);
+      assert.deepEqual({ line: original.line, column: original.column }, locate(needle, source), needle);
+    }
+  });
+
+  test('omits the map on request', () => {
+    assert.equal(compile(`${IMPORT}env('E3');`, { sourceMap: false }).map, null);
+  });
+});

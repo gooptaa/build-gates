@@ -1,6 +1,8 @@
-const { rewriteFixture, transpile } = require('./transform.cjs');
+const { compileFixture, transpile } = require('./transform.cjs');
 
 module.exports = function fixtureLoader(source) {
   const { resolution } = this.getOptions();
-  return resolution ? rewriteFixture(source, resolution) : transpile(source, this.resourcePath);
+  if (!resolution) return transpile(source, this.resourcePath);
+  const { code, map } = compileFixture(source, this.resourcePath, resolution);
+  this.callback(null, code, map);
 };

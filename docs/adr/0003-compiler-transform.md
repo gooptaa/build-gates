@@ -1,0 +1,108 @@
+# ADR 0003 — Compile predicates with binding analysis and targeted edits
+
+**Status:** Accepted for the compiler MVP (CORE-001 to CORE-003). Implemented in
+`packages/core/src/compile.js` and exercised by the packed-consumer fixture.
+
+## Context
+
+Every host runs the same compiler, so a predicate must have one meaning
+everywhere. The compiler must find the `env` binding imported from
+`build-gates/compile-time` (not any identifier named `env`), replace each valid
+call with a Boolean literal, remove the import, and reject every other use.
+Output must keep the author's formatting and come with an accurate source map
+so hosts can chain it with their own maps.
+
+## Decision
+
+### Parser and editing stack
+
+Parse with `@babel/parser` 8 and resolve bindings with `@babel/traverse` 8.
+Apply edits with `magic-string` and generate a high-resolution map from those
+edits. The compiler never regenerates code from the AST, so untouched text and
+comments are byte-identical. All three are exact-pinned MIT packages with no
+host dependencies.
+
+`transform(source, { filename, resolution, sourceMap })` returns
+`{ code, map }`, or `null` when the source never contains the text
+`build-gates/compile-time`. That check skips parsing for most modules.
+`resolution` is the result of `resolveBuildGates` (ADR 0002).
+
+| Extension | Syntax |
+| --- | --- |
+| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript and JSX |
+| `.ts`, `.mts`, `.cts` | TypeScript with legacy decorator syntax |
+| `.tsx` | TypeScript, JSX, and legacy decorator syntax |
+
+Other extensions fail with `BG104` if they mention the specifier. JavaScript
+decorators are not enabled. Modules are parsed as ES modules when they use
+`import` or `export`, and as scripts otherwise.
+
+### Semantics
+
+- **Import:** only named imports of `env`, including aliases and TypeScript
+  `type` imports, are accepted. Every import declaration from the specifier is
+  replaced with an empty statement (`;`) after a successful transform, so
+  automatic semicolon insertion cannot join the statements around it. Default, namespace, unknown-name, and
+  side-effect imports fail.
+- **Calls:** `env('NAME')` with exactly one string literal, or a template
+  literal without substitutions, becomes `true` when `NAME` is the target and
+  `false` otherwise. Escapes are compared by value, so `'E\u0033'` is `E3`.
+  The literal is padded with a space when an adjacent character could join it
+  into one token, as in `env('E3')in obj`.
+- **References:** references are resolved through lexical scope. Shadowing
+  declarations, object keys, member names, and unrelated `env` identifiers are
+  untouched. References in TypeScript type positions are erased by later
+  compilation and left alone. Any other value reference fails, including
+  optional calls, `new`, `.call`, member access, passing `env` as a value,
+  re-exporting it, using it as a JSX element, or assigning to it.
+- **Other module forms:** re-exports, `export *`, dynamic `import()`, a global
+  `require()`, and TypeScript `import x = require()` of the specifier fail.
+  A `require` bound in the module is user code and is left alone.
+- **Folding:** the compiler does not fold branches. Dead-code removal remains
+  the optimizer's job.
+
+Babel's binding tracking omits some TypeScript type-position references. The
+compiler also resolves each referenced identifier in the module to its binding
+and checks the union. Tests found no value-position reference that Babel
+misses. The second walk is a safeguard.
+
+### Diagnostics
+
+The compiler reports every problem in a module, in source order, as one
+`BuildGatesError` with a `diagnostics` array. The error's own code and
+position are those of the first problem. Lines and columns are 1-based. A
+module with any problem produces no output.
+
+| Code | Meaning |
+| --- | --- |
+| `BG101` | `env()` does not have exactly one string literal argument. |
+| `BG102` | The literal is not a configured environment. |
+| `BG103` | Any unsupported use of the compile-time import or specifier. |
+| `BG104` | The module could not be parsed, or its extension is unsupported. |
+| `BG201` | Internal invariant: the output still imports the specifier. |
+
+`BG201` re-parses output that still contains the specifier text and fails if
+an import, re-export, `require`, or dynamic import of it remains. It indicates
+a compiler bug, not a user error.
+
+## Alternatives considered
+
+- **TypeScript compiler API.** Parses TS and JSX, but its binding resolution
+  needs a program or checker per file, and its printer reformats output.
+- **oxc or SWC.** Faster, but they ship native binaries per platform and their
+  JavaScript scope APIs are less established.
+- **AST regeneration with `@babel/generator`.** Simpler edits, but output loses
+  formatting and needs map composition for every change.
+
+## Consequences
+
+- A specifier written with escape sequences bypasses the text check and is not
+  transformed. The host then fails to resolve it (ADR 0001).
+- Hosts pass `filename` with its real extension. A host that renames modules
+  (for example a virtual `.vue` script block) needs an adapter-level mapping.
+- Parser upgrades can change accepted syntax. Pin versions and include the
+  core version in cache keys, as ADR 0002 does.
+- Adapters must chain the returned map with any preceding or following
+  transform in their host.
+
+See the [compatibility record](../compatibility.md) for the fixture evidence.
