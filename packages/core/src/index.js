@@ -9,6 +9,7 @@ export {
   PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, validateConfig,
 } from './config.js';
 export { TARGET_ENV_VAR, resolveTarget, targetSources } from './target.js';
+export { COMPILE_TIME_SPECIFIER, supportedExtensions, transform } from './compile.js';
 
 const { version } = createRequire(import.meta.url)('../package.json');
 

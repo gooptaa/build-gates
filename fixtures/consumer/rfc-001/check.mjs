@@ -27,6 +27,8 @@ const cases = [
   { mode: 'configured', target: 'e3', diagnostic: /\[BG002\]/ },
   { mode: 'configured', target: 'E3', config: 'duplicate.config.mjs', diagnostic: /\[BG003\]/ },
   { mode: 'configured', target: 'E3', config: 'missing.config.mjs', diagnostic: /\[BG004\]/ },
+  // The sources test E2 and E3, so a config without E3 fails in the compiler.
+  { mode: 'configured', target: 'E2', config: 'narrow.config.mjs', diagnostic: /\[BG102\]/ },
 ];
 const label = ({ mode, target, config }) =>
   `${mode} ${target ?? '(no target)'}${config ? ` with ${config}` : ''}`;
@@ -70,6 +72,7 @@ async function prepareConsumer() {
   ].join('\n'));
   await writeFile(join(root, 'duplicate.config.mjs'),
     "export default { environments: ['E2', 'E3', 'E2'] };");
+  await writeFile(join(root, 'narrow.config.mjs'), "export default { environments: ['E2'] };");
   await writeFile(join(root, 'tsconfig.json'), JSON.stringify({
     compilerOptions: {
       strict: true, noEmit: true, target: 'ES2022', jsx: 'preserve',
