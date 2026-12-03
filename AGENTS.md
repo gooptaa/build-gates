@@ -1,9 +1,11 @@
 # Working on Build Gates
 
-Read [the design seed](docs/design-seed.md) and [the roadmap](docs/roadmap.md)
-before implementing. Start with RFC-001 and record the results in
+Read [the design seed](docs/design-seed.md), [the architecture](docs/architecture.md),
+and [the roadmap](docs/roadmap.md) before implementing. Start with RFC-001 and record the results in
 [compatibility](docs/compatibility.md) and an [ADR](docs/adr/README.md).
 
+- Keep host integration code in adapters and reuse the compiler and config rules
+  across adapters and the CLI. Add workspace packages as their first use lands.
 - Keep target selection explicit and validate it before transforming source.
 - Make successful transformations remove the compile-time import and resolve
   every supported use. Exercise missing and skipped integration through real

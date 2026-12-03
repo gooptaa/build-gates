@@ -1,15 +1,23 @@
 # Build Gates
 
-Build Gates is a proposed conditional-compilation tool for JavaScript and TypeScript.
-A build selects one explicit target. Build Gates replaces calls such as
-`env('E3')` with Boolean literals and removes the compile-time import, so the
-optimizer can remove unreachable code. Forgetting the integration must fail the
-build in each supported configuration.
+Build Gates is a compile-time feature flagging tool for JavaScript and TypeScript.
+It is designed for applications that ship distinct builds from the same source.
+Each invocation selects an explicit target. Build Gates replaces predicates such
+as `env('E3')` with Boolean literals and removes the compile-time import so the
+optimizer can remove unreachable code. In each supported build or test profile,
+missing integration must fail before a broken artifact can ship.
 
-This repository is at the design and planning stage. The first milestone is to
-prove that a consuming build fails when the transformer is missing.
+The project is organized around a shared compiler with integrations for build
+tools such as Webpack, Rollup, esbuild, Vite, and Rspack, test tooling such as
+Jest, and a CLI for target validation and build orchestration. The same target
+and predicate must have the same meaning across these entry points.
 
-- [Design seed](docs/design-seed.md) for requirements, proposed mechanisms, and background.
-- [Roadmap](docs/roadmap.md) for the checkpoint and first work package.
-- [Compatibility](docs/compatibility.md) for recorded proof and support status.
+**Project status:** Design and planning. The first milestone verifies the
+compile-time import contract in a real consumer build. See the compatibility
+record for evidence as integrations are implemented.
+
+- [Architecture](docs/architecture.md) for workspace layout and package boundaries.
+- [Design seed](docs/design-seed.md) for requirements and proposed mechanisms.
+- [Roadmap](docs/roadmap.md) for the next contribution and release milestones.
+- [Compatibility](docs/compatibility.md) for toolchain results and support status.
 - [Contributing](CONTRIBUTING.md) for development and review.

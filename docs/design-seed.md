@@ -343,7 +343,7 @@ TypeScript often checks the *original* source before the Build Gates transform. 
 - `build-gates/jest` — Jest transformer integration or composition helper.
 - `build-gates/cli` or `build-gates` command — target validation, all-target testing, diagnostics, and build manifest support.
 
-**Publication strategy:** Start with one published package and subpath exports if that keeps releases/configuration simple; internally use a workspace with separate packages for `core`, adapters, tooling, tests, and examples. Split published packages only when dependencies, peer-dependency boundaries, or maintenance justify it. Keep the application-facing API stable regardless.
+**Publication strategy:** Keep the compile-time API stable across adapters. Validate the public export in the packaging spike and decide between subpaths, separately published adapters, or a combination before release. See the [workspace architecture](architecture.md#public-api-and-releases).
 
 **Proposed minimal typing:**
 
@@ -721,52 +721,10 @@ An adapter is **not complete** when a happy-path demo works. It is complete when
 
 ## 14. Repository and package architecture
 
-A reasonable initial workspace:
-
-```text
-build-gates/
-├── BUILD_GATES_PROJECT_SEED.md         # This document, while useful
-├── README.md                           # Concise public getting started
-├── AGENTS.md                           # Agent conventions + links to this seed
-├── package.json
-├── pnpm-workspace.yaml                  # Or another familiar workspace manager
-├── packages/
-│   ├── core/                            # Config validation, AST transform, diagnostics
-│   ├── build-gates/                     # Public package/export surface and CLI
-│   └── adapters/                        # Webpack, Rollup, esbuild, Vite, Jest, Rspack
-├── fixtures/
-│   ├── webpack/
-│   ├── rollup/
-│   ├── esbuild/
-│   ├── vite/
-│   ├── rspack/
-│   ├── jest/
-│   └── no-plugin/                       # Mandatory negative-control fixtures
-├── examples/
-│   ├── vanilla-ts/
-│   └── react-tsx/
-├── docs/
-│   ├── architecture.md
-│   ├── safety-model.md
-│   ├── compatibility.md
-│   ├── tree-shaking.md
-│   ├── migration-from-runtime-flags.md
-│   └── adr/
-├── .github/workflows/
-│   ├── ci.yml
-│   └── release.yml
-└── LICENSE
-```
-
-This is a **suggestion**, not a demand to create empty boilerplate packages. Start compact, then split when necessary. Recommended baseline: TypeScript, ESM-first packaging, a consistent formatter/linter, Node LTS versions explicitly defined in CI, reproducible lockfile, and small dependency surface. Prefer pure functions in the core.
-
-**Key module boundaries:**
-
-- **Core compiler:** accepts source, normalized config, target; emits edits/map/diagnostics.
-- **Config loader:** resolves paths, validates options, returns immutable normalized config; caching and file watching.
-- **Adapters:** translate host lifecycle into core calls and propagate errors/source maps.
-- **CLI:** ergonomic orchestration and validation; no duplicate compiler semantics.
-- **Public pseudo-module:** declarations/marker only; no usable application runtime.
+The [workspace architecture](architecture.md) describes the monorepo layout,
+dependency boundaries, and package release strategy. The packaging spike will
+verify the compile-only entry point before the project commits to its public
+distribution shape.
 
 ---
 
@@ -953,7 +911,7 @@ Document and resolve these in order of their impact:
 | --- | --- | --- |
 | Can `types`-only package exports produce a fail-loud pseudo-module across target bundlers? | **Prototype; do not assume** | Phase 1 blocker |
 | Best compiler parser/editing stack? | AST binding analysis + surgical source edits | Phase 2 |
-| Single published package or modular packages? | One public package with subpaths initially | Packaging spike |
+| Which workspace packages ship independently? | Keep one application-facing import and compare subpaths with separate adapters | Before first npm release |
 | Exact supported TypeScript module-resolution modes? | Modern `bundler`/`nodenext` first | Packaging spike |
 | `.mjs` versus `.ts` user config? | `.mjs` initially | Phase 2 |
 | Is target required in every dev and test invocation? | **Yes; no implicit fallback** | Core contract |

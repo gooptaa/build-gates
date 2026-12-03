@@ -2,14 +2,14 @@
 
 ## Current checkpoint
 
-The initial repository contains the design and contribution handoff. The
+Build Gates is in the foundation phase of the [workspace architecture](architecture.md). The
 original seed is retained locally and the public design seed preserves its
 technical requirements and proposals. `build-gates` is the GitHub repository
 name and remains a working npm name. The public npm registry returned HTTP 404
 on December 3, 2026. Package ownership and trademark suitability are open.
 
 The maintainer's license choice is pending. Select and record the Node version,
-package tooling, lockfile, and CI commands with the first executable fixture,
+workspace tooling, lockfile, and CI commands with the first executable fixture,
 so the chosen checks can run from a clean checkout.
 
 ## Next work package — RFC-001
@@ -40,11 +40,16 @@ before choosing the fixture design.
    implement scope-aware predicate replacement, diagnostics, and source maps.
 2. **First production adapter.** Add a real consumer example and verify
    positive and negative builds, watch invalidation, and target cache isolation.
-3. **Ecosystem expansion.** Prove additional adapters and test integrations
-   profile by profile.
-4. **Developer tooling.** Add target-matrix validation and artifact provenance.
-5. **Beta.** Verify an external packed-package install, document tested
-   support and optimizer limits, and meet the seed's beta acceptance criteria.
+3. **Bundler coverage.** Give Webpack, Rollup, and esbuild individual
+   compatibility milestones. Add Vite and Rspack profiles with dedicated
+   lifecycle tests, including Vite dev and build behavior.
+4. **Test integration.** Add Jest with explicit targets, existing transformer
+   composition, cache isolation, and omission tests for each supported module mode.
+5. **CLI and release workflows.** Add target-matrix validation, diagnostics for
+   project setup, and artifact provenance.
+6. **Beta and npm publication.** Resolve license and distribution decisions,
+   verify packed installs in isolated consumers, document supported versions and
+   optimizer limits, and meet the seed's beta acceptance criteria.
 
 See [seed sections 20–23](design-seed.md#20-phased-implementation-roadmap)
 for work package identifiers, release gates, and open design decisions.

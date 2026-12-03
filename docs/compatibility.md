@@ -1,6 +1,6 @@
 # Compatibility
 
-No toolchain profiles have been tested. These are experiment targets.
+No toolchain profiles have been tested. This table tracks planned integrations.
 
 | Profile | Evidence |
 | --- | --- |
@@ -8,6 +8,9 @@ No toolchain profiles have been tested. These are experiment targets.
 | Webpack production build | Pending |
 | Rollup production build | Pending |
 | esbuild bundled production build | Pending |
+| Vite production build and dev server | Pending |
+| Rspack production build | Pending |
+| CLI target validation and matrix execution | Pending |
 | Jest in CommonJS and ESM profiles | Pending |
 
 For each result, include the fixture path, exact tool and Node versions,
