@@ -67,7 +67,7 @@ registers its own loader.
   rebuilding.
 - **Watch.** The compilation and each module that mentions the compile-time
   specifier depend on the config file. `watchRun` resolves on the first run,
-  after the config changes, and after a failure, and Webpack rebuilds the
+  after the config changes or is removed, and after a failure, and Webpack rebuilds the
   dependent modules. A resolution error is added to the compilation, so it
   fails the build even when no module uses Build Gates, and the watcher keeps
   running. Fixing the config recovers. Changing the target requires a restart.

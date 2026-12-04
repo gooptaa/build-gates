@@ -93,14 +93,13 @@ export class BuildGatesPlugin {
       if (state.error) throw state.error;
     });
 
-    // A watch build reads the config on the first run, after it changes, and
-    // after a failure. Failures become compilation errors so the watcher
-    // keeps running.
+    // A watch build reads the config on the first run, after it changes or is
+    // removed, and after a failure. Failures become compilation errors so the
+    // watcher keeps running.
     compiler.hooks.watchRun.tapPromise(NAME, async watching => {
-      const changed = watching.modifiedFiles;
-      if (!state.resolution || state.error || (changed && changed.has(state.configFile))) {
-        await refresh();
-      }
+      const touched = [watching.modifiedFiles, watching.removedFiles]
+        .some(files => files?.has(state.configFile));
+      if (!state.resolution || state.error || touched) await refresh();
     });
 
     compiler.hooks.compilation.tap(NAME, compilation => {

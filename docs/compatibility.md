@@ -82,7 +82,7 @@ sources, and the filesystem or memory cache.
 | Plugin removed, development | Fails with a resolution error, but Webpack still writes the bundle. Outside the supported profile. |
 | Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
 | Filesystem cache | E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0` fails with `BG102` despite the warm cache. Without the target in the cache version, or without the config build dependency, the suite fails. |
-| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, and a duplicate-name config fails with `BG003`. Neither writes output. Restoring the config and editing source both rebuild correctly. |
+| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
 

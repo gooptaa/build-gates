@@ -216,6 +216,19 @@ async function verifyWatch() {
       await writeFile(configFile, configSource(allNames));
     },
     async stats => {
+      // Delete the config after a successful build, so only the removal can
+      // trigger re-resolution.
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      await verifyBundle(bundle, 'E3');
+      await rm(bundle);
+      await rm(configFile);
+    },
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG004\]/);
+      await assertMissing(bundle);
+      await writeFile(configFile, configSource(allNames));
+    },
+    async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       await verifyBundle(bundle, 'E3');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
@@ -242,7 +255,7 @@ async function verifyWatch() {
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await writeFile(sourceFile, source);
   }
-  console.log('webpack watch: config edits causing BG102 and BG003 failed rebuilds without output; fixing recovered');
+  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered');
 }
 
 /** Run a watch session through `steps`, one per completed build, then close it. */
