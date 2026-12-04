@@ -89,5 +89,52 @@ sources, and the filesystem or memory cache.
 TypeScript loaders after Build Gates (`ts-loader`, `babel-loader`), browser
 targets, Rspack, and other Webpack 5 versions are not yet tested.
 
+## Rollup adapter
+
+`npm run test:rollup` packs `build-gates`, installs it with
+`@rollup/plugin-node-resolve` 16.0.3 into a copy of
+[examples/rollup](../examples/rollup/README.md), and runs the rollup CLI and
+API. Every build writes to a fresh output file.
+
+**Supported:** Rollup 4.69.3 on Node 24.23.0, with `buildGates()` before other
+plugins and `onwarn: failOnUnresolvedImport`.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. Tree-shaking removes the unselected branch. |
+| Target sources | `--environment BUILD_GATES_TARGET:E2` selects E2. `--configTarget E3` outranks `BUILD_GATES_TARGET=E2`. |
+| Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
+| Plugin removed, supported profile | Fails on the unresolved `build-gates/compile-time` import. No output is written. |
+| Plugin excluding the sources, stock warnings | The plugin fails resolution with `BG301`. No output is written. |
+| Plugin removed, stock warnings | Writes a bundle with a residual import. Unsupported. |
+| Source maps | Without tree-shaking, the token after a replaced call on the same line and the branch body map to their original line and column, with the original source content. |
+| `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. A plugin after Build Gates can still request recompilation of a cached module. Without the cache-key check, the E3 build reused the E2 module. |
+| No Build Gates module, no target | Fails with `BG001` and no output. |
+| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
+
+## Vite adapter
+
+`npm run test:vite` installs the packed package into a copy of
+[examples/vite](../examples/vite/README.md) and runs `vite build` and the dev
+server. Each build writes to a fresh directory, and the entry chunk runs in
+Node with a minimal `document`.
+
+**Supported:** Vite 8.4.1 (Rolldown 1.3.4) on Node 24.23.0, `vite build` and
+the dev server, JavaScript sources.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 builds | Exit 0. The entry chunk renders the expected result and contains neither `build-gates/compile-time` nor an `env(` call. The minifier removes the unselected branch. |
+| Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
+| Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
+| Plugin excluding the sources | Fails with `BG301`. No output is written. |
+| Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
+| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. |
+| Dev server without a target | Fails to start with `BG001`. |
+
+`vite build --watch`, SSR, framework plugins (React, Vue), TypeScript sources,
+and other Vite and Rollup versions are not yet tested. The RFC-001 Rollup and
+Vite profiles still use the fixture plugin.
+
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.

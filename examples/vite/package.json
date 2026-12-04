@@ -1,0 +1,15 @@
+{
+  "name": "build-gates-example-vite",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "BUILD_GATES_TARGET=E3 vite",
+    "build:e2": "BUILD_GATES_TARGET=E2 vite build",
+    "build:e3": "BUILD_GATES_TARGET=E3 vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "build-gates": "file:../../packages/build-gates",
+    "vite": "8.4.1"
+  }
+}

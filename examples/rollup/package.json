@@ -1,0 +1,15 @@
+{
+  "name": "build-gates-example-rollup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:e2": "rollup -c --configTarget E2",
+    "build:e3": "rollup -c --configTarget E3",
+    "start": "node dist/main.js"
+  },
+  "devDependencies": {
+    "@rollup/plugin-node-resolve": "16.0.3",
+    "build-gates": "file:../../packages/build-gates",
+    "rollup": "4.69.3"
+  }
+}

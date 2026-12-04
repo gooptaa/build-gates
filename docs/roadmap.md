@@ -50,18 +50,28 @@ ships inside `build-gates`. [examples/webpack](../examples/webpack/README.md)
 is the runnable example, and `npm run test:webpack` proves it through the
 webpack CLI with a packed install. Webpack 5.113.0 is the supported version.
 
-## Next work package — Rollup and Vite adapter (ADAPTER-003)
+## Rollup and Vite adapter outcome
 
-Ship `build-gates/rollup` and `build-gates/vite` from one plugin core with a
-`transform` hook and watch-file registration. Rollup support requires the strict
-profile from ADR 0001; document it and prove the build with the plugin removed.
-Give Vite dev and build their own lifecycle tests, including cache isolation in
-the dev server's dependency optimizer and config reloading.
+[ADR 0005](adr/0005-rollup-vite-adapter.md) defines `build-gates/rollup` and
+`build-gates/vite`, built from one plugin. The plugin resolves on every build,
+rejects a compile-time import that reaches module resolution, and recompiles
+modules that Rollup's cache option would reuse across targets or configs. The
+Rollup profile requires `onwarn: failOnUnresolvedImport`. The Vite dev server
+reloads the config. [examples/rollup](../examples/rollup/README.md) and
+[examples/vite](../examples/vite/README.md) are runnable, and
+`npm run test:rollup` and `npm run test:vite` prove them with packed installs.
+
+## Next work package — esbuild adapter (ADAPTER-004)
+
+Ship `build-gates/esbuild`. esbuild lets only one plugin load a file, so decide
+how Build Gates composes with other `onLoad` plugins, and prove positive and
+negative builds, the build with the plugin removed, source maps, and
+`context().rebuild()` and watch behavior with config edits.
 
 ## Subsequent milestones
 
-1. **Bundler coverage.** After Rollup and Vite, add esbuild and Rspack with
-   individual compatibility milestones and dedicated lifecycle tests.
+1. **Bundler coverage.** After esbuild, add Rspack with its own compatibility
+   milestone and lifecycle tests, and verify `vite build --watch`.
 2. **Test integration.** Add Jest with explicit targets, existing transformer
    composition, cache isolation, and omission tests for each supported module mode.
 3. **CLI and release workflows.** Add target-matrix validation, diagnostics for

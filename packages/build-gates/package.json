@@ -11,6 +11,11 @@
     "compile-time.d.ts",
     "config.js",
     "config.d.ts",
+    "plugin-core.js",
+    "rollup.js",
+    "rollup.d.ts",
+    "vite.js",
+    "vite.d.ts",
     "webpack.js",
     "webpack.d.ts",
     "webpack-loader.js",
@@ -31,6 +36,14 @@
     "./webpack": {
       "types": "./webpack.d.ts",
       "default": "./webpack.js"
+    },
+    "./rollup": {
+      "types": "./rollup.d.ts",
+      "default": "./rollup.js"
+    },
+    "./vite": {
+      "types": "./vite.d.ts",
+      "default": "./vite.js"
     }
   },
   "scripts": {
@@ -42,9 +55,17 @@
     "magic-string": "1.4.5"
   },
   "peerDependencies": {
+    "rollup": "^4.69.3",
+    "vite": "^8.4.1",
     "webpack": "^5.113.0"
   },
   "peerDependenciesMeta": {
+    "rollup": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    },
     "webpack": {
       "optional": true
     }
