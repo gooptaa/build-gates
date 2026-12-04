@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -194,6 +194,18 @@ describe('resolveBuildGatesFresh', () => {
       }
       writeFileSync(join(dir, name), write(['E4']));
       await assert.rejects(resolveBuildGatesFresh(inputs), { code: 'BG002' });
+    });
+  }
+
+  for (const name of ['build-gates.config.cjs', 'build-gates.config.mjs']) {
+    test(`sees edits to ${name} reached through a symlinked directory`, async () => {
+      const real = project({ [name]: sources[name](['E2', 'E3']) });
+      const link = join(root, `link${counter++}`);
+      symlinkSync(real, link, 'dir');
+      const inputs = { cwd: link, options: { target: 'E3' }, env: {} };
+      assert.deepEqual(resolveBuildGates(inputs).config.environments, ['E2', 'E3']);
+      writeFileSync(join(real, name), sources[name](['E3', 'E4']));
+      assert.deepEqual((await resolveBuildGatesFresh(inputs)).config.environments, ['E3', 'E4']);
     });
   }
 

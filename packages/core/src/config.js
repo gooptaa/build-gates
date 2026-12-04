@@ -141,7 +141,10 @@ export async function loadConfigFresh({ file, kind }) {
   let namespace;
   try {
     const hash = createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
+    // Node caches CommonJS modules under their resolved real path, which
+    // differs from `file` when the file or a parent directory is a symlink.
     delete loadModule.cache[file];
+    delete loadModule.cache[loadModule.resolve(file)];
     namespace = await import(`${pathToFileURL(file).href}?build-gates=${hash}`);
   } catch (cause) {
     throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
