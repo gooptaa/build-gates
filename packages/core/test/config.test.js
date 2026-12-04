@@ -209,6 +209,25 @@ describe('resolveBuildGatesFresh', () => {
     });
   }
 
+  test('rejects top-level await like the synchronous loader, without evaluating it', async () => {
+    const configs = {
+      'build-gates.config.mjs': "export default await Promise.resolve({ environments: ['E3'] });",
+      'build-gates.config.js': "export default await new Promise(() => {});",
+    };
+    for (const [name, source] of Object.entries(configs)) {
+      const dir = project({ 'package.json': { type: 'module' }, [name]: source });
+      const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+      assert.throws(() => resolveBuildGates(inputs), { code: 'BG006', message: /top-level await/ });
+      await assert.rejects(resolveBuildGatesFresh(inputs), { code: 'BG006', message: /top-level await/ });
+    }
+    const loop = project({ 'build-gates.config.mjs':
+      "for await (const x of []) {}\nexport default { environments: ['E3'] };" });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: loop, env: {} }), { code: 'BG006' });
+    const nested = project({ 'build-gates.config.mjs':
+      "const f = async () => { await 0; };\nexport default { environments: ['E3'] };" });
+    assert.equal((await resolveBuildGatesFresh({ cwd: nested, options: { target: 'E3' }, env: {} })).target, 'E3');
+  });
+
   test('reports BG006 for a broken or default-less module', async () => {
     const broken = project({ 'build-gates.config.mjs': 'export default {' });
     const noDefault = project({ 'build-gates.config.mjs': 'export const environments = [];' });
