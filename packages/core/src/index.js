@@ -8,10 +8,13 @@ export { BuildGatesError, codes } from './diagnostics.js';
 export {
   PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, loadConfigFresh, validateConfig,
 } from './config.js';
-export { TARGET_ENV_VAR, resolveTarget, targetSources } from './target.js';
+export { TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources } from './target.js';
 export { COMPILE_TIME_SPECIFIER, supportedExtensions, transform } from './compile.js';
 
 const { version } = createRequire(import.meta.url)('../package.json');
+
+/** The core version, part of every cache key. */
+export const coreVersion = version;
 
 function selectConfigFile(cli, option) {
   const value = cli ?? option;
@@ -40,7 +43,7 @@ function selectConfigFile(cli, option) {
  */
 export function resolveBuildGates(inputs = {}) {
   const found = locate(inputs);
-  return finish(found, loadConfig(found), inputs);
+  return withConfigFile(found, () => finish(found, loadConfig(found), inputs));
 }
 
 /**
@@ -52,7 +55,24 @@ export function resolveBuildGates(inputs = {}) {
  */
 export async function resolveBuildGatesFresh(inputs = {}) {
   const found = locate(inputs);
-  return finish(found, await loadConfigFresh(found), inputs);
+  return withConfigFile(found, async () => finish(found, await loadConfigFresh(found), inputs));
+}
+
+/**
+ * Once the config is located, every resolution error carries its path as
+ * `configFile`, so watch-mode hosts can rebuild when the config is fixed.
+ */
+function withConfigFile(found, resolve) {
+  const tag = error => {
+    if (error instanceof BuildGatesError) error.configFile = found.file;
+    throw error;
+  };
+  try {
+    const result = resolve();
+    return result instanceof Promise ? result.catch(tag) : result;
+  } catch (error) {
+    return tag(error);
+  }
 }
 
 function locate({ cwd = process.cwd(), cli = {}, options = {} }) {

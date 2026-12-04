@@ -64,7 +64,7 @@ async function prepareConsumer() {
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-rfc-001-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${packed[0].filename}`, '--offline', '--ignore-scripts',
+  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock']);
   for (const name of ['flags.ts', 'index.tsx', 'flags.test.ts']) {
     await cp(fixturePath(name), join(root, name));

@@ -8,10 +8,11 @@ const STATE = Symbol.for('build-gates.webpack.state');
  */
 export default function buildGatesLoader(source, inputMap) {
   const state = this[STATE];
-  if (!state) {
-    throw new BuildGatesError(codes.CONFLICTING_INTEGRATION,
-      'the Build Gates loader ran without BuildGatesPlugin. Add the plugin instead of the loader.',
-      { file: this.resourcePath });
+  if (!state || !(state.resolution || state.error)) {
+    throw new BuildGatesError(codes.CONFLICTING_INTEGRATION, state
+      ? 'BuildGatesPlugin did not resolve a target before compiling. Start builds with run() or watch().'
+      : 'the Build Gates loader ran without BuildGatesPlugin. Add the plugin instead of the loader.',
+    { file: this.resourcePath });
   }
   if (!source.includes(COMPILE_TIME_SPECIFIER)) {
     this.callback(null, source, inputMap);

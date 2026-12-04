@@ -28,15 +28,13 @@ const hint = `Pass --target, set the adapter's target option, or set ${TARGET_EN
  * @returns {{ target: string, source: 'cli' | 'option' | 'env',
  *   overridden: { source: string, value: unknown }[] }}
  */
-export function resolveTarget(config, { cli, option, env = process.env } = {}) {
-  const values = { cli, option, env: env[TARGET_ENV_VAR] };
-  const supplied = targetSources.filter(source => values[source] !== undefined);
-  if (supplied.length === 0) {
+export function resolveTarget(config, inputs = {}) {
+  const selected = selectTarget(inputs);
+  if (!selected) {
     throw new BuildGatesError(codes.MISSING_TARGET, 'no target was supplied.', { hint });
   }
 
-  const [source, ...rest] = supplied;
-  const target = values[source];
+  const { value: target, source, overridden } = selected;
   if (typeof target !== 'string' || target === '') {
     throw new BuildGatesError(codes.MISSING_TARGET,
       `${describe[source]} must be a non-empty string; received ${JSON.stringify(target) ?? String(target)}.`,
@@ -49,6 +47,24 @@ export function resolveTarget(config, { cli, option, env = process.env } = {}) {
       { hint: 'Environment names are case-sensitive and match exactly.' });
   }
 
-  const overridden = rest.map(lower => ({ source: lower, value: values[lower] }));
   return { target, source, overridden };
+}
+
+/**
+ * Apply target precedence without validating the value. Returns `undefined`
+ * when no source supplies a value. Hosts use this for cache identity before
+ * the config is loaded; `resolveTarget` validates the same selection.
+ *
+ * @param {{ cli?: unknown, option?: unknown, env?: Record<string, string | undefined> }} inputs
+ * @returns {{ value: unknown, source: 'cli' | 'option' | 'env',
+ *   overridden: { source: string, value: unknown }[] } | undefined}
+ */
+export function selectTarget({ cli, option, env = process.env } = {}) {
+  const values = { cli, option, env: env[TARGET_ENV_VAR] };
+  const [source, ...rest] = targetSources.filter(name => values[name] !== undefined);
+  if (!source) return undefined;
+  return {
+    value: values[source], source,
+    overridden: rest.map(lower => ({ source: lower, value: values[lower] })),
+  };
 }

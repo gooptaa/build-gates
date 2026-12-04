@@ -46,8 +46,11 @@ registers its own loader.
 ### Behavior
 
 - **Resolution.** The plugin resolves the config and target from the Webpack
-  `context` when it is applied. For a single build, a resolution error fails
-  `beforeRun`, so nothing compiles or emits.
+  `context` at the start of every run with `resolveBuildGatesFresh`, so a
+  long-lived process never compiles against a config module Node cached
+  earlier. When the plugin is applied it only locates the config file. For a
+  single build, a resolution error fails `beforeRun`, so nothing compiles or
+  emits.
 - **Compilation.** The plugin adds an `enforce: 'pre'` rule, so the compiler
   sees the author's source before TypeScript, Babel, or JSX loaders run. The
   loader gets the resolution from the plugin through the loader context.
@@ -57,15 +60,17 @@ registers its own loader.
   hook refuses to emit any compilation with a Build Gates error, including in
   development mode, where Webpack otherwise emits despite module errors.
 - **Persistent cache.** With `cache.type: 'filesystem'`, the plugin appends the
-  resolution's `cacheKey` (core version, config digest, target) to
-  `cache.version`. A cache written for another target, config, or Build Gates
+  core version and the selected target to `cache.version`, and adds the config
+  file to `cache.buildDependencies`, which Webpack tracks together with the
+  files it imports. A cache written for another target, config, or Build Gates
   version is discarded. Alternating targets reuses nothing, at the cost of
   rebuilding.
-- **Watch.** Each module that mentions the compile-time specifier depends on the
-  config file. When it changes, `watchRun` reloads the config with
-  `resolveBuildGatesFresh` and Webpack rebuilds those modules. A watch-time
-  resolution error fails each such module instead of stopping the watcher, and
-  fixing the config recovers. Changing the target requires a restart.
+- **Watch.** The compilation and each module that mentions the compile-time
+  specifier depend on the config file. `watchRun` resolves on the first run,
+  after the config changes, and after a failure, and Webpack rebuilds the
+  dependent modules. A resolution error is added to the compilation, so it
+  fails the build even when no module uses Build Gates, and the watcher keeps
+  running. Fixing the config recovers. Changing the target requires a restart.
 - **Source maps.** When the module's `sourceMap` flag is set, the loader returns
   the compiler's map. As a pre-loader it normally runs first; a preceding
   loader's input map is not composed.

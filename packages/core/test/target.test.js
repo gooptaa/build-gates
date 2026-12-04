@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, TARGET_ENV_VAR, configDigest, resolveBuildGates, resolveTarget, validateConfig,
+  BuildGatesError, TARGET_ENV_VAR, configDigest, resolveBuildGates, resolveBuildGatesFresh, resolveTarget,
+  selectTarget, validateConfig,
 } from '../src/index.js';
 
 const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
@@ -35,6 +36,13 @@ describe('resolveTarget', () => {
   test('reports a missing target with BG001 and never defaults', () => {
     assert.throws(() => resolveTarget(config, { env: {} }), fails('BG001'));
     assert.throws(() => resolveTarget(config, { env: {} }), { message: /--target.*BUILD_GATES_TARGET/s });
+  });
+
+  test('selectTarget applies precedence without validating', () => {
+    assert.equal(selectTarget({ env: {} }), undefined);
+    assert.deepEqual(selectTarget({ option: 'nope', env: env('E3') }),
+      { value: 'nope', source: 'option', overridden: [{ source: 'env', value: 'E3' }] });
+    assert.deepEqual(selectTarget({ cli: '', env: {} }), { value: '', source: 'cli', overridden: [] });
   });
 
   test('reads process.env by default', () => {
@@ -105,6 +113,16 @@ describe('resolveBuildGates', () => {
     assert.equal(resolution.target, 'E4');
     assert.throws(() => resolveBuildGates({ cwd: root, env: {}, options: { config: '', target: 'E2' } }),
       fails('BG004'));
+  });
+
+  test('tags errors raised after locating the config with its path', async () => {
+    const configFile = join(root, 'build-gates.config.cjs');
+    for (const inputs of [{ env: {} }, { env: {}, options: { target: 'E9' } }]) {
+      assert.throws(() => resolveBuildGates({ cwd: root, ...inputs }), { configFile });
+      await assert.rejects(resolveBuildGatesFresh({ cwd: root, ...inputs }), { configFile });
+    }
+    assert.throws(() => resolveBuildGates({ cwd: root, env: {}, options: { config: 'missing.cjs' } }),
+      error => error.code === 'BG004' && error.configFile === undefined);
   });
 
   test('validates the config before the target', () => {

@@ -1,7 +1,7 @@
 # Compatibility
 
-RFC-001 tests a packed prototype installed in a temporary consumer outside the
-workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0.
+RFC-001 tests a packed prototype installed (`--prefer-offline`) in a temporary
+consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0.
 The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
 points. These are fixture results for pinned versions. Supported version ranges
 will come with production adapters.
@@ -63,7 +63,7 @@ Host-level source-map chaining for these harness profiles is not verified.
 
 ## Webpack adapter
 
-`npm run test:webpack` packs `build-gates`, installs it with `--offline` into a
+`npm run test:webpack` packs `build-gates`, installs it with `--prefer-offline` into a
 copy of [examples/webpack](../examples/webpack/README.md) outside the
 workspace, and runs the webpack CLI. Every build writes to a fresh output
 directory. The RFC-001 Webpack profile also uses the packed `BuildGatesPlugin`.
@@ -81,8 +81,9 @@ sources, and the filesystem or memory cache.
 | Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
 | Plugin removed, development | Fails with a resolution error, but Webpack still writes the bundle. Outside the supported profile. |
 | Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
-| Filesystem cache | E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0` fails with `BG102` despite the warm cache. Without the plugin's cache version, the first E3 build reused E2 output. |
+| Filesystem cache | E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0` fails with `BG102` despite the warm cache. Without the target in the cache version, or without the config build dependency, the suite fails. |
 | Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, and a duplicate-name config fails with `BG003`. Neither writes output. Restoring the config and editing source both rebuild correctly. |
+| Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
 
 TypeScript loaders after Build Gates (`ts-loader`, `babel-loader`), browser

@@ -88,7 +88,7 @@ async function prepareConsumer() {
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-webpack-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${packed[0].filename}`, '--offline', '--ignore-scripts',
+  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock']);
 
   // The example config with the plugin removed, and a development build with
@@ -245,12 +245,75 @@ async function verifyWatch() {
   console.log('webpack watch: config edits causing BG102 and BG003 failed rebuilds without output; fixing recovered');
 }
 
+/** Run a watch session through `steps`, one per completed build, then close it. */
+async function watchSession({ target, entry, outDir }, steps) {
+  const { default: factory } = await import(pathToFileURL(join(root, 'webpack.config.js')).href);
+  const options = factory({ target });
+  const compiler = webpack({
+    ...options,
+    ...(entry ? { entry } : {}),
+    context: root,
+    cache: { type: 'memory' },
+    output: { path: outDir, filename: 'main.cjs' },
+  });
+  let watching;
+  let timeout;
+  try {
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('webpack watch timed out')), 60_000);
+      let step = 0;
+      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+        if (error) return reject(error);
+        steps[step++](stats).then(() => step === steps.length && resolve(), reject);
+      });
+    });
+  } finally {
+    clearTimeout(timeout);
+    await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
+  }
+}
+
+async function verifyWatchResolutionErrors() {
+  const configFile = join(root, 'build-gates.config.js');
+
+  // No module uses Build Gates, so only the plugin can fail the build.
+  await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");
+  const plainDir = join(root, 'out', 'watch-plain');
+  await watchSession({ entry: './src/plain.js', outDir: plainDir }, [
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG001\]/);
+      await assertMissing(join(plainDir, 'main.cjs'));
+    },
+  ]);
+
+  // The target is missing from the config at startup; fixing the config recovers.
+  await writeFile(configFile, configSource(['E0', 'E1', 'E2']));
+  const outDir = join(root, 'out', 'watch-recover');
+  try {
+    await watchSession({ target: 'E3', outDir }, [
+      async stats => {
+        assert.match(stats.toString('errors-only'), /\[BG002\]/);
+        await assertMissing(join(outDir, 'main.cjs'));
+        await writeFile(configFile, configSource(allNames));
+      },
+      async stats => {
+        assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+        await verifyBundle(join(outDir, 'main.cjs'), 'E3');
+      },
+    ]);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log('webpack watch: resolution errors fail without output, even with no Build Gates module, and a config fix recovers');
+}
+
 try {
   await prepareConsumer();
   await verifyCli();
   await verifySourceMap();
   await verifyPersistentCache();
   await verifyWatch();
+  await verifyWatchResolutionErrors();
 } finally {
   await rm(root, { recursive: true, force: true });
 }
