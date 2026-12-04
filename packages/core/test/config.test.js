@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, configDigest, findConfig, loadConfig, validateConfig,
+  BuildGatesError, configDigest, findConfig, loadConfig, resolveBuildGates, resolveBuildGatesFresh,
+  validateConfig,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-core-config-')));
@@ -168,5 +169,38 @@ describe('findConfig and loadConfig', () => {
     }
     const tla = project(cases.topLevelAwait);
     assert.throws(() => loadConfig(findConfig({ cwd: tla })), { message: /top-level await/ });
+  });
+});
+
+describe('resolveBuildGatesFresh', () => {
+  const sources = {
+    'build-gates.config.mjs': names => `export default { environments: ${JSON.stringify(names)} };`,
+    'build-gates.config.js': names => `module.exports = { environments: ${JSON.stringify(names)} };`,
+    'build-gates.config.cjs': names => `module.exports = { environments: ${JSON.stringify(names)} };`,
+    'package.json': names => JSON.stringify({ 'build-gates': { environments: names } }),
+  };
+  for (const [name, write] of Object.entries(sources)) {
+    test(`sees edits to ${name} that the cached loader does not`, async () => {
+      const dir = project({ [name]: write(['E2', 'E3']) });
+      const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+      const before = resolveBuildGates(inputs);
+      writeFileSync(join(dir, name), write(['E3', 'E4']));
+      const after = await resolveBuildGatesFresh(inputs);
+      assert.deepEqual(after.config.environments, ['E3', 'E4']);
+      assert.notEqual(after.cacheKey, before.cacheKey);
+      if (name !== 'package.json') {
+        assert.deepEqual(resolveBuildGates(inputs).config.environments,
+          name.endsWith('.mjs') ? ['E2', 'E3'] : ['E3', 'E4'], 'sync loads keep Node module caching');
+      }
+      writeFileSync(join(dir, name), write(['E4']));
+      await assert.rejects(resolveBuildGatesFresh(inputs), { code: 'BG002' });
+    });
+  }
+
+  test('reports BG006 for a broken or default-less module', async () => {
+    const broken = project({ 'build-gates.config.mjs': 'export default {' });
+    const noDefault = project({ 'build-gates.config.mjs': 'export const environments = [];' });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: broken, env: {} }), { code: 'BG006' });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: noDefault, env: {} }), { code: 'BG006' });
   });
 });

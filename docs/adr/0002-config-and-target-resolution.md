@@ -94,9 +94,7 @@ Applications install one package, `build-gates`. It exposes
 runtime module), and host integrations as subpaths such as
 `build-gates/webpack`. Host packages are optional peer dependencies.
 `@build-gates/core` is a private workspace package with no host dependencies.
-Whether its code ships bundled inside `build-gates` or as a published
-dependency is decided with the first adapter, when `build-gates` first needs it
-at runtime.
+[ADR 0004](0004-webpack-adapter.md) ships its source inside `build-gates`.
 
 ## Alternatives considered
 

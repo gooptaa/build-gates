@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { BuildGatesError, codes } from './diagnostics.js';
 
@@ -123,6 +124,34 @@ export function loadConfig({ file, kind }) {
       'an ES module config must have a default export.', { file });
   }
   return exports.default;
+}
+
+/**
+ * Read the current config value, bypassing Node's module caches. Watch-mode
+ * hosts call this after the config file changes. Modules are keyed by a
+ * content hash, so an unchanged config reuses the loaded module. Modules the
+ * config imports are not reloaded.
+ *
+ * @param {{ file: string, kind: 'module' | 'package.json' }} found
+ * @returns {Promise<unknown>}
+ */
+export async function loadConfigFresh({ file, kind }) {
+  if (kind === 'package.json') return readPackageJson(file)[PACKAGE_KEY];
+
+  let namespace;
+  try {
+    const hash = createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16);
+    delete loadModule.cache[file];
+    namespace = await import(`${pathToFileURL(file).href}?build-gates=${hash}`);
+  } catch (cause) {
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      `could not load the config module: ${cause?.message ?? cause}`, { file, cause });
+  }
+  if (!Object.hasOwn(namespace, 'default')) {
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      'an ES module config must have a default export.', { file });
+  }
+  return namespace.default;
 }
 
 function invalid(message, file) {

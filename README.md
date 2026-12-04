@@ -20,6 +20,40 @@ compiles predicates by binding, as described in [ADR 0003](docs/adr/0003-compile
 compatibility record describes the tested profiles and their limits. Use the
 Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 
+## Webpack quick start
+
+Webpack 5 is the first supported host. See the [example](examples/webpack/README.md).
+
+```js
+// build-gates.config.js
+import { defineConfig } from 'build-gates/config';
+
+export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
+```
+
+```js
+// src/checkout.js
+import { env } from 'build-gates/compile-time';
+
+export const checkout = () => (env('E3') ? 'new checkout' : 'classic checkout');
+```
+
+```js
+// webpack.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default (env = {}) => ({
+  mode: 'production',
+  target: 'node',
+  entry: './src/index.js',
+  plugins: [new BuildGatesPlugin({ target: env.target })],
+});
+```
+
+`webpack --env target=E3` builds E3. Without a target the build fails with
+`BG001`, and without the plugin it fails because `build-gates/compile-time` has
+no runtime module. Build Gates is not yet published to npm.
+
 - [Architecture](docs/architecture.md) for workspace layout and package boundaries.
 - [Design seed](docs/design-seed.md) for requirements and proposed mechanisms.
 - [Roadmap](docs/roadmap.md) for the next contribution and release milestones.

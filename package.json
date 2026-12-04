@@ -2,20 +2,28 @@
   "name": "build-gates-workspace",
   "private": true,
   "license": "Apache-2.0",
-  "engines": { "node": "24.x" },
-  "workspaces": ["packages/*"],
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "test": "npm run test:core && npm run test:consumer",
+    "build": "node scripts/build-package.mjs",
+    "test": "npm run build && npm run test:core && npm run test:consumer && npm run test:webpack",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
-    "test:consumer": "node fixtures/consumer/rfc-001/check.mjs"
+    "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
+    "test:webpack": "node fixtures/consumer/webpack/check.mjs"
   },
   "devDependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
     "@rollup/plugin-node-resolve": "16.0.3",
     "esbuild": "0.28.2",
     "jest": "30.5.2",
     "rollup": "4.69.3",
     "typescript": "6.0.3",
     "vite": "8.4.1",
-    "webpack": "5.113.0"
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.1"
   }
 }

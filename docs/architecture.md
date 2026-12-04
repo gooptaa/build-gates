@@ -30,9 +30,9 @@ Keep the application-facing import stable across tools. Applications install
 one package, `build-gates`, which exposes `build-gates/compile-time`,
 `build-gates/config`, and host integrations as subpaths with optional peer
 dependencies ([ADR 0002](adr/0002-config-and-target-resolution.md)). Workspace
-boundaries keep host dependencies out of the core. Decide how core code ships
-inside `build-gates` with the first adapter, and record the dependency graph and
-release versioning policy before the first public package release.
+boundaries keep host dependencies out of the core. The core's source is copied
+into `build-gates` when it is packed ([ADR 0004](adr/0004-webpack-adapter.md)).
+Record the release versioning policy before the first public package release.
 
 Start with one reproducible workspace install, one lockfile, and a root
 verification command. Run core tests and the applicable host profiles in CI.

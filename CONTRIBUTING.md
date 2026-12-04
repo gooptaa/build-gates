@@ -32,9 +32,11 @@ the repository to be connected with code review enabled. See the
 ## Local checks
 
 Use the Node version in `.nvmrc`. Run `npm ci` followed by `npm test` from
-the repository root. `npm test` runs the core unit tests (`npm run test:core`)
-and then the consumer fixture (`npm run test:consumer`). The fixture packs the workspace prototype,
-installs it in an isolated consumer, and exercises real build and test tools.
+the repository root. `npm test` copies the core into `build-gates` (`npm run build`), then
+runs the core unit tests (`npm run test:core`), the shared consumer fixture
+(`npm run test:consumer`), and the Webpack example checks
+(`npm run test:webpack`). The fixtures pack `build-gates`, install it
+in isolated consumers, and exercise real build and test tools.
 It also binds a Vite dev server to an ephemeral loopback port for one check.
 
 Contributions are licensed under [Apache License 2.0](LICENSE).

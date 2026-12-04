@@ -1,0 +1,29 @@
+import { BuildGatesError, COMPILE_TIME_SPECIFIER, codes, transform } from '#core';
+
+const STATE = Symbol.for('build-gates.webpack.state');
+
+/**
+ * The pre-loader that BuildGatesPlugin adds. It is not meant to be configured
+ * directly: without the plugin it has no target and fails.
+ */
+export default function buildGatesLoader(source, inputMap) {
+  const state = this[STATE];
+  if (!state) {
+    throw new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+      'the Build Gates loader ran without BuildGatesPlugin. Add the plugin instead of the loader.',
+      { file: this.resourcePath });
+  }
+  if (!source.includes(COMPILE_TIME_SPECIFIER)) {
+    this.callback(null, source, inputMap);
+    return;
+  }
+
+  // Modules that use Build Gates depend on the config: editing it rebuilds them.
+  if (state.configFile) this.addDependency(state.configFile);
+  if (state.error) throw state.error;
+
+  const result = transform(source, {
+    filename: this.resourcePath, resolution: state.resolution, sourceMap: this.sourceMap,
+  });
+  this.callback(null, result.code, result.map ?? undefined);
+}
