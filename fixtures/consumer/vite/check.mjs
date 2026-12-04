@@ -1,0 +1,185 @@
+// Production evidence for build-gates/vite (ADR 0005). Installs the packed
+// package into a copy of examples/vite and drives `vite build` and the dev
+// server.
+import assert from 'node:assert/strict';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { createServer } from 'vite';
+
+import {
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  resolutionError, runIn, verifyMapping, verifySource,
+} from '../support.mjs';
+
+const require = createRequire(import.meta.url);
+const cli = join(require.resolve('vite/package.json'), '../bin/vite.js');
+const baseEnv = cleanEnv();
+const root = await createRoot('vite');
+const run = runIn(root, baseEnv);
+const configFile = join(root, 'build-gates.config.js');
+let outputs = 0;
+
+/** Run `vite build` into a fresh directory and return it. */
+function build({ args = [], env, fails, config = 'vite.config.js' } = {}) {
+  const outDir = join(root, 'out', String(outputs++));
+  run([cli, 'build', '--config', config, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn', ...args],
+    { env, fails });
+  return outDir;
+}
+
+async function entryScript(outDir) {
+  const html = await readFile(join(outDir, 'index.html'), 'utf8');
+  const [, src] = html.match(/<script type="module"[^>]*src="([^"]+)"/) ?? [];
+  assert.ok(src, 'index.html has no module script');
+  return join(outDir, src);
+}
+
+/** Run the page's entry chunk in Node with a minimal document. */
+function render(script) {
+  return run(['--input-type=module', '-e', [
+    'const app = {};',
+    'globalThis.document = { querySelector: () => app };',
+    'await import(process.env.BUNDLE);',
+    'console.log(app.textContent);',
+  ].join('\n')], { env: { BUNDLE: pathToFileURL(script).href } }).stdout;
+}
+
+async function verifyBuild(outDir, target) {
+  const script = await entryScript(outDir);
+  await verifySource(await readFile(script, 'utf8'), target);
+  assert.equal(render(script), expectedOutput(target));
+}
+
+async function prepare() {
+  await prepareConsumer({
+    root, run, example: 'vite',
+    files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
+    expectPacked: ['vite.js', 'plugin-core.js'],
+  });
+  const variant = (name, plugins) => writeFile(join(root, name), [
+    "import { buildGates } from 'build-gates/vite';",
+    "import config from './vite.config.js';",
+    `export default { ...config, plugins: ${plugins} };`,
+  ].join('\n'));
+  await variant('vite.no-plugin.config.js', '[]');
+  await variant('vite.skipped.config.js', '[buildGates({ exclude: /src/ })]');
+}
+
+async function verifyCli() {
+  for (const target of ['E2', 'E3']) {
+    await verifyBuild(build({ env: { BUILD_GATES_TARGET: target } }), target);
+  }
+  console.log('vite build: E2 and E3 builds passed');
+
+  for (const [env, code] of [[{}, 'BG001'], [{ BUILD_GATES_TARGET: 'E9' }, 'BG002'],
+    [{ BUILD_GATES_TARGET: 'e3' }, 'BG002']]) {
+    await assertMissing(join(build({ env, fails: new RegExp(`\\[${code}\\]`) }), 'index.html'));
+  }
+  console.log('vite build: missing and unknown targets failed without output');
+
+  await assertMissing(join(build({ config: 'vite.no-plugin.config.js',
+    env: { BUILD_GATES_TARGET: 'E3' }, fails: resolutionError }), 'index.html'));
+  console.log('vite build: the build without the plugin failed without output');
+
+  await assertMissing(join(build({ config: 'vite.skipped.config.js',
+    env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\]/ }), 'index.html'));
+  console.log('vite build: the plugin rejected an excluded module that imports the compile-time API');
+}
+
+async function verifyBuildSourceMap() {
+  const script = await entryScript(build({ env: { BUILD_GATES_TARGET: 'E3' }, args: ['--minify', 'false'] }));
+  await verifyMapping({
+    code: await readFile(script, 'utf8'),
+    map: JSON.parse(await readFile(`${script}.map`, 'utf8')),
+    original: join(root, 'src/checkout.js'),
+    pairs: [[/['"]new checkout['"]/, /'new checkout'/]],
+  });
+  console.log('vite build source map: the selected branch maps to its original line and column');
+}
+
+async function poll(url, accept, label) {
+  const deadline = Date.now() + 15_000;
+  let last;
+  while (Date.now() < deadline) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    last = { status: response.status, body: await response.text() };
+    if (accept(last)) return last;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail(`${label}: last response ${last?.status} ${last?.body.slice(0, 300)}`);
+}
+
+function inlineMap(body) {
+  const [, data] = body.match(/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/) ?? [];
+  assert.ok(data, 'the dev response has no inline source map');
+  return JSON.parse(Buffer.from(data, 'base64').toString('utf8'));
+}
+
+async function withServer(target, check) {
+  if (target === undefined) delete process.env.BUILD_GATES_TARGET;
+  else process.env.BUILD_GATES_TARGET = target;
+  const server = await createServer({
+    root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0, ws: false },
+  });
+  try {
+    await check(server);
+  } finally {
+    await server.close();
+    delete process.env.BUILD_GATES_TARGET;
+  }
+}
+
+async function verifyDevServer() {
+  await withServer('E3', async server => {
+    await server.listen();
+    const url = `http://127.0.0.1:${server.httpServer.address().port}/src/checkout.js`;
+    const ok = ({ status, body }) => status === 200 && /if \(true\)/.test(body)
+      && !body.includes('build-gates/compile-time');
+    const first = await poll(url, ok, 'initial E3 module');
+    await verifyMapping({
+      code: first.body, map: inlineMap(first.body), original: join(root, 'src/checkout.js'),
+      pairs: [
+        [/(?<=if \(true\) )\{/, /(?<=if \(env\('E3'\)\) )\{/],
+        [/['"]new checkout['"]/, /'new checkout'/],
+      ],
+    });
+
+    const fails = code => ({ status, body }) => status === 500 && body.includes(`[${code}]`);
+    await writeFile(configFile, configSource(['E3']));
+    await poll(url, fails('BG102'), 'config without E0 to E2');
+    await writeFile(configFile, configSource(['E3', 'E3']));
+    await poll(url, fails('BG003'), 'config with duplicate names');
+    await rm(configFile);
+    await poll(url, fails('BG004'), 'deleted config');
+    await writeFile(configFile, configSource(allNames));
+    await poll(url, ok, 'restored config');
+  }).finally(() => writeFile(configFile, configSource(allNames)));
+  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered');
+
+  // Without a target the server refuses to start or to serve the module.
+  await withServer(undefined, async server => {
+    try {
+      await server.listen();
+    } catch (error) {
+      assert.match(error.message, /\[BG001\]/);
+      console.log('vite dev: without a target the server failed to start with BG001');
+      return;
+    }
+    const url = `http://127.0.0.1:${server.httpServer.address().port}/src/checkout.js`;
+    await poll(url, ({ status, body }) => status === 500 && body.includes('[BG001]'), 'no target');
+    console.log('vite dev: without a target the module request failed with BG001');
+  });
+}
+
+try {
+  await prepare();
+  await verifyCli();
+  await verifyBuildSourceMap();
+  await verifyDevServer();
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

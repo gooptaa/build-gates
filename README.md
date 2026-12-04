@@ -20,9 +20,15 @@ compiles predicates by binding, as described in [ADR 0003](docs/adr/0003-compile
 compatibility record describes the tested profiles and their limits. Use the
 Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 
-## Webpack quick start
+## Supported hosts
 
-Webpack 5 is the first supported host. See the [example](examples/webpack/README.md).
+Webpack 5, Rollup 4, and Vite 8 are supported in the profiles listed in the
+[compatibility record](docs/compatibility.md). Each has a runnable example:
+[Webpack](examples/webpack/README.md), [Rollup](examples/rollup/README.md), and
+[Vite](examples/vite/README.md). Rollup also needs
+`onwarn: failOnUnresolvedImport` from `build-gates/rollup`.
+
+## Webpack quick start
 
 ```js
 // build-gates.config.js

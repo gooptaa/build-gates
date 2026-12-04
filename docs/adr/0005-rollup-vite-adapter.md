@@ -1,0 +1,85 @@
+# ADR 0005 — Share one plugin between Rollup and Vite
+
+**Status:** Accepted for Rollup 4.69.3 and Vite 8.4.1 on Node 24.23.0.
+Implemented in `packages/build-gates/plugin-core.js`, `rollup.js`, and
+`vite.js`, and proven by `npm run test:rollup` and `npm run test:vite`.
+
+## Context
+
+Rollup and Vite use the same plugin hooks for resolution and transformation.
+Vite 8 builds with Rolldown and runs its own plugin container in the dev
+server. ADR 0001 found that stock Rollup only warns about an unresolved import
+and writes the bundle anyway, so a Rollup build with the adapter removed can
+ship a residual compile-time import.
+
+## Decision
+
+### One plugin, two entry points
+
+`build-gates/rollup` and `build-gates/vite` both export `buildGates(options)`,
+built from one shared plugin. Options are `target`, `config` (ADR 0002),
+`include` (default `/\.[cm]?[jt]sx?$/`), and `exclude` (default
+`node_modules`). `include` and `exclude` take a RegExp, a function, or an array
+of them, tested against the module path without its query. Virtual modules are
+skipped. Unknown options throw. `rollup` and `vite` are optional peer
+dependencies.
+
+- **`buildStart`** resolves the config and target with `resolveBuildGatesFresh`
+  on every build and watch rebuild, registers the config as a watch file, and
+  fails the build on a resolution error before any module is transformed.
+- **`transform`** compiles matching modules that mention the specifier,
+  registers the config as a watch file for each, and records the resolution's
+  cache key in the module's `meta`.
+- **`resolveId`** fails with `BG301` when `build-gates/compile-time` reaches
+  module resolution. A compiled module never imports it, so the importer was
+  excluded or the plugin runs too late. This catches skipped modules even under
+  Rollup's stock warning policy. Vite's dependency scanner reads raw sources,
+  so during a scan the specifier is marked external instead.
+- **`shouldTransformCachedModule`** recompiles a cached module whose recorded
+  cache key differs from the current one. Rollup's `cache` option otherwise
+  reuses a module compiled for another target. Rollup passes the transformed
+  code to this hook, so the decision uses `meta`, not the code.
+
+### Rollup
+
+Place `buildGates()` before TypeScript, JSX, and resolution plugins. The plugin
+discovers the config from the working directory. The supported profile also
+sets `onwarn: failOnUnresolvedImport`, exported by `build-gates/rollup` and
+configured independently of the plugin, so that removing the plugin fails the
+build instead of emitting the import as an external dependency.
+
+### Vite
+
+The Vite plugin runs with `enforce: 'pre'`, discovers the config from Vite's
+`root`, and adds the config to the dev server's watcher. In the dev server, a
+config change re-resolves in `hotUpdate`, invalidates every module the plugin
+compiled, and sends a full reload. Vite also invalidates those modules through
+the config watch files registered in `transform`. Tests show either mechanism
+is sufficient on 8.4.1; both are kept. Without a target, the dev server fails
+to start.
+
+## Alternatives considered
+
+- **Strict warnings inside the plugin.** Would not hold when the plugin is
+  removed, which is the failure ADR 0001 requires the profile to catch.
+- **Separate Rollup and Vite implementations.** Duplicates the semantics the
+  architecture requires hosts to share.
+- **Checking the code in `shouldTransformCachedModule`.** Tests showed the hook
+  receives transformed code, so the check never fired and an E3 build reused an
+  E2 module.
+
+## Consequences
+
+- Stock Rollup without the plugin still emits a residual import. That profile
+  is unsupported, and the check records it.
+- Modules addressed only through a query, such as Vue single-file component
+  blocks, are matched by their file path. Other languages need their own
+  evidence.
+- Rolldown does not run `shouldTransformCachedModule`. Vite builds do not reuse
+  transformed modules across builds by default; `vite build --watch` is not
+  yet verified.
+- `configureServer` watches the config located at startup. A config created
+  later in a nearer directory is not picked up until restart.
+
+See the [compatibility record](../compatibility.md) and the examples for
+[Rollup](../../examples/rollup/README.md) and [Vite](../../examples/vite/README.md).

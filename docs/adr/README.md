@@ -12,3 +12,5 @@ evidence. Mark superseded decisions and link to their replacements.
   editing stack, predicate semantics, and diagnostics.
 - [ADR 0004](0004-webpack-adapter.md) records the Webpack plugin, its cache and
   watch behavior, and how the core ships inside `build-gates`.
+- [ADR 0005](0005-rollup-vite-adapter.md) records the shared Rollup and Vite
+  plugin, the strict Rollup profile, and dev-server config reloading.
