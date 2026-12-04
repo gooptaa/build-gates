@@ -10,10 +10,13 @@ import { watch } from 'rollup';
 import ts from 'typescript';
 import { createServer } from 'vite';
 
+import { buildPackage } from '../../../scripts/build-package.mjs';
 import { bundlers, fixturePlugins, rollupOptions } from './bundlers.mjs';
 import fixture from './transform.cjs';
 
 const require = createRequire(import.meta.url);
+// The packed Webpack plugin reads the environment; keep the developer's shell out.
+delete process.env.BUILD_GATES_TARGET;
 const fixturePath = name => fileURLToPath(new URL(name, import.meta.url));
 const root = await realpath(await mkdtemp(join(tmpdir(), 'build-gates-rfc-001-')));
 const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing))/i;
@@ -50,6 +53,7 @@ function run(args, { diagnostic, env } = {}) {
 
 async function prepareConsumer() {
   const packageDir = join(root, 'package');
+  await buildPackage();
   await cp(fixturePath('../../../packages/build-gates'), packageDir, { recursive: true });
   await cp(fixturePath('../../../LICENSE'), join(packageDir, 'LICENSE'));
   const npm = process.env.npm_execpath;
@@ -60,7 +64,7 @@ async function prepareConsumer() {
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-rfc-001-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${packed[0].filename}`, '--offline', '--ignore-scripts',
+  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock']);
   for (const name of ['flags.ts', 'index.tsx', 'flags.test.ts']) {
     await cp(fixturePath(name), join(root, name));

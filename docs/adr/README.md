@@ -10,3 +10,5 @@ evidence. Mark superseded decisions and link to their replacements.
   target precedence, diagnostics, cache inputs, and the package shape.
 - [ADR 0003](0003-compiler-transform.md) records the compiler's parser and
   editing stack, predicate semantics, and diagnostics.
+- [ADR 0004](0004-webpack-adapter.md) records the Webpack plugin, its cache and
+  watch behavior, and how the core ships inside `build-gates`.

@@ -1,2 +1,4 @@
 node_modules/
 *.tgz
+packages/build-gates/vendor/
+dist/

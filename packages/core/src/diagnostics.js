@@ -1,7 +1,8 @@
 /**
  * Stable diagnostic codes. Config and target codes are defined in
- * docs/adr/0002-config-and-target-resolution.md and compiler codes in
- * docs/adr/0003-compiler-transform.md.
+ * docs/adr/0002-config-and-target-resolution.md, compiler codes in
+ * docs/adr/0003-compiler-transform.md, and integration codes in
+ * docs/adr/0004-webpack-adapter.md.
  */
 export const codes = Object.freeze({
   MISSING_TARGET: 'BG001',
@@ -15,6 +16,7 @@ export const codes = Object.freeze({
   UNSUPPORTED_USE: 'BG103',
   PARSE_FAILED: 'BG104',
   RESIDUAL_IMPORT: 'BG201',
+  CONFLICTING_INTEGRATION: 'BG301',
 });
 
 function location({ file, line, column }) {

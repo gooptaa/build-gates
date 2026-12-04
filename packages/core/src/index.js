@@ -1,17 +1,20 @@
 import { createRequire } from 'node:module';
 
 import { BuildGatesError, codes } from './diagnostics.js';
-import { configDigest, findConfig, loadConfig, validateConfig } from './config.js';
+import { configDigest, findConfig, loadConfig, loadConfigFresh, validateConfig } from './config.js';
 import { resolveTarget } from './target.js';
 
 export { BuildGatesError, codes } from './diagnostics.js';
 export {
-  PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, validateConfig,
+  PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, loadConfigFresh, validateConfig,
 } from './config.js';
-export { TARGET_ENV_VAR, resolveTarget, targetSources } from './target.js';
+export { TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources } from './target.js';
 export { COMPILE_TIME_SPECIFIER, supportedExtensions, transform } from './compile.js';
 
 const { version } = createRequire(import.meta.url)('../package.json');
+
+/** The core version, part of every cache key. */
+export const coreVersion = version;
 
 function selectConfigFile(cli, option) {
   const value = cli ?? option;
@@ -38,9 +41,46 @@ function selectConfigFile(cli, option) {
  *   env?: Record<string, string | undefined>,
  * }} [inputs]
  */
-export function resolveBuildGates({ cwd = process.cwd(), cli = {}, options = {}, env = process.env } = {}) {
-  const found = findConfig({ cwd, configFile: selectConfigFile(cli.config, options.config) });
-  const config = validateConfig(loadConfig(found), found.file);
+export function resolveBuildGates(inputs = {}) {
+  const found = locate(inputs);
+  return withConfigFile(found, () => finish(found, loadConfig(found), inputs));
+}
+
+/**
+ * Like `resolveBuildGates`, but reads the current config file contents,
+ * bypassing Node's module caches. Use it to re-resolve after a watched config
+ * file changes.
+ *
+ * @param {Parameters<typeof resolveBuildGates>[0]} [inputs]
+ */
+export async function resolveBuildGatesFresh(inputs = {}) {
+  const found = locate(inputs);
+  return withConfigFile(found, async () => finish(found, await loadConfigFresh(found), inputs));
+}
+
+/**
+ * Once the config is located, every resolution error carries its path as
+ * `configFile`, so watch-mode hosts can rebuild when the config is fixed.
+ */
+function withConfigFile(found, resolve) {
+  const tag = error => {
+    if (error instanceof BuildGatesError) error.configFile = found.file;
+    throw error;
+  };
+  try {
+    const result = resolve();
+    return result instanceof Promise ? result.catch(tag) : result;
+  } catch (error) {
+    return tag(error);
+  }
+}
+
+function locate({ cwd = process.cwd(), cli = {}, options = {} }) {
+  return findConfig({ cwd, configFile: selectConfigFile(cli.config, options.config) });
+}
+
+function finish(found, value, { cli = {}, options = {}, env = process.env }) {
+  const config = validateConfig(value, found.file);
   const { target, source, overridden } = resolveTarget(config, {
     cli: cli.target, option: options.target, env,
   });

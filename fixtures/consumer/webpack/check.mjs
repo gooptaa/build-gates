@@ -1,0 +1,332 @@
+// Production evidence for build-gates/webpack (ADR 0004). Installs the packed
+// package into a copy of examples/webpack outside the workspace and drives the
+// real webpack CLI, the persistent cache, and a watch session.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/trace-mapping';
+import webpack from 'webpack';
+
+import { buildPackage } from '../../../scripts/build-package.mjs';
+
+const require = createRequire(import.meta.url);
+const repo = fileURLToPath(new URL('../../../', import.meta.url));
+const cli = require.resolve('webpack-cli/bin/cli.js');
+const root = await realpath(await mkdtemp(join(tmpdir(), 'build-gates-webpack-')));
+const baseEnv = { ...process.env };
+delete baseEnv.BUILD_GATES_TARGET;
+delete process.env.BUILD_GATES_TARGET;
+
+const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing))/i;
+const configSource = names => [
+  "import { defineConfig } from 'build-gates/config';",
+  `export default defineConfig({ environments: ${JSON.stringify(names)} });`,
+].join('\n');
+const allNames = ['E0', 'E1', 'E2', 'E3'];
+let outputs = 0;
+
+function run(args, { env = {}, fails } = {}) {
+  const result = spawnSync(process.execPath, args, {
+    cwd: root, encoding: 'utf8', env: { ...baseEnv, ...env }, timeout: 60_000,
+  });
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  if (fails) {
+    assert.ok(Number.isInteger(result.status) && result.status > 0, output);
+    assert.match(output, fails);
+  } else {
+    assert.equal(result.status, 0, output);
+  }
+  return { output, stdout: result.stdout.trim() };
+}
+
+/** Run the webpack CLI into a fresh output directory and return the bundle path. */
+function build({ args = [], env, fails, config = 'webpack.config.js' } = {}) {
+  const dir = join(root, 'out', String(outputs++));
+  run([cli, '--config', config, '--output-path', dir, ...args], { env, fails });
+  return join(dir, 'main.cjs');
+}
+
+async function assertMissing(path) {
+  await assert.rejects(() => stat(path), { code: 'ENOENT' }, `${path} was emitted`);
+}
+
+async function verifyBundle(bundle, target) {
+  const code = await readFile(bundle, 'utf8');
+  assert.ok(!code.includes('build-gates/compile-time'), 'compile-time import survived');
+  assert.doesNotMatch(code, /\benv\s*\(/);
+  const expected = target === 'E3' ? 'new checkout' : 'classic checkout';
+  assert.equal(run([bundle]).stdout, `${target}: ${expected}`);
+  // Optimizer behavior, reported separately from compiler correctness.
+  assert.ok(!code.includes(target === 'E3' ? 'classic checkout' : 'new checkout'),
+    'the minifier kept the unselected branch');
+  return code;
+}
+
+async function prepareConsumer() {
+  await buildPackage();
+  const packageDir = join(root, 'package');
+  await cp(join(repo, 'packages/build-gates'), packageDir, { recursive: true });
+  await cp(join(repo, 'LICENSE'), join(packageDir, 'LICENSE'));
+  const npm = process.env.npm_execpath;
+  assert.ok(npm, 'Run this check using npm run test:webpack');
+  const packed = JSON.parse(run([npm, 'pack', './package', '--ignore-scripts', '--json']).stdout);
+  const files = packed[0].files.map(({ path }) => path);
+  for (const file of ['webpack.js', 'webpack-loader.js', 'vendor/core/src/compile.js', 'LICENSE']) {
+    assert.ok(files.includes(file), `packed build-gates is missing ${file}`);
+  }
+  await rm(packageDir, { recursive: true });
+
+  for (const name of ['src', 'build-gates.config.js', 'webpack.config.js']) {
+    await cp(join(repo, 'examples/webpack', name), join(root, name), { recursive: true });
+  }
+  await writeFile(join(root, 'package.json'), JSON.stringify({
+    name: 'build-gates-webpack-consumer', private: true, type: 'module',
+  }));
+  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
+    '--no-audit', '--no-fund', '--no-package-lock']);
+
+  // The example config with the plugin removed, and a development build with
+  // a config that rejects the example's E0, E1, and E2 calls.
+  await writeFile(join(root, 'webpack.no-plugin.config.js'), [
+    "import config from './webpack.config.js';",
+    'export default env => ({ ...config(env), plugins: [] });',
+  ].join('\n'));
+  await writeFile(join(root, 'narrow.config.mjs'), "export default { environments: ['E3'] };");
+  await writeFile(join(root, 'webpack.narrow.config.js'), [
+    "import { BuildGatesPlugin } from 'build-gates/webpack';",
+    "import config from './webpack.config.js';",
+    'export default env => ({',
+    "  ...config(env), mode: 'development',",
+    "  plugins: [new BuildGatesPlugin({ target: 'E3', config: 'narrow.config.mjs' })],",
+    '});',
+  ].join('\n'));
+}
+
+async function verifyCli() {
+  const e2 = build({ args: ['--env', 'target=E2'] });
+  await verifyBundle(e2, 'E2');
+  await verifyBundle(build({ args: ['--env', 'target=E3'] }), 'E3');
+  console.log('webpack CLI: E2 and E3 production builds passed');
+
+  await verifyBundle(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'E2');
+  await verifyBundle(build({ args: ['--env', 'target=E3'], env: { BUILD_GATES_TARGET: 'E2' } }), 'E3');
+  console.log('webpack CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it');
+
+  await assertMissing(build({ fails: /\[BG001\]/ }));
+  await assertMissing(build({ args: ['--env', 'target=E9'], fails: /\[BG002\]/ }));
+  await assertMissing(build({ args: ['--env', 'target=e3'], fails: /\[BG002\]/ }));
+  console.log('webpack CLI: missing and unknown targets failed without output');
+
+  await assertMissing(build({ config: 'webpack.no-plugin.config.js', args: ['--env', 'target=E3'],
+    fails: resolutionError }));
+  console.log('webpack CLI: production build without the plugin failed without output');
+
+  await assertMissing(build({ config: 'webpack.narrow.config.js', fails: /\[BG102\]/ }));
+  console.log('webpack CLI: development build with a Build Gates error failed without output');
+
+  // Webpack writes development output despite module errors. Record what the
+  // stock profile does without the plugin; it is outside the supported profile.
+  const devBundle = build({ config: 'webpack.no-plugin.config.js',
+    args: ['--env', 'target=E3', '--mode', 'development'], fails: resolutionError });
+  const emitted = await stat(devBundle).then(() => true, () => false);
+  console.log(`webpack CLI: development build without the plugin failed; output ${
+    emitted ? 'was still written' : 'was not written'}`);
+
+}
+
+async function verifySourceMap() {
+  // A development build keeps module code intact, so tokens on both sides of a
+  // replaced call can be traced. (Production minification inlines checkout().)
+  const bundle = build({ args: ['--env', 'target=E3', '--mode', 'development'] });
+  const code = await readFile(bundle, 'utf8');
+  const map = JSON.parse(await readFile(`${bundle}.map`, 'utf8'));
+  const trace = new TraceMap(map);
+  const source = await readFile(join(root, 'src/checkout.js'), 'utf8');
+  const position = (text, pattern) => {
+    const index = text.search(pattern);
+    assert.ok(index >= 0, String(pattern));
+    const lines = text.slice(0, index).split('\n');
+    return { line: lines.length, column: lines.at(-1).length };
+  };
+  // The brace after the replaced call on the same line, and the branch body.
+  for (const [generated, original] of [
+    [/(?<=if \(true\) )\{/, /(?<=if \(env\('E3'\)\) )\{/],
+    [/['"]new checkout['"]/, /'new checkout'/],
+  ]) {
+    const mapped = originalPositionFor(trace, position(code, generated));
+    assert.match(mapped.source ?? '', /src\/checkout\.js$/);
+    assert.deepEqual({ line: mapped.line, column: mapped.column }, position(source, original),
+      String(generated));
+    assert.equal(sourceContentFor(trace, mapped.source), source,
+      'the map does not carry the original source');
+  }
+  console.log('webpack source map: tokens after replaced calls map to their original line and column');
+}
+
+async function verifyPersistentCache() {
+  const cacheDir = join(root, 'node_modules/.cache/webpack');
+  for (const target of ['E2', 'E3', 'E2', 'E3']) {
+    await verifyBundle(build({ args: ['--env', `target=${target}`] }), target);
+  }
+  assert.ok((await readdir(cacheDir)).length > 0, 'the filesystem cache was not written');
+
+  // A config edit invalidates cached modules even with the same target.
+  await writeFile(join(root, 'build-gates.config.js'), configSource(['E1', 'E2', 'E3']));
+  await assertMissing(build({ args: ['--env', 'target=E3'], fails: /\[BG102\]/ }));
+  await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
+  await verifyBundle(build({ args: ['--env', 'target=E3'] }), 'E3');
+  console.log('webpack filesystem cache: alternating targets and a config edit produced fresh results');
+}
+
+async function verifyWatch() {
+  const { default: factory } = await import(pathToFileURL(join(root, 'webpack.config.js')).href);
+  const outDir = join(root, 'out', 'watch');
+  const bundle = join(outDir, 'main.cjs');
+  const compiler = webpack({
+    ...factory({ target: 'E3' }),
+    context: root,
+    cache: { type: 'memory' },
+    output: { path: outDir, filename: 'main.cjs' },
+  });
+  const configFile = join(root, 'build-gates.config.js');
+  const sourceFile = join(root, 'src/checkout.js');
+  const source = await readFile(sourceFile, 'utf8');
+
+  const steps = [
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      await verifyBundle(bundle, 'E3');
+      await rm(bundle);
+      await writeFile(configFile, configSource(['E3']));
+    },
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG102\]/);
+      await assertMissing(bundle);
+      await writeFile(configFile, configSource(['E3', 'E3']));
+    },
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG003\]/);
+      await assertMissing(bundle);
+      await writeFile(configFile, configSource(allNames));
+    },
+    async stats => {
+      // Delete the config after a successful build, so only the removal can
+      // trigger re-resolution.
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      await verifyBundle(bundle, 'E3');
+      await rm(bundle);
+      await rm(configFile);
+    },
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG004\]/);
+      await assertMissing(bundle);
+      await writeFile(configFile, configSource(allNames));
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      await verifyBundle(bundle, 'E3');
+      await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      assert.equal(run([bundle]).stdout, 'E3: newer checkout');
+    },
+  ];
+
+  let watching;
+  let timeout;
+  try {
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('webpack watch timed out')), 60_000);
+      let step = 0;
+      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+        if (error) return reject(error);
+        steps[step++](stats).then(() => step === steps.length && resolve(), reject);
+      });
+    });
+  } finally {
+    clearTimeout(timeout);
+    await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
+    await writeFile(sourceFile, source);
+  }
+  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered');
+}
+
+/** Run a watch session through `steps`, one per completed build, then close it. */
+async function watchSession({ target, entry, outDir }, steps) {
+  const { default: factory } = await import(pathToFileURL(join(root, 'webpack.config.js')).href);
+  const options = factory({ target });
+  const compiler = webpack({
+    ...options,
+    ...(entry ? { entry } : {}),
+    context: root,
+    cache: { type: 'memory' },
+    output: { path: outDir, filename: 'main.cjs' },
+  });
+  let watching;
+  let timeout;
+  try {
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('webpack watch timed out')), 60_000);
+      let step = 0;
+      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+        if (error) return reject(error);
+        steps[step++](stats).then(() => step === steps.length && resolve(), reject);
+      });
+    });
+  } finally {
+    clearTimeout(timeout);
+    await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
+  }
+}
+
+async function verifyWatchResolutionErrors() {
+  const configFile = join(root, 'build-gates.config.js');
+
+  // No module uses Build Gates, so only the plugin can fail the build.
+  await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");
+  const plainDir = join(root, 'out', 'watch-plain');
+  await watchSession({ entry: './src/plain.js', outDir: plainDir }, [
+    async stats => {
+      assert.match(stats.toString('errors-only'), /\[BG001\]/);
+      await assertMissing(join(plainDir, 'main.cjs'));
+    },
+  ]);
+
+  // The target is missing from the config at startup; fixing the config recovers.
+  await writeFile(configFile, configSource(['E0', 'E1', 'E2']));
+  const outDir = join(root, 'out', 'watch-recover');
+  try {
+    await watchSession({ target: 'E3', outDir }, [
+      async stats => {
+        assert.match(stats.toString('errors-only'), /\[BG002\]/);
+        await assertMissing(join(outDir, 'main.cjs'));
+        await writeFile(configFile, configSource(allNames));
+      },
+      async stats => {
+        assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+        await verifyBundle(join(outDir, 'main.cjs'), 'E3');
+      },
+    ]);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log('webpack watch: resolution errors fail without output, even with no Build Gates module, and a config fix recovers');
+}
+
+try {
+  await prepareConsumer();
+  await verifyCli();
+  await verifySourceMap();
+  await verifyPersistentCache();
+  await verifyWatch();
+  await verifyWatchResolutionErrors();
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

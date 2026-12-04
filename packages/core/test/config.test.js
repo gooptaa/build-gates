@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, configDigest, findConfig, loadConfig, validateConfig,
+  BuildGatesError, configDigest, findConfig, loadConfig, resolveBuildGates, resolveBuildGatesFresh,
+  validateConfig,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-core-config-')));
@@ -168,5 +169,69 @@ describe('findConfig and loadConfig', () => {
     }
     const tla = project(cases.topLevelAwait);
     assert.throws(() => loadConfig(findConfig({ cwd: tla })), { message: /top-level await/ });
+  });
+});
+
+describe('resolveBuildGatesFresh', () => {
+  const sources = {
+    'build-gates.config.mjs': names => `export default { environments: ${JSON.stringify(names)} };`,
+    'build-gates.config.js': names => `module.exports = { environments: ${JSON.stringify(names)} };`,
+    'build-gates.config.cjs': names => `module.exports = { environments: ${JSON.stringify(names)} };`,
+    'package.json': names => JSON.stringify({ 'build-gates': { environments: names } }),
+  };
+  for (const [name, write] of Object.entries(sources)) {
+    test(`sees edits to ${name} that the cached loader does not`, async () => {
+      const dir = project({ [name]: write(['E2', 'E3']) });
+      const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+      const before = resolveBuildGates(inputs);
+      writeFileSync(join(dir, name), write(['E3', 'E4']));
+      const after = await resolveBuildGatesFresh(inputs);
+      assert.deepEqual(after.config.environments, ['E3', 'E4']);
+      assert.notEqual(after.cacheKey, before.cacheKey);
+      if (name !== 'package.json') {
+        assert.deepEqual(resolveBuildGates(inputs).config.environments,
+          name.endsWith('.mjs') ? ['E2', 'E3'] : ['E3', 'E4'], 'sync loads keep Node module caching');
+      }
+      writeFileSync(join(dir, name), write(['E4']));
+      await assert.rejects(resolveBuildGatesFresh(inputs), { code: 'BG002' });
+    });
+  }
+
+  for (const name of ['build-gates.config.cjs', 'build-gates.config.mjs']) {
+    test(`sees edits to ${name} reached through a symlinked directory`, async () => {
+      const real = project({ [name]: sources[name](['E2', 'E3']) });
+      const link = join(root, `link${counter++}`);
+      symlinkSync(real, link, 'dir');
+      const inputs = { cwd: link, options: { target: 'E3' }, env: {} };
+      assert.deepEqual(resolveBuildGates(inputs).config.environments, ['E2', 'E3']);
+      writeFileSync(join(real, name), sources[name](['E3', 'E4']));
+      assert.deepEqual((await resolveBuildGatesFresh(inputs)).config.environments, ['E3', 'E4']);
+    });
+  }
+
+  test('rejects top-level await like the synchronous loader, without evaluating it', async () => {
+    const configs = {
+      'build-gates.config.mjs': "export default await Promise.resolve({ environments: ['E3'] });",
+      'build-gates.config.js': "export default await new Promise(() => {});",
+    };
+    for (const [name, source] of Object.entries(configs)) {
+      const dir = project({ 'package.json': { type: 'module' }, [name]: source });
+      const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+      assert.throws(() => resolveBuildGates(inputs), { code: 'BG006', message: /top-level await/ });
+      await assert.rejects(resolveBuildGatesFresh(inputs), { code: 'BG006', message: /top-level await/ });
+    }
+    const loop = project({ 'build-gates.config.mjs':
+      "for await (const x of []) {}\nexport default { environments: ['E3'] };" });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: loop, env: {} }), { code: 'BG006' });
+    const nested = project({ 'build-gates.config.mjs':
+      "const f = async () => { await 0; };\nexport default { environments: ['E3'] };" });
+    assert.equal((await resolveBuildGatesFresh({ cwd: nested, options: { target: 'E3' }, env: {} })).target, 'E3');
+  });
+
+  test('reports BG006 for a broken or default-less module', async () => {
+    const broken = project({ 'build-gates.config.mjs': 'export default {' });
+    const noDefault = project({ 'build-gates.config.mjs': 'export const environments = [];' });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: broken, env: {} }), { code: 'BG006' });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: noDefault, env: {} }), { code: 'BG006' });
   });
 });

@@ -2,8 +2,15 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { parse } from '@babel/parser';
+import traverseModule from '@babel/traverse';
 
 import { BuildGatesError, codes } from './diagnostics.js';
+
+const traverse = traverseModule.default ?? traverseModule;
+const asyncHint = 'Config modules are loaded synchronously and cannot use top-level await.';
 
 /** The package.json key that holds an inline config. */
 export const PACKAGE_KEY = 'build-gates';
@@ -111,9 +118,7 @@ export function loadConfig({ file, kind }) {
   try {
     exports = loadModule(file);
   } catch (cause) {
-    const hint = cause?.code === 'ERR_REQUIRE_ASYNC_MODULE'
-      ? 'Config modules are loaded synchronously and cannot use top-level await.'
-      : undefined;
+    const hint = cause?.code === 'ERR_REQUIRE_ASYNC_MODULE' ? asyncHint : undefined;
     throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
       `could not load the config module: ${cause?.message ?? cause}`, { file, hint, cause });
   }
@@ -123,6 +128,70 @@ export function loadConfig({ file, kind }) {
       'an ES module config must have a default export.', { file });
   }
   return exports.default;
+}
+
+/**
+ * Whether an ES module uses top-level await. The synchronous loader rejects
+ * such configs, so the fresh loader must too, before evaluating them. Source
+ * that does not parse as a module is left for the import to report.
+ */
+function usesTopLevelAwait(source) {
+  let ast;
+  try {
+    ast = parse(source, { sourceType: 'module' });
+  } catch {
+    return false;
+  }
+  let found = false;
+  traverse(ast, {
+    Function(path) {
+      path.skip();
+    },
+    'AwaitExpression|ForOfStatement'(path) {
+      if (path.isAwaitExpression() || path.node.await) {
+        found = true;
+        path.stop();
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * Read the current config value, bypassing Node's module caches. Watch-mode
+ * hosts call this after the config file changes. Modules are keyed by a
+ * content hash, so an unchanged config reuses the loaded module. Modules the
+ * config imports are not reloaded.
+ *
+ * @param {{ file: string, kind: 'module' | 'package.json' }} found
+ * @returns {Promise<unknown>}
+ */
+export async function loadConfigFresh({ file, kind }) {
+  if (kind === 'package.json') return readPackageJson(file)[PACKAGE_KEY];
+
+  let namespace;
+  try {
+    const source = readFileSync(file);
+    if (extname(file) !== '.cjs' && usesTopLevelAwait(source.toString('utf8'))) {
+      throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+        'the config module uses top-level await.', { file, hint: asyncHint });
+    }
+    const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
+    // Node caches CommonJS modules under their resolved real path, which
+    // differs from `file` when the file or a parent directory is a symlink.
+    delete loadModule.cache[file];
+    delete loadModule.cache[loadModule.resolve(file)];
+    namespace = await import(`${pathToFileURL(file).href}?build-gates=${hash}`);
+  } catch (cause) {
+    if (cause instanceof BuildGatesError) throw cause;
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      `could not load the config module: ${cause?.message ?? cause}`, { file, cause });
+  }
+  if (!Object.hasOwn(namespace, 'default')) {
+    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
+      'an ES module config must have a default export.', { file });
+  }
+  return namespace.default;
 }
 
 function invalid(message, file) {

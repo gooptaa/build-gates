@@ -1,7 +1,7 @@
 # Compatibility
 
-RFC-001 tests a packed prototype installed in a temporary consumer outside the
-workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0.
+RFC-001 tests a packed prototype installed (`--prefer-offline`) in a temporary
+consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0.
 The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
 points. These are fixture results for pinned versions. Supported version ranges
 will come with production adapters.
@@ -59,7 +59,35 @@ harnesses, not production adapters.
 | Vite 8.4.1 dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
 | Compiler unit tests (`npm run test:core`) | Binding resolution, aliases, shadowing, JSX and TSX, value contexts, every `BG101`–`BG104` form, and source-map positions after edits pass. |
 
-Host-level source-map chaining is not yet verified end to end.
+Host-level source-map chaining for these harness profiles is not verified.
+
+## Webpack adapter
+
+`npm run test:webpack` packs `build-gates`, installs it with `--prefer-offline` into a
+copy of [examples/webpack](../examples/webpack/README.md) outside the
+workspace, and runs the webpack CLI. Every build writes to a fresh output
+directory. The RFC-001 Webpack profile also uses the packed `BuildGatesPlugin`.
+
+**Supported:** Webpack 5.113.0 with webpack-cli 7.3.1 on Node 24.23.0, production
+mode or `optimization.emitOnErrors: false`, `target: 'node'`, JavaScript
+sources, and the filesystem or memory cache.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 production builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. The minifier removes the unselected branch. |
+| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3. |
+| Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
+| Plugin removed, production | Fails resolving `build-gates/compile-time`. No output is written. |
+| Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
+| Plugin removed, development | Fails with a resolution error, but Webpack still writes the bundle. Outside the supported profile. |
+| Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
+| Filesystem cache | E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0` fails with `BG102` despite the warm cache. Without the target in the cache version, or without the config build dependency, the suite fails. |
+| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
+| Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
+| RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
+
+TypeScript loaders after Build Gates (`ts-loader`, `babel-loader`), browser
+targets, Rspack, and other Webpack 5 versions are not yet tested.
 
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -87,8 +88,10 @@ export const bundlers = {
     }
   },
 
+  // Uses the packed BuildGatesPlugin; the fixture loader only transpiles TypeScript.
   async webpack({ root, artifact, mode, target, config, external, production = true }) {
-    const resolution = mode === 'omitted' ? undefined : fixture.resolveFixture({ root, target, config });
+    const { BuildGatesPlugin } = createRequire(join(root, 'package.json'))('build-gates/webpack');
+    const skipped = mode === 'skipped' ? { test: /\.feature$/ } : {};
     const compiler = webpack({
       context: root,
       entry: './index.tsx',
@@ -97,15 +100,8 @@ export const bundlers = {
       devtool: false,
       output: { path: root, filename: artifact.slice(root.length + 1) },
       externals: external ? { [fixture.specifier]: `commonjs ${fixture.specifier}` } : undefined,
-      module: {
-        rules: [
-          { test: /\.tsx?$/, loader },
-          ...(mode === 'omitted' ? [] : [{
-            test: mode === 'skipped' ? /\.feature$/ : /\.tsx?$/,
-            enforce: 'pre', loader, options: { resolution },
-          }]),
-        ],
-      },
+      module: { rules: [{ test: /\.tsx?$/, loader }] },
+      plugins: mode === 'omitted' ? [] : [new BuildGatesPlugin({ target, config, ...skipped })],
     });
     try {
       await new Promise((resolve, reject) => {

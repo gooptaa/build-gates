@@ -4,7 +4,22 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "files": ["compile-time.d.ts", "config.js", "config.d.ts", "LICENSE"],
+  "engines": {
+    "node": "24.x"
+  },
+  "files": [
+    "compile-time.d.ts",
+    "config.js",
+    "config.d.ts",
+    "webpack.js",
+    "webpack.d.ts",
+    "webpack-loader.js",
+    "vendor",
+    "LICENSE"
+  ],
+  "imports": {
+    "#core": "./vendor/core/src/index.js"
+  },
   "exports": {
     "./compile-time": {
       "types": "./compile-time.d.ts"
@@ -12,6 +27,26 @@
     "./config": {
       "types": "./config.d.ts",
       "default": "./config.js"
+    },
+    "./webpack": {
+      "types": "./webpack.d.ts",
+      "default": "./webpack.js"
+    }
+  },
+  "scripts": {
+    "prepack": "node ../../scripts/build-package.mjs"
+  },
+  "dependencies": {
+    "@babel/parser": "8.1.5",
+    "@babel/traverse": "8.1.5",
+    "magic-string": "1.4.5"
+  },
+  "peerDependencies": {
+    "webpack": "^5.113.0"
+  },
+  "peerDependenciesMeta": {
+    "webpack": {
+      "optional": true
     }
   }
 }
