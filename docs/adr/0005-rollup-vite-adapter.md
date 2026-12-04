@@ -29,7 +29,10 @@ dependencies.
   fails the build on a resolution error before any module is transformed.
 - **`transform`** compiles matching modules that mention the specifier,
   registers the config as a watch file for each, and records the resolution's
-  cache key in the module's `meta`.
+  cache key in the module's `meta`. Before compiling, it re-resolves if the
+  config file's content hash differs from the one read, so a module compiled
+  again after an error never uses a stale resolution while a watcher event is
+  still pending. Concurrent re-resolutions share one read.
 - **`resolveId`** fails with `BG301` when `build-gates/compile-time` reaches
   module resolution. A compiled module never imports it, so the importer was
   excluded or the plugin runs too late. This catches skipped modules even under
@@ -38,7 +41,9 @@ dependencies.
 - **`shouldTransformCachedModule`** recompiles a cached module whose recorded
   cache key differs from the current one. Rollup's `cache` option otherwise
   reuses a module compiled for another target. Rollup passes the transformed
-  code to this hook, so the decision uses `meta`, not the code.
+  code to this hook, so the decision uses `meta`, not the code. Otherwise the
+  hook returns `null`: it is a first-result hook, and `false` would stop later
+  plugins from requesting recompilation.
 
 ### Rollup
 
@@ -64,6 +69,9 @@ to start.
   removed, which is the failure ADR 0001 requires the profile to catch.
 - **Separate Rollup and Vite implementations.** Duplicates the semantics the
   architecture requires hosts to share.
+- **Relying only on watcher events in the dev server.** On CI, a config edit
+  reached a re-requested module before the watcher event, and the module was
+  compiled against the previous config.
 - **Checking the code in `shouldTransformCachedModule`.** Tests showed the hook
   receives transformed code, so the check never fired and an E3 build reused an
   E2 module.

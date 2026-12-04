@@ -108,7 +108,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 | Plugin excluding the sources, stock warnings | The plugin fails resolution with `BG301`. No output is written. |
 | Plugin removed, stock warnings | Writes a bundle with a residual import. Unsupported. |
 | Source maps | Without tree-shaking, the token after a replaced call on the same line and the branch body map to their original line and column, with the original source content. |
-| `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. Without the cache-key check, the E3 build reused the E2 module. |
+| `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. A plugin after Build Gates can still request recompilation of a cached module. Without the cache-key check, the E3 build reused the E2 module. |
 | No Build Gates module, no target | Fails with `BG001` and no output. |
 | Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
 

@@ -1,10 +1,23 @@
 // The Rollup-compatible plugin shared by build-gates/rollup and build-gates/vite.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, resolveBuildGatesFresh, transform,
 } from '#core';
 
 const optionKeys = new Set(['target', 'config', 'include', 'exclude']);
 const defaults = { include: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/ };
+
+/** A content hash of the config file, or 'missing'. */
+function fingerprint(file) {
+  if (!file) return undefined;
+  try {
+    return createHash('sha256').update(readFileSync(file)).digest('hex');
+  } catch {
+    return 'missing';
+  }
+}
 
 function toMatcher(condition, name) {
   const list = condition === undefined ? [] : [condition].flat();
@@ -32,13 +45,18 @@ export function createPlugin(options, { name }) {
   const include = toMatcher(options.include ?? defaults.include, 'include');
   const exclude = toMatcher(options.exclude ?? defaults.exclude, 'exclude');
 
-  // { resolution, configFile } after a successful resolution, otherwise
-  // { error, configFile } with the last known config file.
+  // { resolution, configFile, fingerprint } after a successful resolution,
+  // otherwise { error, configFile, fingerprint } with the last known config
+  // file. The fingerprint is the config's content hash when it was read.
   let state = {};
   const context = { cwd: process.cwd() };
   const compiled = new Set();
+  let inflight;
 
-  async function refresh() {
+  async function resolveNow() {
+    // Hash before reading, so an edit during the read is seen as a change.
+    const before = { file: state.configFile, hash: fingerprint(state.configFile) };
+    const hashOf = file => (file === before.file ? before.hash : fingerprint(file));
     try {
       const resolution = await resolveBuildGatesFresh({ cwd: context.cwd, options: { target, config } });
       if (state.resolution && resolution.target !== state.resolution.target) {
@@ -46,10 +64,26 @@ export function createPlugin(options, { name }) {
           'the target changed during a watch session; restart the build.',
           { file: resolution.configFile });
       }
-      state = { resolution, configFile: resolution.configFile };
+      state = { resolution, configFile: resolution.configFile, fingerprint: hashOf(resolution.configFile) };
     } catch (error) {
-      state = { error, configFile: error.configFile ?? error.file ?? state.configFile };
+      const configFile = error.configFile ?? error.file ?? state.configFile;
+      state = { error, configFile, fingerprint: hashOf(configFile) };
     }
+  }
+
+  /** Re-resolve; concurrent callers share one resolution. */
+  function refresh() {
+    inflight ??= resolveNow().finally(() => { inflight = undefined; });
+    return inflight;
+  }
+
+  /**
+   * Re-resolve if the config file's contents changed since it was read. This
+   * keeps long-lived dev servers correct without relying on watcher events.
+   */
+  async function ensureCurrent() {
+    if (inflight) await inflight;
+    if (state.configFile && fingerprint(state.configFile) !== state.fingerprint) await refresh();
   }
 
   const plugin = {
@@ -76,12 +110,13 @@ export function createPlugin(options, { name }) {
         { file: importer }));
     },
 
-    transform(code, id) {
+    async transform(code, id) {
       const file = id.split('?', 1)[0];
       if (id.startsWith('\0') || !include(file) || exclude(file)) return null;
       if (!code.includes(COMPILE_TIME_SPECIFIER)) return null;
 
       compiled.add(id);
+      await ensureCurrent();
       // Modules that use Build Gates depend on the config: editing it rebuilds them.
       if (state.configFile) this.addWatchFile(state.configFile);
       if (state.error) this.error(state.error);
@@ -101,10 +136,11 @@ export function createPlugin(options, { name }) {
     // Rollup's cache option reuses transformed modules across builds. Never
     // reuse one compiled for another target, config, or Build Gates version.
     // Rollup passes the transformed code here, so the module's meta records
-    // whether Build Gates compiled it.
+    // whether Build Gates compiled it. This is a first-result hook: return
+    // null otherwise, so later plugins can still request recompilation.
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
-      return cacheKey !== undefined && cacheKey !== state.resolution?.cacheKey;
+      return cacheKey !== undefined && cacheKey !== state.resolution?.cacheKey ? true : null;
     },
   };
 

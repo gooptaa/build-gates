@@ -132,13 +132,29 @@ async function verifyCache() {
     await writeFile(configFile, configSource(allNames));
   }
 
+  // Build Gates runs first; a later plugin must still be able to request
+  // recompilation of a cached module that does not use Build Gates. The
+  // first build reuses index.js from the cache; only the second asks again.
+  const seen = [];
+  const probe = version => ({
+    name: 'probe',
+    transform(code, id) { if (id.endsWith('index.js')) seen.push(version); },
+    shouldTransformCachedModule() { return version === 2 ? true : null; },
+  });
+  for (const version of [1, 2]) {
+    const options = await loadConfig({ configTarget: 'E2' });
+    const file = join(root, 'out', `probe-${outputs++}`, 'main.js');
+    cache = await bundleTo({ ...options, plugins: [...options.plugins, probe(version)], cache }, file);
+  }
+  assert.deepEqual(seen, [2], 'a later plugin could not request recompilation of a cached module');
+
   // No module uses Build Gates and no target is set: the build still fails.
   await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");
   const plain = join(root, 'out', 'plain', 'main.js');
   await assert.rejects(bundleTo({ ...await loadConfig({}), input: join(root, 'src/plain.js') }, plain),
     /\[BG001\]/);
   await assertMissing(plain);
-  console.log('rollup cache: reused modules were recompiled for each target and config; BG001 without Build Gates modules');
+  console.log('rollup cache: reused modules were recompiled for each target and config; later plugins can request recompilation; BG001 without Build Gates modules');
 }
 
 async function verifyWatch() {
