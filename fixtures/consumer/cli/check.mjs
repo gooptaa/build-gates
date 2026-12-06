@@ -1,0 +1,152 @@
+// Production evidence for the build-gates command (DX-001). Installs the
+// packed package into a copy of examples/vite and runs the installed bin:
+// validate, test across targets with Vitest as the host, and doctor.
+import assert from 'node:assert/strict';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+
+const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
+delete baseEnv.FORCE_COLOR;
+const root = await createRoot('cli');
+const run = runIn(root, baseEnv);
+let bin;
+let vitest;
+
+async function prepare() {
+  await prepareConsumer({
+    root, run, example: 'vite',
+    files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
+    expectPacked: ['cli.js'],
+    packages: ['vite@8.4.1', 'vitest@5.1.2', 'typescript@6.0.3'],
+  });
+  // The installed bin link, as npx and npm scripts run it.
+  bin = join(root, 'node_modules/.bin/build-gates');
+  vitest = join(root, 'node_modules/vitest/vitest.mjs');
+  // Mentions the specifier only in a comment, so it does not use Build Gates.
+  await writeFile(join(root, 'src/notes.js'), '// See build-gates/compile-time.\nexport const notes = 1;\n');
+  // Dependencies are not scanned.
+  await mkdir(join(root, 'node_modules/stray'), { recursive: true });
+  await writeFile(join(root, 'node_modules/stray/index.js'),
+    "import { env } from 'build-gates/compile-time';\nexport const x = env('nope');\n");
+}
+
+const cli = (args, { target, fails, env = {} } = {}) =>
+  run([bin, ...args], { env: { ...(target && { BUILD_GATES_TARGET: target }), ...env }, fails }).output;
+
+const usageError = /Run build-gates --help for usage/;
+
+async function verifyValidate() {
+  assert.match(cli(['--version']), /^0\.0\.0/);
+  assert.match(cli(['validate', '--all-targets']),
+    /Targets: E0, E1, E2, E3\.\nThe 1 module that uses build-gates\/compile-time compiles for E0, E1, E2, E3\./);
+  assert.match(cli(['validate'], { target: 'E3' }), /Targets: E3\./);
+  assert.match(cli(['validate', '--target', 'E2'], { target: 'E3' }), /Targets: E2\./);
+
+  // No target, an unknown target, and a wrongly cased target fail.
+  cli(['validate'], { fails: /\[BG001\]/ });
+  cli(['validate', '--target', 'E9'], { fails: /\[BG002\]/ });
+  cli(['validate'], { target: 'e3', fails: /\[BG002\]/ });
+
+  // A module with an unknown environment fails for every target, with its
+  // position; a path that excludes it passes.
+  await writeFile(join(root, 'src/bad.ts'),
+    "import { env } from 'build-gates/compile-time';\n\nexport const on: boolean = env('E9');\n");
+  try {
+    const output = cli(['validate', '--all-targets'], { fails: /\[BG102\]/ });
+    assert.match(output, /src\/bad\.ts:3:\d+/);
+    assert.match(output, /1 error in the 2 modules that use build-gates\/compile-time/);
+    assert.doesNotMatch(output, /\(for E/, 'the error applies to every target');
+    cli(['validate', '--target', 'E3', 'src/checkout.js']);
+    cli(['validate', '--target', 'E3', 'src'], { fails: /\[BG102\]/ });
+  } finally {
+    await rm(join(root, 'src/bad.ts'));
+  }
+
+  // Usage errors exit with 2 and run nothing.
+  cli(['validate', '--target', 'E3', '--all-targets'], { fails: usageError });
+  cli(['validate', '--target', 'E3', 'missing-dir'], { fails: /missing-dir does not exist/ });
+  cli(['nope'], { fails: /Unknown command: nope/ });
+  console.log('cli: validate checks sources for one target or all, and fails on bad targets and modules');
+}
+
+async function verifyTest() {
+  const vitestRun = [process.execPath, vitest, 'run', 'src'];
+  // Each run compiles the code under test for its target; the test checks
+  // the compiled release name against BUILD_GATES_TARGET.
+  let output = cli(['test', '--all-targets', '--', ...vitestRun]);
+  assert.match(output, /E0: passed\n {2}E1: passed\n {2}E2: passed\n {2}E3: passed\nPassed for every target\./);
+
+  // The CLI target outranks a target set in the adapter options, as --target
+  // does in-process, so the matrix cannot silently test one target four times.
+  await writeFile(join(root, 'vite.pinned.config.js'),
+    "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates({ target: 'E0' })] };\n");
+  output = cli(['test', '--all-targets', '--', ...vitestRun, '--config', 'vite.pinned.config.js']);
+  assert.match(output, /Passed for every target\./);
+
+  // A failing target fails the whole run, and every target still runs.
+  output = cli(['test', '--all-targets', '--', process.execPath, '-e',
+    "process.exit(process.env.BUILD_GATES_TARGET === 'E1' ? 3 : 0)"], { fails: /Failed for 1 of 4 targets/ });
+  assert.match(output, /E0: passed\n {2}E1: failed \(exit code 3\)\n {2}E2: passed\n {2}E3: passed/);
+  cli(['test', '--target', 'E3', '--', 'build-gates-no-such-command'], { fails: /build-gates-no-such-command was not found/ });
+
+  // Targets are validated before anything runs.
+  const marker = [process.execPath, '-e', "console.log('RAN')"];
+  for (const [args, code] of [[[], 'BG001'], [['--target', 'E3', '--target', 'E9'], 'BG002']]) {
+    output = cli(['test', ...args, '--', ...marker], { fails: new RegExp(`\\[${code}\\]`) });
+    assert.doesNotMatch(output, /RAN/);
+  }
+  cli(['test', '--target', 'E3'], { fails: /needs a command after --/ });
+
+  // --config reaches the host: the alternate config defines E9 but not E0,
+  // so the host fails on the module's env('E0') rather than on the target.
+  await mkdir(join(root, 'config'));
+  await writeFile(join(root, 'config/alt.config.js'),
+    "export default { environments: ['E1', 'E2', 'E3', 'E9'] };\n");
+  output = cli(['test', '--config', 'config/alt.config.js', '--target', 'E9', '--', ...vitestRun],
+    { fails: /Failed for 1 of 1 targets/ });
+  assert.match(output, /\[BG102\][^\n]*"E0"/);
+  console.log('cli: test runs Vitest once per target, outranks the adapter target, and reports failures');
+}
+
+async function verifyDoctor() {
+  await writeFile(join(root, 'tsconfig.json'),
+    JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true } }));
+  let output = cli(['doctor'], { target: 'E3' });
+  for (const line of [
+    /ok {4}config +build-gates\.config\.js: E0, E1, E2, E3/,
+    /ok {4}target +E3, from BUILD_GATES_TARGET/,
+    /ok {4}vite +vite 8\.4\.1, in the tested range \^8\.4\.1/,
+    /ok {4}vite adapter +vite\.config\.js uses build-gates\/vite/,
+    /ok {4}typescript +TypeScript 6\.0\.3 resolves build-gates\/compile-time/,
+    /ok {4}sources +1 module uses build-gates\/compile-time and compiles/,
+    /it is not a safeguard/,
+  ]) assert.match(output, line);
+
+  // Warnings: no target in this shell, and a Vite config without the adapter.
+  await writeFile(join(root, 'vite.config.js'), 'export default {};\n');
+  output = cli(['doctor']);
+  assert.match(output, /warn {2}target +none from --target or BUILD_GATES_TARGET/);
+  assert.match(output, /warn {2}vite adapter +vite\.config\.js does not mention build-gates\/vite/);
+
+  // Failures: TypeScript resolution that does not look in node_modules, an
+  // unknown target, and a missing config.
+  await writeFile(join(root, 'tsconfig.json'),
+    JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'classic' } }));
+  output = cli(['doctor', '--target', 'E9'], { fails: /fail {2}typescript +TypeScript 6\.0\.3 cannot resolve/ });
+  assert.match(output, /fail {2}target +\[BG002\]/);
+  await rm(join(root, 'build-gates.config.js'));
+  output = cli(['doctor'], { fails: /fail {2}config +\[BG004\]/ });
+  assert.match(output, /skip {2}sources +needs a valid config/);
+  console.log('cli: doctor reports config, target, host, adapter, TypeScript and source checks');
+}
+
+try {
+  await prepare();
+  await verifyValidate();
+  await verifyTest();
+  await verifyDoctor();
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

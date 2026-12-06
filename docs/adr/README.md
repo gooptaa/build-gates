@@ -18,3 +18,5 @@ evidence. Mark superseded decisions and link to their replacements.
   composes with other `onLoad` plugins, and watch behavior.
 - [ADR 0007](0007-jest-transformer.md) records the Jest transformer, how it
   composes with the project's transformer, and its cache key.
+- [ADR 0008](0008-cli.md) records the `build-gates` command, what each
+  command checks, and how it passes the target and config to hosts.

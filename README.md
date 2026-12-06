@@ -35,6 +35,12 @@ plugin, and Jest 30 through `build-gates/jest`, which runs before `babel-jest`,
 `@swc/jest`, or another transformer
 ([example](examples/jest/README.md)).
 
+The `build-gates` command checks that sources compile for each target
+(`build-gates validate --all-targets`), runs a build or test command once per
+target (`build-gates test --all-targets -- npm test`), and reports setup
+problems (`build-gates doctor`). It is a convenience, not a safeguard: a
+build without the adapter fails on its own ([ADR 0008](docs/adr/0008-cli.md)).
+
 ## Webpack quick start
 
 ```js

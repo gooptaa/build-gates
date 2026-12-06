@@ -7,7 +7,11 @@
   "engines": {
     "node": "24.x"
   },
+  "bin": {
+    "build-gates": "./cli.js"
+  },
   "files": [
+    "cli.js",
     "compile-time.d.ts",
     "config.js",
     "config.d.ts",

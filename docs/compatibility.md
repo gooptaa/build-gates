@@ -300,3 +300,23 @@ Findings from adding these profiles:
   6 requires an explicit `rootDir`, and the plugin's `outDir` must be inside
   Rollup's output directory. Vite needs `/** @jsxRuntime classic */` for a
   classic `@jsx` pragma.
+
+## CLI
+
+`npm run test:cli` installs the packed package, Vite 8.4.1, Vitest 5.1.2, and
+TypeScript 6.0.3 into a copy of [examples/vite](../examples/vite/README.md),
+and runs the installed `node_modules/.bin/build-gates` link on Node 24.23.0
+([ADR 0008](adr/0008-cli.md)).
+
+| Command | Result |
+| --- | --- |
+| `validate` | `--all-targets`, `--target`, and `BUILD_GATES_TARGET` pass, and `--target` outranks the variable. No target fails with `BG001`; `E9` and `e3` with `BG002`. A module that only names the specifier in a comment, and a module under `node_modules`, are not checked. A TypeScript module with `env('E9')` fails with `BG102` at its file and line, once for all targets; a path that leaves it out passes. |
+| `test` | `--all-targets -- vitest run` runs and passes once per target. It still does with a Vite config that sets `buildGates({ target: 'E0' })`: the CLI target outranks it in Vitest. A command that fails for E1 fails the run, after every target ran, and the summary names it. A missing command fails. `BG001` and `BG002` stop the run before the command starts. With `--config`, Vitest uses that config, and fails with `BG102` on an environment it lacks. |
+| `doctor` | Reports the config, the target and its source, Vite 8.4.1 in its tested range, `vite.config.js` using `build-gates/vite`, TypeScript resolving `build-gates/compile-time` with `moduleResolution: 'bundler'`, and the module that compiles. No target and a Vite config without the adapter are warnings. `moduleResolution: 'classic'`, an unknown target, and a missing config fail. |
+| Usage errors | `--target` with `--all-targets`, a missing path, and an unknown command exit with 2. |
+
+TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
+'node10'` too, through the package's file layout rather than its exports.
+
+Windows, other package managers' bin links, and `doctor` with Webpack, Rollup,
+esbuild, and Jest configs are not yet tested.
