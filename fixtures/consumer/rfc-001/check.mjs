@@ -6,12 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { watch } from 'rollup';
 import ts from 'typescript';
-import { createServer } from 'vite';
 
 import { buildPackage } from '../../../scripts/build-package.mjs';
-import { bundlers, fixturePlugins, rollupOptions } from './bundlers.mjs';
+import { bundlers } from './bundlers.mjs';
 import fixture from './transform.cjs';
 
 const require = createRequire(import.meta.url);
@@ -24,7 +22,9 @@ const cases = [
   { mode: 'configured', target: 'E2' },
   { mode: 'configured', target: 'E3' },
   { mode: 'omitted', diagnostic: resolutionError },
-  { mode: 'skipped', target: 'E3', diagnostic: resolutionError },
+  // esbuild and Rollup refuse the import at resolution with BG301; Webpack
+  // fails to resolve it.
+  { mode: 'skipped', target: 'E3', diagnostic: new RegExp(`\\[BG301\\]|${resolutionError.source}`, 'i') },
   { mode: 'configured', diagnostic: /\[BG001\]/ },
   { mode: 'configured', target: 'E99', diagnostic: /\[BG002\]/ },
   { mode: 'configured', target: 'e3', diagnostic: /\[BG002\]/ },
@@ -153,75 +153,6 @@ function verifyJest() {
   }
 }
 
-async function verifyDevServer() {
-  for (const mode of ['omitted', 'configured']) {
-    const server = await createServer({
-      root, configFile: false, envFile: false,
-      logLevel: 'silent', optimizeDeps: { noDiscovery: true },
-      server: { host: '127.0.0.1', port: 0, ws: false },
-      plugins: fixturePlugins({ root, mode, target: 'E3' }).map(plugin => ({
-        ...plugin, enforce: 'pre',
-      })),
-    });
-    try {
-      await server.listen();
-      const { port } = server.httpServer.address();
-      const response = await fetch(`http://127.0.0.1:${port}/flags.ts`, {
-        signal: AbortSignal.timeout(10_000),
-      });
-      const body = await response.text();
-      if (mode === 'configured') {
-        assert.equal(response.status, 200, body);
-        assert.ok(!body.includes(fixture.specifier));
-        assert.match(body, /true\s*\?\s*["']marker-E3/);
-      } else {
-        assert.equal(response.status, 500, body);
-        assert.match(body, resolutionError);
-      }
-    } finally {
-      await server.close();
-    }
-  }
-  console.log('Vite dev server: configured source served, omitted integration returned HTTP 500');
-}
-
-async function verifyWatch() {
-  const artifact = join(root, 'rollup-watch.cjs');
-  const entry = join(root, 'index.tsx');
-  const source = await readFile(entry, 'utf8');
-  const watcher = watch({
-    ...rollupOptions({ root, mode: 'configured', target: 'E2' }),
-    output: { file: artifact, format: 'cjs' },
-  });
-  let rebuilt = false;
-  let timeout;
-  try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('Rollup watch timed out')), 15_000);
-      async function check(event) {
-        if (event.code === 'ERROR') throw event.error;
-        if (event.code === 'BUNDLE_END') await event.result.close();
-        if (event.code !== 'END') return;
-
-        if (rebuilt) {
-          const output = run([artifact]);
-          assert.equal(output, 'marker-E2\nwatch-rebuilt');
-          resolve();
-        } else {
-          await verifyArtifact(artifact, 'E2');
-          rebuilt = true;
-          await writeFile(entry, source + "\nconsole.log('watch-rebuilt');\n");
-        }
-      }
-      watcher.on('event', event => check(event).catch(reject));
-    });
-  } finally {
-    clearTimeout(timeout);
-    await watcher.close();
-  }
-  console.log('Rollup watch: initial build and source edit passed');
-}
-
 try {
   await prepareConsumer();
   const tsc = require.resolve('typescript/bin/tsc');
@@ -242,8 +173,6 @@ try {
 
   await verifyBundlers();
   verifyJest();
-  await verifyDevServer();
-  await verifyWatch();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

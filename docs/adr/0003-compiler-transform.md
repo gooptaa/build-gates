@@ -42,8 +42,12 @@ decorators are not enabled. Modules are parsed as ES modules when they use
 - **Import:** only named imports of `env`, including aliases and TypeScript
   `type` imports, are accepted. Every import declaration from the specifier is
   replaced with an empty statement (`;`) after a successful transform, so
-  automatic semicolon insertion cannot join the statements around it. Default, namespace, unknown-name, and
-  side-effect imports fail.
+  automatic semicolon insertion cannot join the statements around it. If no
+  other value import or export remains, the first becomes `export {};`
+  instead, so the module stays an ES module: hosts that infer the module type,
+  such as Webpack without `"type": "module"`, otherwise run it in sloppy mode,
+  and TypeScript treats its top-level names as global. Default, namespace,
+  unknown-name, and side-effect imports fail.
 - **Calls:** `env('NAME')` with exactly one string literal, or a template
   literal without substitutions, becomes `true` when `NAME` is the target and
   `false` otherwise. Escapes are compared by value, so `'E\u0033'` is `E3`.

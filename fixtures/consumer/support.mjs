@@ -102,14 +102,14 @@ function position(text, pattern) {
 
 /**
  * Trace generated tokens back through a source map. Each pair is a pattern in
- * the generated code and the matching pattern in the original checkout.js.
+ * the generated code and the matching pattern in the original source.
  */
-export async function verifyMapping({ code, map, original, pairs }) {
+export async function verifyMapping({ code, map, original, pairs, sourcePattern = /(?:^|\/)checkout\.js$/ }) {
   const trace = new TraceMap(map);
   const source = await readFile(original, 'utf8');
   for (const [generated, expected] of pairs) {
     const mapped = originalPositionFor(trace, position(code, generated));
-    assert.match(mapped.source ?? '', /(?:^|\/)checkout\.js$/, String(generated));
+    assert.match(mapped.source ?? '', sourcePattern, String(generated));
     assert.deepEqual({ line: mapped.line, column: mapped.column }, position(source, expected),
       String(generated));
     assert.equal(sourceContentFor(trace, mapped.source), source,

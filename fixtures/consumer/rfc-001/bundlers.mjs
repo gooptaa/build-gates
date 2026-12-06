@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,34 +11,31 @@ import fixture from './transform.cjs';
 
 const loader = fileURLToPath(new URL('./webpack-loader.cjs', import.meta.url));
 
-export function fixturePlugins({ root, mode, target, config }) {
+// Every host uses the packed adapter from the consumer. `configured` builds
+// with it, `skipped` builds with it excluding the sources, and `omitted`
+// builds without it.
+const adapters = root => createRequire(join(root, 'package.json'));
+const skippedOptions = { exclude: () => true };
+
+/** Transpiles the fixture's TypeScript after Build Gates, as ts-loader would. */
+function transpiler(root) {
   const files = [join(root, 'flags.ts'), join(root, 'index.tsx')];
-  const transpiler = {
+  return {
     name: 'fixture-typescript',
     transform(source, id) {
       if (files.includes(id)) return fixture.transpile(source, id);
     },
   };
-  if (mode === 'omitted') return [transpiler];
-
-  let resolution;
-  return [{
-    name: 'build-gates-fixture',
-    buildStart() {
-      resolution = fixture.resolveFixture({ root, target, config });
-    },
-    transform(source, id) {
-      const applies = mode === 'skipped' ? id.endsWith('.feature') : files.includes(id);
-      if (applies) return fixture.compileFixture(source, id, resolution);
-    },
-  }, transpiler];
 }
 
 export function rollupOptions(options) {
-  const { root, external } = options;
+  const { root, mode, target, config, external } = options;
+  const { buildGates } = adapters(root)('build-gates/rollup');
+  const gates = mode === 'omitted' ? []
+    : [buildGates({ target, config, ...(mode === 'skipped' ? skippedOptions : {}) })];
   return {
     input: join(root, 'index.tsx'),
-    plugins: [...fixturePlugins(options), nodeResolve()],
+    plugins: [...gates, transpiler(root), nodeResolve()],
     external: external ? [fixture.specifier] : undefined,
     onwarn(warning, defaultHandler) {
       // Rollup's unresolved-import fallback can emit a runtime dependency.
@@ -53,6 +49,7 @@ export function rollupOptions(options) {
 
 export const bundlers = {
   async esbuild({ root, artifact, mode, target, config, external }) {
+    const { buildGates } = adapters(root)('build-gates/esbuild');
     await build({
       absWorkingDir: root,
       entryPoints: ['index.tsx'],
@@ -63,34 +60,29 @@ export const bundlers = {
       jsxFactory: 'render',
       logLevel: 'silent',
       external: external ? [fixture.specifier] : [],
-      plugins: mode === 'omitted' ? [] : [{
-        name: 'build-gates-fixture',
-        setup(api) {
-          const resolution = fixture.resolveFixture({ root, target, config });
-          api.onLoad({ filter: mode === 'configured' ? /\.[jt]sx?$/ : /\.feature$/ },
-            async ({ path }) => {
-              if (path !== join(root, 'flags.ts') && path !== join(root, 'index.tsx')) return;
-              const source = await readFile(path, 'utf8');
-              return { contents: fixture.compileFixture(source, path, resolution).code,
-                loader: path.endsWith('.tsx') ? 'tsx' : 'ts' };
-            });
-        },
-      }],
+      plugins: mode === 'omitted' ? []
+        : [buildGates({ target, config, ...(mode === 'skipped' ? skippedOptions : {}) })],
     });
   },
 
   async rollup(options) {
-    const bundle = await rollup(rollupOptions(options));
+    // Rollup's plugin discovers the config from the working directory.
+    const cwd = process.cwd();
+    process.chdir(options.root);
     try {
-      await bundle.write({ file: options.artifact, format: 'cjs' });
+      const bundle = await rollup(rollupOptions(options));
+      try {
+        await bundle.write({ file: options.artifact, format: 'cjs' });
+      } finally {
+        await bundle.close();
+      }
     } finally {
-      await bundle.close();
+      process.chdir(cwd);
     }
   },
 
-  // Uses the packed BuildGatesPlugin; the fixture loader only transpiles TypeScript.
   async webpack({ root, artifact, mode, target, config, external, production = true }) {
-    const { BuildGatesPlugin } = createRequire(join(root, 'package.json'))('build-gates/webpack');
+    const { BuildGatesPlugin } = adapters(root)('build-gates/webpack');
     const skipped = mode === 'skipped' ? { test: /\.feature$/ } : {};
     const compiler = webpack({
       context: root,

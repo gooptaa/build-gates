@@ -148,6 +148,14 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
       `${use} of ${COMPILE_TIME_SPECIFIER} is not supported; use import { ${API} } from '${COMPILE_TIME_SPECIFIER}'.`);
   }
 
+  // Removing the last import or export would turn the module into a script:
+  // hosts that infer the module type, such as Webpack, then drop strict mode,
+  // and TypeScript treats top-level names as global. Type-only imports and
+  // exports are erased later, so they do not keep the module a module.
+  const keepsModuleSyntax = ast.program.body.some(node => !imports.includes(node)
+    && moduleSyntax.has(node.type) && node.importKind !== 'type' && node.exportKind !== 'type');
+  let marker = keepsModuleSyntax ? ';' : 'export {};';
+
   const locals = new Set();
   for (const declaration of imports) {
     if (declaration.specifiers.length === 0) {
@@ -168,9 +176,10 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
       }
       locals.add(specifier.local.name);
     }
-    // An empty statement keeps the boundary, so ASI cannot join the statements
-    // on either side, as in `foo()` followed by `[x].forEach(f)`.
-    edits.overwrite(declaration.start, declaration.end, ';');
+    // A statement keeps the boundary, so ASI cannot join the statements on
+    // either side, as in `foo()` followed by `[x].forEach(f)`.
+    edits.overwrite(declaration.start, declaration.end, marker);
+    marker = ';';
   }
 
   traverse(ast, {
@@ -233,6 +242,11 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
       : null,
   };
 }
+
+const moduleSyntax = new Set([
+  'ImportDeclaration', 'ExportNamedDeclaration', 'ExportDefaultDeclaration', 'ExportAllDeclaration',
+  'TSExportAssignment', 'TSImportEqualsDeclaration',
+]);
 
 /** Internal invariant: a transformed module never imports the compile-time specifier. */
 function assertNoResidualImport(code, filename) {

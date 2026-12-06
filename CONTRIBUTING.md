@@ -36,7 +36,9 @@ the repository root. `npm test` copies the core into `build-gates` (`npm run bui
 runs the core unit tests (`npm run test:core`), the shared consumer fixture
 (`npm run test:consumer`), and the Webpack, Rollup, Vite, and esbuild example
 checks (`npm run test:webpack`, `npm run test:rollup`, `npm run test:vite`,
-`npm run test:esbuild`). The browser checks run separately: install Chromium
+`npm run test:esbuild`), and the contract checks (`npm run test:contract`),
+which run every build profile through the same cases. A new supported profile
+belongs in that table. The browser checks run separately: install Chromium
 once with `npx playwright install --only-shell chromium`, then run
 `npm run test:browser`. The fixtures pack `build-gates`, install it
 in isolated consumers, and exercise real build and test tools.
