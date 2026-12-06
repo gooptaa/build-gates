@@ -65,7 +65,13 @@ export class BuildGatesPlugin {
       const selected = selectTarget({ option: target })?.value ?? null;
       cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected]);
       if (configFile) {
-        cache.buildDependencies = { ...cache.buildDependencies, buildGates: [configFile] };
+        // Webpack has normalized the options by now. In Webpack 5.113 each
+        // entry is { dependency, optional }, and a bare path makes storing
+        // the cache fail. Match the form of the entries already there.
+        const sample = Object.values(cache.buildDependencies ?? {}).flat()[0];
+        const entry = typeof sample === 'object' && sample !== null
+          ? { dependency: configFile, optional: false } : configFile;
+        cache.buildDependencies = { ...cache.buildDependencies, buildGates: [entry] };
       }
     }
 

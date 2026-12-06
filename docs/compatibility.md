@@ -84,10 +84,17 @@ sources, and the filesystem or memory cache.
 | Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
 | Plugin removed, development | Fails with a resolution error, but Webpack still writes the bundle. Outside the supported profile. |
 | Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
-| Filesystem cache | E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0` fails with `BG102` despite the warm cache. Without the target in the cache version, or without the config build dependency, the suite fails. |
+| Filesystem cache | The first build stores the cache with no `Caching failed` warning. A second build for the same target reuses its modules (`[cached]`); a build for another target rebuilds them. E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0`, or editing a file the config imports its environments from, fails with `BG102` despite the warm cache. Without the target in the cache version, or without the config build dependency, the suite fails. |
+| `build-gates test` | `build-gates test --all-targets -- webpack` with a config that pins `target: 'E0'` builds each target correctly, twice, with the filesystem cache: the CLI target outranks the option in the cache version too. |
 | Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
+
+Until this check asserted that the cache was stored and reused, it passed
+without a cache: Webpack 5.113 normalizes `cache.buildDependencies` entries to
+`{ dependency, optional }` before plugins run, and the plugin added a bare
+path, so storing the cache failed with only a warning. Builds were correct
+but uncached. The plugin now adds an entry of the same form as the others.
 
 `babel-loader`, Rspack, and other Webpack 5 versions are not yet tested. The
 [contract checks](#contract-checks) cover `ts-loader`, and the
@@ -341,4 +348,6 @@ writes `build-gates.json`. `npm run test:esbuild` checks that with
 option without `outdir` or `outfile` fails with `BG301`. The result has no
 `metafile` unless the build asks for one.
 
-Watch-mode manifests and multiple Rollup outputs are not yet tested.
+`npm run test:rollup` writes one bundle to an ES and a CommonJS output
+directory, and each gets a manifest for the target. Watch-mode manifests are
+not yet tested.
