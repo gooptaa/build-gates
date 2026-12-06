@@ -89,7 +89,7 @@ async function prepareConsumer() {
     name: 'build-gates-webpack-consumer', private: true, type: 'module',
   }));
   run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
 
   // The example config with the plugin removed, and a development build with
   // a config that rejects the example's E0, E1, and E2 calls.

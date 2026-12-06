@@ -35,14 +35,14 @@ third-party Jest transformer composition still require evidence.
 
 The CI `test` matrix runs `npm test`, every check below except the browser
 checks, on each supported Node line's oldest and newest release with the
-newest hosts, and with the oldest hosts on Node 22.12.0 and 24.23.0
+newest hosts, and with the oldest hosts on Node 22.18.0 and 24.23.0
 ([ADR 0010](adr/0010-supported-versions.md)). Each job uses the npm that
-ships with its Node. The sections below name the newest versions; every
+ships with its Node, and installs every consumer with `--engine-strict`. The sections below name the newest versions; every
 check passes on the whole matrix.
 
 | | Supported | Tested |
 | --- | --- | --- |
-| Node | `^22.12.0 \|\| ^24.0.0` | 22.12.0 (npm 10.9.0), 22.23.5 (npm 10.9.9), 24.0.0 (npm 11.3.0), 24.23.0 (npm 11.21.3) |
+| Node | `^22.18.0 \|\| ^24.11.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3) |
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.113.0 with webpack-cli 7.3.1 |
 | Rollup | `^4.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.0 with 16.0.3 |
 | Vite | `^8.0.0` | 8.0.0, 8.4.1 |
@@ -54,10 +54,15 @@ The browser checks run on Node 24.23.0 with the newest hosts.
 
 Findings from adding the matrix:
 
+- **Babel 8**, the compiler's parser, declares `^22.18.0 || >=24.11.0`, so
+  those are the Node floors. The checks passed on Node 22.12.0 and 24.0.0
+  with npm's warning-only engine check; they now install with
+  `--engine-strict`, which would have failed there.
+
 - **webpack-cli 7** requires Webpack 5.101.0 or later, so that is the
   Webpack floor.
 - **babel-jest** supports Babel 8 from Jest 30.2.0, so that is the Jest floor.
-- **npm 10.9.0 and 10.9.9**, the npm of Node 22, crash (`Cannot read
+- **npm 10.9.0 and 10.9.9**, the npm of Node 22 releases, crash (`Cannot read
   properties of null (reading 'edgesOut')`) installing Vitest 5.0.0 through
   5.1.1, without `build-gates` too. Vitest 5.1.2 installs, so that is the
   Vitest floor.

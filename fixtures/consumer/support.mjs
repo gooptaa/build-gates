@@ -75,8 +75,10 @@ export async function prepareConsumer({ root, run, example, files, expectPacked 
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: `build-gates-${example}-consumer`, private: true, type: 'module',
   }));
+  // --engine-strict: every package, build-gates and its dependencies included,
+  // must declare support for this Node, not only run on it.
   run([npm, 'install', `./${packed[0].filename}`, ...packages, '--prefer-offline', '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
   // The consumer resolves each host it installed at the selected version.
   const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));
   assertHostVersions(installed.filter(name => hostNames.includes(name)), root);

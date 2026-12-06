@@ -135,10 +135,11 @@ language. See [ADR 0009](adr/0009-build-manifest.md) and the
 
 ## Supported versions outcome
 
-`engines` is `^22.12.0 || ^24.0.0`, and the peer ranges start at the oldest
+`engines` is `^22.18.0 || ^24.11.0`, the floors of Babel 8, and the peer ranges start at the oldest
 host versions the checks pass with: Webpack 5.101.0, Rollup 4.0.0, Vite
 8.0.0, esbuild 0.28.0, Jest 30.2.0, and Vitest 5.1.2. The CI matrix runs
-`npm test` on Node 22.12.0, 22.23.5, 24.0.0, and 24.23.0, and the oldest hosts
+`npm test` on Node 22.18.0, 22.23.5, 24.11.0, and 24.23.0, with
+`--engine-strict` consumer installs, and the oldest hosts
 on the oldest and newest Node. The floors come from the evidence: webpack-cli
 7 needs Webpack 5.101, babel-jest needs Jest 30.2 for Babel 8, and npm 10.9
 cannot install Vitest before 5.1.2. See

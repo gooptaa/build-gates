@@ -23,7 +23,7 @@ Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 ## Supported hosts
 
 Webpack 5.101 and later 5.x, Rollup 4, Vite 8, and esbuild 0.28 are supported
-on Node 22.12 and later 22.x and on Node 24, in the profiles listed in the
+on Node 22.18 and later 22.x and on Node 24.11 and later 24.x, in the profiles listed in the
 [compatibility record](docs/compatibility.md#supported-versions). Each has a runnable
 example: [Webpack](examples/webpack/README.md),
 [Rollup](examples/rollup/README.md), [Vite](examples/vite/README.md), and

@@ -1,7 +1,7 @@
 # ADR 0010 — Supported versions
 
 **Status:** Accepted. Proven by the CI `test` matrix, which runs `npm test`
-on each Node version below with the newest hosts, and on Node 22.12.0 and
+on each Node version below with the newest hosts, and on Node 22.18.0 and
 24.23.0 with the oldest hosts.
 
 ## Context
@@ -13,11 +13,15 @@ named only those versions.
 
 ## Decision
 
-**Node.** `engines` is `^22.12.0 || ^24.0.0` in every package. CI tests
-22.12.0, 22.23.5, 24.0.0, and 24.23.0. 22.12.0 is the floor because config
-modules load synchronously with `require()` of ES modules, which Node runs
-without a flag from 22.12.0. Each job uses the npm that ships with its Node:
-10.9.0, 10.9.9, 11.3.0, and 11.21.3.
+**Node.** `engines` is `^22.18.0 || ^24.11.0` in every package. CI tests
+22.18.0, 22.23.5, 24.11.0, and 24.23.0. The floors are those of the
+compiler's runtime dependencies: `@babel/parser` and `@babel/traverse` 8
+declare `^22.18.0 || >=24.11.0`. (Config modules also load synchronously with
+`require()` of ES modules, which Node runs without a flag from 22.12.0.) Each
+job uses the npm that ships with its Node: 10.9.3, 10.9.9, 11.6.1, and
+11.21.3. Every consumer the checks install uses `--engine-strict`, so a
+package, `build-gates` or any dependency, that does not declare support for
+the Node in use fails the check rather than printing a warning.
 
 **Hosts.** Each host's peer range starts at the oldest version the checks
 pass with, and ends at its next major:
@@ -46,7 +50,7 @@ peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0.
 
 **Vitest** runs the Vite plugin, and is an optional peer so that its tested
 range is declared, and checked by `build-gates doctor`. npm 10.9.0 and 10.9.9,
-the npm of Node 22, crash with `Cannot read properties of null (reading
+the npm of Node 22 releases, crash with `Cannot read properties of null (reading
 'edgesOut')` installing Vitest 5.0.0 through 5.1.1, with or without
 `build-gates`. Vitest 5.1.2 installs, so it is the floor: older releases may
 work for projects on npm 11, but are not tested.
@@ -62,6 +66,10 @@ work for projects on npm 11, but are not tested.
   users need them.
 - **Node 20.** Out of support upstream, and it would need an asynchronous
   config loader.
+- **Node 22.12 to 22.17.** The checks passed there with npm's default,
+  warning-only engine check, but Babel 8 does not declare support for them,
+  so projects with `engine-strict` could not install `build-gates`. Babel 7
+  would lower the floor at the cost of a second parser version.
 
 ## Consequences
 
