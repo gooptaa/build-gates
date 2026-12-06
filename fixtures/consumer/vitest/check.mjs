@@ -10,7 +10,9 @@ import {
   allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
 } from '../support.mjs';
 
-const baseEnv = cleanEnv();
+// Plain output to match against: Vitest colors it in CI even without a TTY.
+const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
+delete baseEnv.FORCE_COLOR;
 const root = await createRoot('vitest');
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
