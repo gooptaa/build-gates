@@ -61,16 +61,33 @@ reloads the config. [examples/rollup](../examples/rollup/README.md) and
 [examples/vite](../examples/vite/README.md) are runnable, and
 `npm run test:rollup` and `npm run test:vite` prove them with packed installs.
 
-## Next work package — esbuild adapter (ADAPTER-004)
+## esbuild adapter outcome
 
-Ship `build-gates/esbuild`. esbuild lets only one plugin load a file, so decide
-how Build Gates composes with other `onLoad` plugins, and prove positive and
-negative builds, the build with the plugin removed, source maps, and
-`context().rebuild()` and watch behavior with config edits.
+[ADR 0006](adr/0006-esbuild-adapter.md) defines `build-gates/esbuild`. The
+plugin resolves in `onStart` on every build and rebuild, loads only files that
+use Build Gates, requires `bundle: true`, and fails with `BG301` when another
+plugin loads a Build Gates file first or a file is excluded.
+[examples/esbuild](../examples/esbuild/README.md) is runnable, and
+`npm run test:esbuild` proves it with a packed install.
+
+## Next work package — browser integration tests (TEST-BROWSER)
+
+Add Playwright checks for behavior that only a browser shows. The packed-consumer
+checks in Node remain the primary gates; browser checks cover what they cannot.
+
+- Run each host's E2 and E3 builds in Chromium and assert the rendered result,
+  replacing the stub `document` in the Vite check.
+- Vite dev server: a config edit reloads the page, `BG102` and `BG003` appear in
+  the error overlay, restoring the config recovers, and a source edit updates
+  the module.
+- esbuild `serve`: live reload after config and source edits.
+- Source maps: through the Chrome DevTools Protocol, a thrown error's stack
+  points to the original line.
+- Chromium only, with a cached browser download, in a separate CI job.
 
 ## Subsequent milestones
 
-1. **Bundler coverage.** After esbuild, add Rspack with its own compatibility
+1. **Bundler coverage.** Add Rspack with its own compatibility
    milestone and lifecycle tests, and verify `vite build --watch`.
 2. **Test integration.** Add Jest with explicit targets, existing transformer
    composition, cache isolation, and omission tests for each supported module mode.

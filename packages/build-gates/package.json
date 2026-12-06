@@ -11,6 +11,8 @@
     "compile-time.d.ts",
     "config.js",
     "config.d.ts",
+    "esbuild.js",
+    "esbuild.d.ts",
     "plugin-core.js",
     "rollup.js",
     "rollup.d.ts",
@@ -37,6 +39,10 @@
       "types": "./webpack.d.ts",
       "default": "./webpack.js"
     },
+    "./esbuild": {
+      "types": "./esbuild.d.ts",
+      "default": "./esbuild.js"
+    },
     "./rollup": {
       "types": "./rollup.d.ts",
       "default": "./rollup.js"
@@ -55,11 +61,15 @@
     "magic-string": "1.4.5"
   },
   "peerDependencies": {
+    "esbuild": "^0.28.2",
     "rollup": "^4.69.3",
     "vite": "^8.4.1",
     "webpack": "^5.113.0"
   },
   "peerDependenciesMeta": {
+    "esbuild": {
+      "optional": true
+    },
     "rollup": {
       "optional": true
     },

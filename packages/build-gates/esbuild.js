@@ -1,0 +1,112 @@
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+
+import { BuildGatesError, COMPILE_TIME_SPECIFIER, codes, transform } from '#core';
+
+import { createSession, parseOptions } from './plugin-core.js';
+
+const loaders = {
+  '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
+  '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx',
+};
+// esbuild filters are Go regular expressions; include and exclude refine them.
+const sourceFilter = /\.[cm]?[jt]sx?$/;
+const specifierFilter = /^build-gates\/compile-time$/;
+const resolvingEntry = Symbol('build-gates entry resolution');
+
+/** Convert a Build Gates error to esbuild messages, one per diagnostic. */
+function toMessages(error) {
+  if (!(error instanceof BuildGatesError)) return [{ text: String(error?.message ?? error), detail: error }];
+  return error.diagnostics.map((item, index) => ({
+    text: `[${item.code}] Build Gates: ${item.message}`,
+    location: item.file
+      ? { file: item.file, line: item.line ?? 0, column: Math.max((item.column ?? 1) - 1, 0) }
+      : null,
+    notes: index === 0 && error.hint ? [{ text: error.hint }] : [],
+    detail: error,
+  }));
+}
+
+function inlineMap(map) {
+  return `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}`;
+}
+
+/**
+ * esbuild integration for Build Gates. Place it before plugins that load
+ * JavaScript or TypeScript files, and build with `bundle: true`.
+ *
+ * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} [options]
+ */
+export function buildGates(options = {}) {
+  const { target, config, include, exclude } = parseOptions(options);
+  const { context, refresh, getState } = createSession({ target, config });
+  const watchFiles = () => (getState().configFile ? [getState().configFile] : []);
+
+  return {
+    name: 'build-gates',
+    setup(build) {
+      context.cwd = build.initialOptions.absWorkingDir ?? process.cwd();
+
+      // Every build and rebuild reads the current config. Errors here fail the
+      // build before esbuild writes any output.
+      build.onStart(async () => {
+        if (build.initialOptions.bundle !== true) {
+          return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+            'the esbuild plugin requires bundle: true, so that every compile-time import is checked.')) };
+        }
+        await refresh();
+        const { error } = getState();
+        return error ? { errors: toMessages(error) } : undefined;
+      });
+
+      // Watch the config in every build, including builds without a Build
+      // Gates module, so that editing it rebuilds. esbuild only keeps watch
+      // files from a result with a path, so resolve the entry point through
+      // the other plugins and esbuild, then add the config to the result.
+      build.onResolve({ filter: /.*/ }, async args => {
+        if (args.kind !== 'entry-point' || args.pluginData === resolvingEntry) return undefined;
+        const result = await build.resolve(args.path, {
+          kind: args.kind, importer: args.importer, namespace: args.namespace,
+          resolveDir: args.resolveDir, with: args.with, pluginData: resolvingEntry,
+        });
+        if (result.errors.length > 0) return { errors: result.errors, warnings: result.warnings };
+        return {
+          path: result.path, namespace: result.namespace, external: result.external,
+          sideEffects: result.sideEffects, suffix: result.suffix, pluginData: result.pluginData,
+          warnings: result.warnings, watchDirs: result.watchDirs,
+          watchFiles: [...(result.watchFiles ?? []), ...watchFiles()],
+        };
+      });
+
+      // A compile-time import that reaches resolution came from a file Build
+      // Gates did not load: excluded, or loaded first by another plugin.
+      build.onResolve({ filter: specifierFilter }, ({ importer }) => ({
+        errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+          `${COMPILE_TIME_SPECIFIER} reached module resolution, so the importing module was not ` +
+          'compiled by Build Gates. Check the include and exclude options, and place buildGates() ' +
+          'before plugins that load the same files.', { file: importer })),
+      }));
+
+      build.onLoad({ filter: sourceFilter, namespace: 'file' }, async ({ path }) => {
+        if (!include(path) || exclude(path)) return undefined;
+        const source = await readFile(path, 'utf8');
+        // Leave every other file to esbuild and later plugins.
+        if (!source.includes(COMPILE_TIME_SPECIFIER)) return undefined;
+
+        // onStart resolved the config for this build.
+        const { error, resolution } = getState();
+        if (error) return { errors: toMessages(error), watchFiles: watchFiles() };
+        try {
+          const result = transform(source, { filename: path, resolution });
+          return {
+            contents: result.code + (result.map ? inlineMap(result.map) : ''),
+            loader: loaders[extname(path).toLowerCase()],
+            watchFiles: watchFiles(),
+          };
+        } catch (compileError) {
+          return { errors: toMessages(compileError), watchFiles: watchFiles() };
+        }
+      });
+    },
+  };
+}

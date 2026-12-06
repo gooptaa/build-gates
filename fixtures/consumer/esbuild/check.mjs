@@ -1,0 +1,298 @@
+// Production evidence for build-gates/esbuild (ADR 0006). Installs the packed
+// package into a copy of examples/esbuild and drives its build script, the
+// context().rebuild() API, and watch mode.
+import assert from 'node:assert/strict';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  resolutionError, runIn, verifyMapping, verifySource,
+} from '../support.mjs';
+
+const baseEnv = cleanEnv();
+const root = await createRoot('esbuild');
+const run = runIn(root, baseEnv);
+const configFile = join(root, 'build-gates.config.js');
+const sourceFile = join(root, 'src/checkout.js');
+let outputs = 0;
+let esbuild;
+let buildGates;
+
+const outfile = name => join(root, 'out', `${name}-${outputs++}`, 'main.js');
+
+/** Run a build script into a fresh output file and return its path. */
+function build({ script = 'build.mjs', args = [], env, fails } = {}) {
+  const file = outfile('cli');
+  const { output } = run([script, '--outfile', file, ...args], { env, fails });
+  if (!fails) assert.doesNotMatch(output, /\[WARNING\]/);
+  return file;
+}
+
+async function verifyBundle(file, target) {
+  await verifySource(await readFile(file, 'utf8'), target);
+  assert.equal(run([file]).stdout, expectedOutput(target));
+}
+
+async function prepare() {
+  await prepareConsumer({
+    root, run, example: 'esbuild',
+    files: ['src', 'build-gates.config.js', 'build.mjs'],
+    expectPacked: ['esbuild.js', 'esbuild.d.ts', 'plugin-core.js'],
+    packages: ['esbuild@0.28.2'],
+  });
+  const require = createRequire(join(root, 'package.json'));
+  esbuild = await import(pathToFileURL(require.resolve('esbuild')).href);
+  ({ buildGates } = await import(pathToFileURL(require.resolve('build-gates/esbuild')).href));
+
+  // Variants of build.mjs with different plugin lists or options.
+  const script = await readFile(join(root, 'build.mjs'), 'utf8');
+  const variant = async (name, from, to) => {
+    assert.ok(script.includes(from), from);
+    await writeFile(join(root, name), script.replace(from, to));
+  };
+  const plugins = 'plugins: [buildGates({ target: values.target })],';
+  await variant('no-plugin.mjs', plugins, 'plugins: [],');
+  await variant('skipped.mjs', plugins, 'plugins: [buildGates({ target: values.target, exclude: /src/ })],');
+  // A plugin before Build Gates loads every source file itself.
+  await variant('preempted.mjs', plugins, `plugins: [{
+    name: 'loads-first',
+    setup(build) {
+      build.onLoad({ filter: /\\.js$/ }, async ({ path }) =>
+        ({ contents: await (await import('node:fs/promises')).readFile(path, 'utf8'), loader: 'js' }));
+    },
+  }, buildGates({ target: values.target })],`);
+  await variant('unbundled.mjs', 'bundle: true,', 'bundle: false,');
+  await variant('readable.mjs', 'minify: true,', 'minify: false,');
+}
+
+async function verifyCli() {
+  for (const target of ['E2', 'E3']) {
+    await verifyBundle(build({ args: ['--target', target] }), target);
+  }
+  console.log('esbuild script: E2 and E3 builds passed');
+
+  await verifyBundle(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'E2');
+  await verifyBundle(build({ args: ['--target', 'E3'], env: { BUILD_GATES_TARGET: 'E2' } }), 'E3');
+  console.log('esbuild script: BUILD_GATES_TARGET selects a target; the plugin option outranks it');
+
+  await assertMissing(build({ fails: /\[BG001\]/ }));
+  await assertMissing(build({ args: ['--target', 'E9'], fails: /\[BG002\]/ }));
+  await assertMissing(build({ args: ['--target', 'e3'], fails: /\[BG002\]/ }));
+  console.log('esbuild script: missing and unknown targets failed without output');
+
+  await assertMissing(build({ script: 'no-plugin.mjs', args: ['--target', 'E3'], fails: resolutionError }));
+  console.log('esbuild script: the build without the plugin failed without output');
+
+  for (const script of ['skipped.mjs', 'preempted.mjs', 'unbundled.mjs']) {
+    await assertMissing(build({ script, args: ['--target', 'E3'], fails: /\[BG301\]/ }));
+  }
+  console.log('esbuild script: excluded files, files loaded by an earlier plugin, and bundle: false failed with BG301');
+
+  // A compiler diagnostic points at the source line.
+  await writeFile(configFile, configSource(['E3']));
+  try {
+    const source = await readFile(sourceFile, 'utf8');
+    const line = source.split('\n').findIndex(text => text.includes("env('E2')")) + 1;
+    assert.ok(line > 0);
+    const file = outfile('cli');
+    const { output } = run(['build.mjs', '--outfile', file, '--target', 'E3'], { fails: /\[BG102\]/ });
+    assert.match(output, new RegExp(`src/checkout\\.js:${line}:\\d+`));
+    await assertMissing(file);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log('esbuild script: BG102 was reported at its source line without output');
+}
+
+async function verifySourceMap() {
+  const file = build({ script: 'readable.mjs', args: ['--target', 'E3'] });
+  await verifyMapping({
+    code: await readFile(file, 'utf8'),
+    map: JSON.parse(await readFile(`${file}.map`, 'utf8')),
+    original: sourceFile,
+    pairs: [[/['"]new checkout['"]/, /'new checkout'/]],
+  });
+  console.log('esbuild source map: the selected branch maps to its original line and column');
+}
+
+function options(file, pluginOptions, extra = {}) {
+  return {
+    absWorkingDir: root, entryPoints: ['src/index.js'], outfile: file, bundle: true,
+    platform: 'node', format: 'esm', minify: true, logLevel: 'silent',
+    plugins: [buildGates(pluginOptions), ...(extra.plugins ?? [])],
+    ...extra.options,
+  };
+}
+
+const messages = error => (error.errors ?? []).map(item => item.text).join('\n');
+
+async function verifyRebuild() {
+  const file = outfile('context');
+  const context = await esbuild.context(options(file, { target: 'E3' }));
+  const rebuild = async ({ fails } = {}) => {
+    await rm(file, { force: true });
+    if (fails) {
+      await assert.rejects(context.rebuild(), error => fails.test(messages(error)));
+      await assertMissing(file);
+    } else {
+      await context.rebuild();
+    }
+  };
+  const source = await readFile(sourceFile, 'utf8');
+  try {
+    await rebuild();
+    await verifyBundle(file, 'E3');
+    await writeFile(configFile, configSource(['E3']));
+    await rebuild({ fails: /\[BG102\]/ });
+    await writeFile(configFile, configSource(['E3', 'E3']));
+    await rebuild({ fails: /\[BG003\]/ });
+    await rm(configFile);
+    await rebuild({ fails: /\[BG004\]/ });
+    await writeFile(configFile, configSource(allNames));
+    await rebuild();
+    await verifyBundle(file, 'E3');
+    await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+    await rebuild();
+    assert.equal(run([file]).stdout, 'E3: newer checkout');
+  } finally {
+    await context.dispose();
+    await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
+  }
+
+  // The target comes from the environment and changes between rebuilds.
+  const switched = await esbuild.context(options(outfile('context'), {}));
+  try {
+    process.env.BUILD_GATES_TARGET = 'E3';
+    await switched.rebuild();
+    process.env.BUILD_GATES_TARGET = 'E2';
+    await assert.rejects(switched.rebuild(), error => /\[BG301\]/.test(messages(error)));
+  } finally {
+    delete process.env.BUILD_GATES_TARGET;
+    await switched.dispose();
+  }
+
+  // No module uses Build Gates and no target is set: the build still fails.
+  await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");
+  const plain = outfile('plain');
+  await assert.rejects(esbuild.build({ ...options(plain, {}), entryPoints: ['src/plain.js'] }),
+    error => /\[BG001\]/.test(messages(error)));
+  await assertMissing(plain);
+  console.log('esbuild rebuild: config edits (BG102, BG003), deletion (BG004), and a target change (BG301) failed without output; fixing recovered; BG001 without Build Gates modules');
+}
+
+/** Run a watch session, calling one step per completed build. */
+async function watchSession(pluginOptions, file, steps, { entry = 'src/index.js' } = {}) {
+  let step = 0;
+  let timeout;
+  let context;
+  try {
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error(`esbuild watch timed out at step ${step}`)), 60_000);
+      const observer = {
+        name: 'observer',
+        setup(build) {
+          build.onEnd(result => {
+            const errors = result.errors.map(item => item.text).join('\n');
+            Promise.resolve(steps[step++](errors || undefined))
+              .then(() => step === steps.length && resolve(), reject);
+          });
+        },
+      };
+      esbuild.context(options(file, pluginOptions, { plugins: [observer], options: { entryPoints: [entry] } }))
+        .then(created => { context = created; return created.watch(); })
+        .catch(reject);
+    });
+  } finally {
+    clearTimeout(timeout);
+    await context?.dispose();
+  }
+}
+
+async function verifyWatch() {
+  const file = outfile('watch');
+  const source = await readFile(sourceFile, 'utf8');
+  try {
+    await watchSession({ target: 'E3' }, file, [
+      async errors => {
+        assert.equal(errors, undefined);
+        await verifyBundle(file, 'E3');
+        await rm(file);
+        await writeFile(configFile, configSource(['E3']));
+      },
+      async errors => {
+        assert.match(errors ?? '', /\[BG102\]/);
+        await assertMissing(file);
+        await writeFile(configFile, configSource(['E3', 'E3']));
+      },
+      async errors => {
+        assert.match(errors ?? '', /\[BG003\]/);
+        await writeFile(configFile, configSource(allNames));
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        await verifyBundle(file, 'E3');
+        await rm(file);
+        await rm(configFile);
+      },
+      async errors => {
+        assert.match(errors ?? '', /\[BG004\]/);
+        await assertMissing(file);
+        await writeFile(configFile, configSource(allNames));
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        await verifyBundle(file, 'E3');
+        await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        assert.equal(run([file]).stdout, 'E3: newer checkout');
+      },
+    ]);
+  } finally {
+    await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
+  }
+
+  // A plain entry still watches the config: editing it fails the rebuild.
+  const plain = outfile('watch-plain');
+  await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");
+  try {
+    await watchSession({ target: 'E3' }, plain, [
+      async errors => {
+        assert.equal(errors, undefined);
+        await writeFile(configFile, configSource(['E3', 'E3']));
+      },
+      async errors => assert.match(errors ?? '', /\[BG003\]/),
+    ], { entry: 'src/plain.js' });
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+  // Without a target the first watch build fails. esbuild has nothing to
+  // watch yet, so recovery needs a restart (documented, not exercised).
+  const unset = outfile('watch-unset');
+  await watchSession({}, unset, [
+    async errors => {
+      assert.match(errors ?? '', /\[BG001\]/);
+      await assertMissing(unset);
+    },
+  ]);
+  console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a plain entry watches the config; a first build without a target failed with BG001');
+}
+
+const cwd = process.cwd();
+try {
+  await prepare();
+  await verifyCli();
+  await verifySourceMap();
+  process.chdir(root);
+  await verifyRebuild();
+  await verifyWatch();
+} finally {
+  process.chdir(cwd);
+  await rm(root, { recursive: true, force: true });
+}

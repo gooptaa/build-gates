@@ -138,3 +138,29 @@ Vite profiles still use the fixture plugin.
 
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.
+
+## esbuild adapter
+
+`npm run test:esbuild` packs `build-gates`, installs it with esbuild 0.28.2 into
+a copy of [examples/esbuild](../examples/esbuild/README.md), and runs its build
+script and the esbuild API. Every build writes to a fresh output file.
+
+**Supported:** esbuild 0.28.2 on Node 24.23.0, `bundle: true`, with
+`buildGates()` before plugins that load JavaScript or TypeScript files.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 builds | Exit 0 with no warnings. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. Minification removes the unselected branch. |
+| Target sources | `BUILD_GATES_TARGET=E2` selects E2. The `target` option E3 outranks `BUILD_GATES_TARGET=E2`. |
+| Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
+| Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
+| Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
+| Compiler diagnostics | A config without E2 fails with `BG102` at `src/checkout.js` and the line of the `env('E2')` call. No output is written. |
+| Source maps | Unminified, the selected branch maps to its original line and column, with the original source content. |
+| `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. |
+| No Build Gates module, no target | Fails with `BG001` and no output. |
+| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output, and fixing recovers. An entry without Build Gates modules still rebuilds on a config edit. A first build without a target fails with `BG001`; recovering needs a restart. |
+
+`serve` mode, TypeScript and JSX sources, other `onLoad` plugins beyond the
+ordering check, and other esbuild versions are not yet tested. The RFC-001
+esbuild profile still uses the fixture plugin.

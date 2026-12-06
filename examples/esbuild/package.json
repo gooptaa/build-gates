@@ -1,0 +1,15 @@
+{
+  "name": "build-gates-example-esbuild",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:e2": "node build.mjs --target E2",
+    "build:e3": "node build.mjs --target E3",
+    "watch": "node build.mjs --target E3 --watch",
+    "start": "node dist/main.js"
+  },
+  "devDependencies": {
+    "build-gates": "file:../../packages/build-gates",
+    "esbuild": "0.28.2"
+  }
+}
