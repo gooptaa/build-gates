@@ -161,7 +161,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
-| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, restoring the config passes it, and a source edit reruns it. |
+| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, and a source edit reruns it. |
 
 Findings from adding Vitest:
 
@@ -173,7 +173,7 @@ Findings from adding Vitest:
   cache while its config is stale.
 - **Config edits in watch mode were missed.** Vitest turns off HMR, so the
   plugin's `hotUpdate` never ran, and a rerun reused the cached modules. Under
-  Vitest, a config edit now reports every module the plugin compiled, or
+  Vitest, editing, deleting, or recreating the config now reports every module the plugin compiled, or
   found in the cache, as changed, so Vitest invalidates them and reruns their
   tests.
 - **The config was never added to the dev server's watcher.** The plugin

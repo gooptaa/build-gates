@@ -73,8 +73,8 @@ to start.
 Vitest runs the same plugin. Its `fsModuleCache` keys modules by plugin names
 but not options, so `configureVitest` registers a cache key generator that adds
 the target and config for every module Build Gates compiles, and returns
-`false` (no caching) while the config is stale. Vitest turns off HMR, so on a
-config change the plugin reports each compiled or cached module to the watcher
+`false` (no caching) while the config is stale. Vitest turns off HMR, so when the config
+is edited, deleted, or recreated the plugin reports each compiled or cached module to the watcher
 as changed; Vitest then invalidates it and reruns its tests.
 
 ## Alternatives considered

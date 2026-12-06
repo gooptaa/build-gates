@@ -122,6 +122,15 @@ async function verifyWatch() {
     step = next(passed, 'restored config');
     await writeFile(configFile, configSource(allNames));
     await step;
+    step = next(/\[BG004\]/, 'deleted config');
+    await rm(configFile);
+    await step;
+    step = next(/\[BG102\]/, 'config recreated without E0 to E2');
+    await writeFile(configFile, configSource(['E3']));
+    await step;
+    step = next(passed, 'restored config after recreation');
+    await writeFile(configFile, configSource(allNames));
+    await step;
     step = next(/Tests\s+1 failed|AssertionError/, 'source edit');
     await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     await step;
@@ -130,7 +139,7 @@ async function verifyWatch() {
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('vitest watch: a config edit outside the root reran the tests (BG102); restoring it passed; a source edit reran');
+  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a source edit reran');
 }
 
 try {

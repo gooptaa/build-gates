@@ -48,12 +48,14 @@ export function buildGates(options = {}) {
 
     configureServer(server) {
       ({ watcher } = server);
-      // Vitest turns off HMR, so hotUpdate does not run. Report every compiled
-      // module as changed instead: Vitest then invalidates it, including its
-      // fsModuleCache entry, and reruns the tests that import it. Its
-      // transform re-reads the config.
-      watcher.on('change', file => {
-        if (!vitest || file !== getState().configFile) return;
+      // Vitest turns off HMR, so hotUpdate does not run. When the config is
+      // edited, deleted, or recreated, report every compiled module as changed
+      // instead: Vitest then invalidates it, including its fsModuleCache
+      // entry, and reruns the tests that import it. Its transform re-reads the
+      // config.
+      const configEvents = new Set(['change', 'unlink', 'add']);
+      watcher.on('all', (event, file) => {
+        if (!vitest || !configEvents.has(event) || file !== getState().configFile) return;
         for (const id of compiled) watcher.emit('change', id.split('?', 1)[0]);
       });
     },
