@@ -141,7 +141,7 @@ The `build-gates` command ships with the package.
 | `build-gates validate --all-targets src` | Compiles every module under `src` that uses `env()`, for every environment, without building. Finds errors in files no entry reaches yet. |
 | `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
 | `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, and sources. |
-| `build-gates report --verify dist/build-gates.json` | Checks that a build's manifest matches the config and target. |
+| `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
 
 ## Recording the target in the output
 
@@ -149,8 +149,12 @@ Pass `manifest: true` to any plugin to write `build-gates.json` into the output
 directory. It names the target, the environments, a digest of the config, and
 the Build Gates compiler version, plus a source revision if you pass one
 (`manifest: { sourceRevision }`), so a deployment can check what it received with
-`build-gates report --verify`. It contains no timestamps, so the same build
-produces the same file.
+`build-gates report --verify dist/build-gates.json --target E3`. Always name the
+target you expect: without `--target` or `BUILD_GATES_TARGET`, `--verify`
+checks only that the manifest matches the config and that its target is a
+configured environment, so it would accept an E2 build in an E3 deployment.
+
+The manifest contains no timestamps, so the same build produces the same file.
 
 Next: [what Build Gates does to your code](semantics.md), and
 [errors](errors.md).
