@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
 } from '../support.mjs';
+import { spec } from '../hosts.mjs';
 
 // Plain output to match against: Vitest colors it in CI even without a TTY.
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
@@ -25,7 +26,7 @@ async function prepare() {
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
     expectPacked: ['vite.js', 'plugin-core.js'],
-    packages: ['vitest@5.1.2'],
+    packages: [spec('vite'), spec('vitest')],
   });
   vitest = join(root, 'node_modules/vitest/vitest.mjs');
   const variant = (name, plugins) => writeFile(join(root, name), [

@@ -13,6 +13,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
+import { spec } from '../hosts.mjs';
 
 const require = createRequire(import.meta.url);
 const cli = require.resolve('rollup/dist/bin/rollup');
@@ -39,7 +40,7 @@ async function prepare() {
     root, run, example: 'rollup',
     files: ['src', 'build-gates.config.js', 'rollup.config.js'],
     expectPacked: ['rollup.js', 'plugin-core.js'],
-    packages: ['@rollup/plugin-node-resolve@16.0.3'],
+    packages: [spec('@rollup/plugin-node-resolve')],
   });
   const variant = (name, body) => writeFile(join(root, name), [
     "import { nodeResolve } from '@rollup/plugin-node-resolve';",

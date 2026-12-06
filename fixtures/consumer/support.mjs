@@ -11,6 +11,8 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 
 import { buildPackage } from '../../scripts/build-package.mjs';
 
+import { assertHostVersions, hostNames } from './hosts.mjs';
+
 export const repo = fileURLToPath(new URL('../../', import.meta.url));
 export const allNames = ['E0', 'E1', 'E2', 'E3'];
 export const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing|external))/i;
@@ -73,8 +75,13 @@ export async function prepareConsumer({ root, run, example, files, expectPacked 
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: `build-gates-${example}-consumer`, private: true, type: 'module',
   }));
+  // --engine-strict: every package, build-gates and its dependencies included,
+  // must declare support for this Node, not only run on it.
   run([npm, 'install', `./${packed[0].filename}`, ...packages, '--prefer-offline', '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
+  // The consumer resolves each host it installed at the selected version.
+  const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));
+  assertHostVersions(installed.filter(name => hostNames.includes(name)), root);
 }
 
 export async function assertMissing(path) {

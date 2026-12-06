@@ -133,17 +133,26 @@ config and target. The contract profiles prove it for every host and source
 language. See [ADR 0009](adr/0009-build-manifest.md) and the
 [compatibility record](compatibility.md#build-manifest).
 
-## Next work package — supported versions
+## Supported versions outcome
 
-Test Node 22 and 24 in CI, and the oldest and newest version of each host,
-then set `engines` and the peer dependency ranges to the tested evidence.
+`engines` is `^22.18.0 || ^24.11.0`, the floors of Babel 8, and the peer ranges start at the oldest
+host versions the checks pass with: Webpack 5.101.0, Rollup 4.0.0, Vite
+8.0.0, esbuild 0.28.0, Jest 30.2.0, and Vitest 5.1.2. The CI matrix runs
+`npm test` on Node 22.18.0, 22.23.5, 24.11.0, and 24.23.0, with
+`--engine-strict` consumer installs, and the oldest hosts
+on the oldest and newest Node. The floors come from the evidence: webpack-cli
+7 needs Webpack 5.101, babel-jest needs Jest 30.2 for Babel 8, and npm 10.9
+cannot install Vitest before 5.1.2. See
+[ADR 0010](adr/0010-supported-versions.md).
+
+## Next work package — user documentation (DOC-001)
+
+A cookbook for each host, optimizer and module side-effect semantics, common
+errors, and a README walkthrough of the missing-plugin failure.
 
 ## Subsequent milestones, in order
 
-1. **User documentation (DOC-001).** A cookbook for each host, optimizer and
-   module side-effect semantics, common errors, and a README walkthrough of
-   the missing-plugin failure.
-2. **Release (RELEASE-001, RELEASE-002).** Record the package name and
+1. **Release (RELEASE-001, RELEASE-002).** Record the package name and
    distribution shape in an ADR, test the published package in a fresh
    consumer, and build the beta publish pipeline with a changelog,
    provenance, and a rollback procedure.

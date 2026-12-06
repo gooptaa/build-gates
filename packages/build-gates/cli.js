@@ -229,6 +229,8 @@ const hostConfigs = {
   webpack: { subpath: 'build-gates/webpack', files: ['webpack.config'] },
   rollup: { subpath: 'build-gates/rollup', files: ['rollup.config'] },
   vite: { subpath: 'build-gates/vite', files: ['vite.config', 'vitest.config'] },
+  // Vitest runs the Vite plugin from either config.
+  vitest: { subpath: 'build-gates/vite', files: ['vitest.config', 'vite.config'] },
   jest: { subpath: 'build-gates/jest', files: ['jest.config'], packageKey: 'jest' },
   esbuild: { subpath: 'build-gates/esbuild', files: [] },
 };

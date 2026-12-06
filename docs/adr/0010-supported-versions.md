@@ -1,0 +1,82 @@
+# ADR 0010 — Supported versions
+
+**Status:** Accepted. Proven by the CI `test` matrix, which runs `npm test`
+on each Node version below with the newest hosts, and on Node 22.18.0 and
+24.23.0 with the oldest hosts.
+
+## Context
+
+The beta criteria require the supported toolchain matrix to reflect tested
+evidence, not desired support. Until now every check ran on Node 24.23.0
+with one pinned version of each host, and `engines` and the peer ranges
+named only those versions.
+
+## Decision
+
+**Node.** `engines` is `^22.18.0 || ^24.11.0` in every package. CI tests
+22.18.0, 22.23.5, 24.11.0, and 24.23.0. The floors are those of the
+compiler's runtime dependencies: `@babel/parser` and `@babel/traverse` 8
+declare `^22.18.0 || >=24.11.0`. (Config modules also load synchronously with
+`require()` of ES modules, which Node runs without a flag from 22.12.0.) Each
+job uses the npm that ships with its Node: 10.9.3, 10.9.9, 11.6.1, and
+11.21.3. Every consumer the checks install uses `--engine-strict`, so a
+package, `build-gates` or any dependency, that does not declare support for
+the Node in use fails the check rather than printing a warning.
+
+**Hosts.** Each host's peer range starts at the oldest version the checks
+pass with, and ends at its next major:
+
+| Host | Peer range | Oldest tested | Newest tested | Why the floor |
+| --- | --- | --- | --- | --- |
+| Webpack | `^5.101.0` | 5.101.0 | 5.113.0 | webpack-cli 7, which the checks drive, requires it. |
+| webpack-cli | (not a peer) | 7.0.0 | 7.3.1 | First release of the major. |
+| Rollup | `^4.0.0` | 4.0.0 | 4.70.0 | First release of the major. |
+| @rollup/plugin-node-resolve | (not a peer) | 16.0.0 | 16.0.3 | First release of the major. |
+| Vite | `^8.0.0` | 8.0.0 | 8.4.1 | First release of the major. |
+| Vitest | `^5.1.2` | 5.1.2 | 5.1.2 | npm 10.9, the npm of Node 22, crashes installing any earlier Vitest 5 release. |
+| esbuild | `^0.28.0` | 0.28.0 | 0.28.2 | First release of the minor, which esbuild treats as breaking. |
+| Jest | `^30.2.0` | 30.2.0 | 30.5.2 | babel-jest supports Babel 8, which the Jest profiles use, from 30.2.0. |
+
+The newest set is the root `devDependencies` and lockfile. The oldest set is
+`fixtures/consumer/hosts.json`, installed with
+`node scripts/install-hosts.mjs oldest`. `BUILD_GATES_HOSTS` selects the set:
+the consumer checks install the same versions, and `npm test` first checks
+that the workspace and each consumer resolve every host at the selected
+version, so a run cannot be labeled with versions it did not use.
+
+The oldest set is installed with `--legacy-peer-deps`: each host's floor is
+tested on its own, but they share one workspace, where Vite 8.0.0's optional
+peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0.
+
+**Vitest** runs the Vite plugin, and is an optional peer so that its tested
+range is declared, and checked by `build-gates doctor`. npm 10.9.0 and 10.9.9,
+the npm of Node 22 releases, crash with `Cannot read properties of null (reading
+'edgesOut')` installing Vitest 5.0.0 through 5.1.1, with or without
+`build-gates`. Vitest 5.1.2 installs, so it is the floor: older releases may
+work for projects on npm 11, but are not tested.
+
+## Alternatives considered
+
+- **Testing every combination.** Rejected as too slow for each pull request.
+  The matrix tests each Node line's oldest and newest release with the newest
+  hosts, and the oldest hosts with the oldest and newest Node.
+- **Older Webpack 5 releases.** They need webpack-cli 6 or earlier, a second
+  CLI profile. Revisit if users need them.
+- **Jest 30.0 and 30.1 with Babel 7.** A second Babel profile. Revisit if
+  users need them.
+- **Node 20.** Out of support upstream, and it would need an asynchronous
+  config loader.
+- **Node 22.12 to 22.17.** The checks passed there with npm's default,
+  warning-only engine check, but Babel 8 does not declare support for them,
+  so projects with `engine-strict` could not install `build-gates`. Babel 7
+  would lower the floor at the cost of a second parser version.
+
+## Consequences
+
+- A new host or Node release is supported once it is added to the matrix and
+  passes, not when it is published. Raising a floor is a breaking change.
+- Host versions between the oldest and newest are assumed to work. A
+  regression in between would surface only when reported or tested.
+- Keep the CI matrix, `engines`, `hosts.json`, and the peer ranges in step.
+
+See the [compatibility record](../compatibility.md#supported-versions).

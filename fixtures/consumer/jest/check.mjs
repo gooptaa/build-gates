@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
 } from '../support.mjs';
+import { spec } from '../hosts.mjs';
 
 // Plain output to match against: Jest colors it in CI even without a TTY.
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
@@ -33,7 +34,7 @@ async function prepare() {
     root, run, example: 'jest',
     files: ['src', 'build-gates.config.js', 'babel.config.json', 'jest.config.js', 'jest.swc.config.js'],
     expectPacked: ['jest.js', 'jest.d.ts', 'plugin-core.js'],
-    packages: ['jest@30.5.2', '@babel/core@8.1.5', '@babel/preset-env@8.1.5',
+    packages: [spec('jest'), '@babel/core@8.1.5', '@babel/preset-env@8.1.5',
       '@babel/preset-typescript@8.1.5', '@swc/core@1.16.30', '@swc/jest@0.2.39'],
   });
   jest = join(root, 'node_modules/jest/bin/jest.js');

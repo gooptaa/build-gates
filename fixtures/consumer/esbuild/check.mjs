@@ -11,6 +11,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
+import { spec } from '../hosts.mjs';
 
 const baseEnv = cleanEnv();
 const root = await createRoot('esbuild');
@@ -41,7 +42,7 @@ async function prepare() {
     root, run, example: 'esbuild',
     files: ['src', 'build-gates.config.js', 'build.mjs'],
     expectPacked: ['esbuild.js', 'esbuild.d.ts', 'plugin-core.js'],
-    packages: ['esbuild@0.28.2'],
+    packages: [spec('esbuild')],
   });
   const require = createRequire(join(root, 'package.json'));
   esbuild = await import(pathToFileURL(require.resolve('esbuild')).href);

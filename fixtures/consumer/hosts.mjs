@@ -1,0 +1,55 @@
+// The host versions the checks run against. BUILD_GATES_HOSTS=oldest selects
+// the oldest supported versions in hosts.json; the default, newest, is the
+// root package.json. `node scripts/install-hosts.mjs oldest` installs them.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
+const { devDependencies } = readJson(join(repo, 'package.json'));
+const { oldest } = readJson(fileURLToPath(new URL('./hosts.json', import.meta.url)));
+
+/** The hosts whose versions vary between sets. */
+export const hostNames = Object.keys(oldest);
+
+export const hostSets = {
+  newest: Object.fromEntries(hostNames.map(name => [name, devDependencies[name]])),
+  oldest,
+};
+
+export const hostSetName = process.env.BUILD_GATES_HOSTS ?? 'newest';
+assert.ok(Object.hasOwn(hostSets, hostSetName),
+  `BUILD_GATES_HOSTS must be one of ${Object.keys(hostSets).join(', ')}`);
+
+/** The selected host versions. */
+export const hosts = hostSets[hostSetName];
+
+/** An install spec, such as vite@8.4.1, for a host in the selected set. */
+export const spec = name => {
+  assert.ok(hosts[name], `${name} is not a host`);
+  return `${name}@${hosts[name]}`;
+};
+
+/** The version of a package installed where `dir` resolves it. */
+export function installedVersion(name, dir) {
+  const paths = createRequire(join(dir, 'package.json')).resolve.paths(name) ?? [];
+  for (const base of paths) {
+    try {
+      return readJson(join(base, name, 'package.json')).version;
+    } catch {
+      // Not in this node_modules.
+    }
+  }
+  return undefined;
+}
+
+/** Fail unless each named host resolves from `dir` at the selected version. */
+export function assertHostVersions(names, dir) {
+  for (const name of names) {
+    assert.equal(installedVersion(name, dir), hosts[name],
+      `${name} in ${dir} is not the ${hostSetName} version; run node scripts/install-hosts.mjs ${hostSetName}`);
+  }
+}

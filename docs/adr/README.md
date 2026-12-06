@@ -22,3 +22,5 @@ evidence. Mark superseded decisions and link to their replacements.
   command checks, and how it passes the target and config to hosts.
 - [ADR 0009](0009-build-manifest.md) records the build manifest, the adapter
   `manifest` option, and `build-gates report`.
+- [ADR 0010](0010-supported-versions.md) records the supported Node and host
+  versions, the floors, and the CI matrix that tests them.

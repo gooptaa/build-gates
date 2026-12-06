@@ -22,16 +22,17 @@ Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 
 ## Supported hosts
 
-Webpack 5, Rollup 4, Vite 8, and esbuild 0.28 are supported in the profiles
-listed in the [compatibility record](docs/compatibility.md). Each has a runnable
+Webpack 5.101 and later 5.x, Rollup 4, Vite 8, and esbuild 0.28 are supported
+on Node 22.18 and later 22.x and on Node 24.11 and later 24.x, in the profiles listed in the
+[compatibility record](docs/compatibility.md#supported-versions). Each has a runnable
 example: [Webpack](examples/webpack/README.md),
 [Rollup](examples/rollup/README.md), [Vite](examples/vite/README.md), and
 [esbuild](examples/esbuild/README.md). Rollup also needs
 `onwarn: failOnUnresolvedImport` from `build-gates/rollup`, and esbuild needs
 `bundle: true`.
 
-Tests run against code compiled for the target, too: Vitest 5 through the Vite
-plugin, and Jest 30 through `build-gates/jest`, which runs before `babel-jest`,
+Tests run against code compiled for the target, too: Vitest 5.1.2 and later 5.x through the Vite
+plugin, and Jest 30.2 and later 30.x through `build-gates/jest`, which runs before `babel-jest`,
 `@swc/jest`, or another transformer
 ([example](examples/jest/README.md)).
 
