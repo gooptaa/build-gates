@@ -390,3 +390,21 @@ option without `outdir` or `outfile` fails with `BG301`. The result has no
 `npm run test:rollup` writes one bundle to an ES and a CommonJS output
 directory, and each gets a manifest for the target. Watch-mode manifests are
 not yet tested.
+
+## Optimizer
+
+`npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)
+with Webpack, Rollup, esbuild, and a Vite SSR build, for E2 and E3 minified
+and E2 unminified, runs each output, and asserts its output and which marker
+strings remain. The entry uses a pure module, a module with a top-level side
+effect, and a lazily imported module only behind `env('E3')`.
+
+| Case | Result |
+| --- | --- |
+| Every build | The side-effect module's top-level code runs, for both targets. |
+| Minified E2 | Every host removes the unselected branch, the unused pure module, the unused function of the side-effect module, and the module behind the false-branch `import()`. One output file. |
+| E3 | Every host keeps all three modules. Webpack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
+| Unminified E2 | Webpack keeps the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
+
+These describe the bundlers, not Build Gates, which only replaces each
+`env()` call; the [guide](guide/semantics.md) reports them to users.

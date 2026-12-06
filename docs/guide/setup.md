@@ -1,0 +1,156 @@
+# Setting up Build Gates
+
+Build Gates needs three things: a config that lists your environments, the
+plugin for your build tool, and a target for each build. This page covers each
+supported tool. The [examples](../../examples) are complete projects for each.
+
+Supported versions: Node `^22.18.0 || ^24.11.0`, Webpack `^5.101.0`, Rollup
+`^4.0.0`, Vite `^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`, Jest `^30.2.0`.
+See [compatibility](../compatibility.md#supported-versions) for what is tested.
+
+> Build Gates is not yet published to npm. Until it is, build the package from
+> this repository as each example's README describes.
+
+## The config
+
+```js
+// build-gates.config.js
+import { defineConfig } from 'build-gates/config';
+
+export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
+```
+
+`environments` lists every name `env()` may test, compared exactly: `prod` and
+`PROD` are different names. Build Gates finds the config by looking in the
+working directory and then each parent, the first `build-gates.config.js`,
+`.mjs`, `.cjs`, or a `"build-gates"` key in `package.json`. Pass `config` to
+the plugin, or `--config` to the CLI, to name the file instead.
+
+The config is code that runs during the build. It is loaded synchronously, so
+an ES module config cannot use top-level `await`.
+
+## The target
+
+Each build has exactly one target. The first of these that is set decides:
+
+1. `--target` on the `build-gates` CLI.
+2. The plugin's `target` option.
+3. The `BUILD_GATES_TARGET` environment variable.
+
+There is no default. A build with no target fails with `BG001`, and a target
+the config does not list fails with `BG002`.
+
+## Webpack
+
+```js
+// webpack.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default (env = {}) => ({
+  mode: 'production',
+  entry: './src/index.js',
+  plugins: [new BuildGatesPlugin({ target: env.target })],
+});
+```
+
+`webpack --env target=E3` builds E3. The plugin adds its loader as a pre-loader,
+so it sees your source before `babel-loader`, `ts-loader`, or other loaders, and adds the config file
+to Webpack's persistent cache dependencies. Do not add the loader yourself.
+
+## Rollup
+
+```js
+// rollup.config.js
+import { nodeResolve } from '@rollup/plugin-node-resolve';
+import { buildGates, failOnUnresolvedImport } from 'build-gates/rollup';
+
+export default (args = {}) => ({
+  input: 'src/index.js',
+  output: { file: 'dist/main.js', format: 'es' },
+  plugins: [buildGates({ target: args.configTarget }), nodeResolve()],
+  onwarn: failOnUnresolvedImport,
+});
+```
+
+`rollup -c --configTarget E3` builds E3. Put `buildGates()` before plugins that
+compile TypeScript or JSX. Keep `onwarn: failOnUnresolvedImport`: Rollup on
+its own only warns about an import it cannot resolve, and still writes the
+bundle, so without it a missing plugin would not fail the build.
+
+## Vite and Vitest
+
+```js
+// vite.config.js
+import { buildGates } from 'build-gates/vite';
+
+export default { plugins: [buildGates()] };
+```
+
+`BUILD_GATES_TARGET=E3 vite build` builds E3, and `BUILD_GATES_TARGET=E3 vite`
+serves it. Editing the config while the dev server runs recompiles the modules
+that use Build Gates. Vitest runs the plugins from the same config, so
+`BUILD_GATES_TARGET=E3 vitest run` tests the code compiled for E3.
+
+## esbuild
+
+```js
+// build.mjs
+import * as esbuild from 'esbuild';
+import { buildGates } from 'build-gates/esbuild';
+
+await esbuild.build({
+  entryPoints: ['src/index.js'],
+  outfile: 'dist/main.js',
+  bundle: true,
+  minify: true,
+  plugins: [buildGates({ target: process.env.TARGET })],
+});
+```
+
+`bundle: true` is required. Put `buildGates()` before plugins that load
+JavaScript or TypeScript files.
+
+## Jest
+
+```js
+// jest.config.js
+export default {
+  transform: {
+    '\\.[jt]sx?$': ['build-gates/jest', { transformer: 'babel-jest' }],
+  },
+};
+```
+
+`BUILD_GATES_TARGET=E3 jest` runs the tests against the code compiled for E3.
+Name the transformer you would otherwise list in `transform` as `transformer`,
+and its options as `transformerOptions`: Build Gates compiles the modules that
+use `env()`, then hands every module to that transformer. `@swc/jest` works the
+same way.
+
+## TypeScript
+
+`build-gates/compile-time` ships its own types. Use `moduleResolution`
+`bundler`, `node16`, or `nodenext` so TypeScript can resolve it.
+
+## The CLI
+
+The `build-gates` command ships with the package.
+
+| Command | What it does |
+| --- | --- |
+| `build-gates validate --all-targets src` | Compiles every module under `src` that uses `env()`, for every environment, without building. Finds errors in files no entry reaches yet. |
+| `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
+| `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, and sources. |
+| `build-gates report --verify dist/build-gates.json` | Checks that a build's manifest matches the config and target. |
+
+## Recording the target in the output
+
+Pass `manifest: true` to any plugin to write `build-gates.json` into the output
+directory. It names the target, the environments, a digest of the config, and
+the Build Gates compiler version, plus a source revision if you pass one
+(`manifest: { sourceRevision }`), so a deployment can check what it received with
+`build-gates report --verify`. It contains no timestamps, so the same build
+produces the same file.
+
+Next: [what Build Gates does to your code](semantics.md), and
+[errors](errors.md).

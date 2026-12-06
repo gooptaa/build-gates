@@ -1,54 +1,18 @@
 # Build Gates
 
-Build Gates is a compile-time feature flagging tool for JavaScript and TypeScript.
-It is designed for applications that ship distinct builds from the same source.
-Each invocation selects an explicit target. Build Gates replaces predicates such
-as `env('E3')` with Boolean literals and removes the compile-time import so the
-optimizer can remove unreachable code. In each supported build or test profile,
-missing integration must fail before a broken artifact can ship.
+Compile-time environment gates for JavaScript and TypeScript.
 
-The project is organized around a shared compiler with integrations for build
-tools such as Webpack, Rollup, esbuild, Vite, and Rspack, test tooling such as
-Jest, and a CLI for target validation and build orchestration. The same target
-and predicate must have the same meaning across these entry points.
+Write ordinary Boolean conditions, compile them for a known target, and let
+your bundler remove code that cannot run. Build Gates makes the build
+integration part of the contract: if the plugin is missing, the build fails
+instead of quietly shipping code that decides at run time.
 
-**Project status:** Foundation prototype. The [RFC-001 fixture](fixtures/consumer/rfc-001/check.mjs)
-tests a packed, declaration-only import in real builds and test runs. The shared
-core resolves the project config and one explicit target for every host, as
-described in [ADR 0002](docs/adr/0002-config-and-target-resolution.md), and
-compiles predicates by binding, as described in [ADR 0003](docs/adr/0003-compiler-transform.md). The
-compatibility record describes the tested profiles and their limits. Use the
-Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
+**Status:** pre-release. Build Gates is not yet published to npm; each
+[example](examples) shows how to build it from this repository.
 
-## Supported hosts
+## Quick start
 
-Webpack 5.101 and later 5.x, Rollup 4, Vite 8, and esbuild 0.28 are supported
-on Node 22.18 and later 22.x and on Node 24.11 and later 24.x, in the profiles listed in the
-[compatibility record](docs/compatibility.md#supported-versions). Each has a runnable
-example: [Webpack](examples/webpack/README.md),
-[Rollup](examples/rollup/README.md), [Vite](examples/vite/README.md), and
-[esbuild](examples/esbuild/README.md). Rollup also needs
-`onwarn: failOnUnresolvedImport` from `build-gates/rollup`, and esbuild needs
-`bundle: true`.
-
-Tests run against code compiled for the target, too: Vitest 5.1.2 and later 5.x through the Vite
-plugin, and Jest 30.2 and later 30.x through `build-gates/jest`, which runs before `babel-jest`,
-`@swc/jest`, or another transformer
-([example](examples/jest/README.md)).
-
-The `build-gates` command checks that sources compile for each target
-(`build-gates validate --all-targets`), runs a build or test command once per
-target (`build-gates test --all-targets -- npm test`), and reports setup
-problems (`build-gates doctor`). It is a convenience, not a safeguard: a
-build without the adapter fails on its own ([ADR 0008](docs/adr/0008-cli.md)).
-
-With `manifest: true`, the Webpack, Rollup, Vite, and esbuild adapters write
-`build-gates.json` into the output: the target, the environments, and the
-config digest. `build-gates report` prints the same manifest, and
-`build-gates report --verify dist/build-gates.json --target E3` checks one in a
-release pipeline ([ADR 0009](docs/adr/0009-build-manifest.md)).
-
-## Webpack quick start
+List your environments in a config at the project root:
 
 ```js
 // build-gates.config.js
@@ -57,12 +21,28 @@ import { defineConfig } from 'build-gates/config';
 export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
 ```
 
+Gate code with `env()`:
+
 ```js
 // src/checkout.js
 import { env } from 'build-gates/compile-time';
 
-export const checkout = () => (env('E3') ? 'new checkout' : 'classic checkout');
+export function checkout() {
+  if (env('E3')) {
+    return 'new checkout';
+  }
+  return 'classic checkout';
+}
 ```
+
+```js
+// src/index.js
+import { checkout } from './checkout.js';
+
+console.log(checkout());
+```
+
+Add the plugin for your build tool. With Webpack:
 
 ```js
 // webpack.config.js
@@ -76,14 +56,75 @@ export default (env = {}) => ({
 });
 ```
 
-`webpack --env target=E3` builds E3. Without a target the build fails with
-`BG001`, and without the plugin it fails because `build-gates/compile-time` has
-no runtime module. Build Gates is not yet published to npm.
+Build once per target:
 
-- [Architecture](docs/architecture.md) for workspace layout and package boundaries.
-- [Design seed](docs/design-seed.md) for requirements and proposed mechanisms.
-- [Roadmap](docs/roadmap.md) for the next contribution and release milestones.
-- [Compatibility](docs/compatibility.md) for toolchain results and support status.
-- [Contributing](CONTRIBUTING.md) for development and review.
+```console
+$ webpack --env target=E3 && node dist/main.js
+new checkout
+$ webpack --env target=E2 && node dist/main.js
+classic checkout
+```
 
-Build Gates is licensed under [Apache License 2.0](LICENSE).
+For E3, Build Gates compiles `env('E3')` to `true` and removes the import;
+Webpack's minifier then drops the `classic checkout` branch. For E2 it compiles
+to `false`, and the `new checkout` branch is dropped instead. Neither string
+appears in the other target's bundle.
+
+A build must name its target. Without one it fails:
+
+```console
+$ webpack
+[webpack-cli] ✖ BuildGatesError: [BG001] Build Gates: no target was supplied.
+Pass --target, set the adapter's target option, or set BUILD_GATES_TARGET.
+```
+
+## Remove the plugin; see the build fail
+
+`build-gates/compile-time` has no runtime module, so a build that does not run
+Build Gates cannot resolve it. Delete the plugin from `webpack.config.js` and
+build again:
+
+```console
+$ webpack --env target=E3
+ERROR in ./src/checkout.js 1:0-47
+Module not found: Error: "./compile-time" is not exported under the conditions [...] from package .../build-gates
+webpack 5.113.0 compiled with 1 error
+```
+
+No bundle is written. Rollup, Vite, Vitest, esbuild, and Jest fail the same
+way; Rollup needs `onwarn: failOnUnresolvedImport` for it, because on its own
+it only warns. See [errors](docs/guide/errors.md).
+
+## Supported tools
+
+| Tool | Versions | Example |
+| --- | --- | --- |
+| Webpack | 5.101 and later 5.x | [examples/webpack](examples/webpack/README.md) |
+| Rollup | 4.x | [examples/rollup](examples/rollup/README.md) |
+| Vite | 8.x | [examples/vite](examples/vite/README.md) |
+| Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
+| esbuild | 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
+| Jest | 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
+
+On Node 22.18 and later 22.x, and Node 24.11 and later 24.x. CI tests the
+oldest and newest of each range; see the
+[compatibility record](docs/compatibility.md#supported-versions).
+
+## Guide
+
+- [Setup](docs/guide/setup.md): the config, choosing a target, each build
+  tool, TypeScript, the `build-gates` CLI, and the build manifest.
+- [What Build Gates does to your code](docs/guide/semantics.md): the rules for
+  `env()`, what your bundler removes, static imports and side effects, and
+  what Build Gates cannot do.
+- [Errors](docs/guide/errors.md): every error code and how to fix it.
+
+## For contributors
+
+- [Contributing](CONTRIBUTING.md): development, verification, and review.
+  Use the Node version in `.nvmrc`, then `npm ci && npm test`.
+- [Architecture](docs/architecture.md) and the [decision records](docs/adr).
+- [Compatibility](docs/compatibility.md): what each check proves.
+- [Roadmap](docs/roadmap.md) and the [design seed](docs/design-seed.md).
+
+Build Gates is licensed under the [Apache License 2.0](LICENSE).

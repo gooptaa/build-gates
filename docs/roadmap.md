@@ -145,17 +145,21 @@ on the oldest and newest Node. The floors come from the evidence: webpack-cli
 cannot install Vitest before 5.1.2. See
 [ADR 0010](adr/0010-supported-versions.md).
 
-## Next work package — user documentation (DOC-001)
+## User documentation outcome
 
-A cookbook for each host, optimizer and module side-effect semantics, common
-errors, and a README walkthrough of the missing-plugin failure.
+The README leads with a quick start that builds two targets and shows the
+build failing without a target and without the plugin, with output from a
+real build. The [guide](guide) covers setup for each host and the CLI, the
+`env()` rules, optimizer and side-effect semantics, and every error code.
+`npm run test:optimizer` records what each bundler removes once Build Gates
+has run, which the semantics page reports, and fails if that behavior changes
+or a module's top-level side effect is lost.
 
-## Subsequent milestones, in order
+## Next work package — release (RELEASE-001, RELEASE-002)
 
-1. **Release (RELEASE-001, RELEASE-002).** Record the package name and
-   distribution shape in an ADR, test the published package in a fresh
-   consumer, and build the beta publish pipeline with a changelog,
-   provenance, and a rollback procedure.
+Record the package name and distribution shape in an ADR, test the published
+package in a fresh consumer, and build the beta publish pipeline with a
+changelog, provenance, and a rollback procedure.
 
 ## After the beta
 

@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build-package.mjs",
     "hosts:install": "node scripts/install-hosts.mjs",
-    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli",
+    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:optimizer",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
@@ -22,7 +22,8 @@
     "test:vitest": "node fixtures/consumer/vitest/check.mjs",
     "test:jest": "node fixtures/consumer/jest/check.mjs",
     "test:browser": "node fixtures/browser/check.mjs",
-    "test:cli": "node fixtures/consumer/cli/check.mjs"
+    "test:cli": "node fixtures/consumer/cli/check.mjs",
+    "test:optimizer": "node fixtures/consumer/optimizer/check.mjs"
   },
   "devDependencies": {
     "@babel/core": "8.1.5",

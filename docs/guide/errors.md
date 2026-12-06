@@ -1,0 +1,75 @@
+# Errors
+
+Every Build Gates error fails the build or test run, and its message starts
+with a code: `[BG001] Build Gates: no target was supplied.` Compiler errors
+carry the file, line, and column of each problem in the module.
+
+## Missing integration
+
+Build Gates is built to fail when it is not running, rather than let `env()`
+fall back to some runtime behavior. `build-gates/compile-time` has no runtime
+module, so if the plugin is missing, resolving it fails:
+
+| Tool | The failure |
+| --- | --- |
+| Webpack | `Module not found: Error: "./compile-time" is not exported under the conditions [...] from package .../build-gates` |
+| Rollup | `"build-gates/compile-time" is imported by "src/checkout.js", but could not be resolved`, an error only with `onwarn: failOnUnresolvedImport` |
+| Vite, Vitest | `"./compile-time" is not exported under the conditions [...] from package .../build-gates` |
+| esbuild | `Could not resolve "build-gates/compile-time"` |
+| Jest | `Cannot find module 'build-gates/compile-time' from 'src/checkout.js'` |
+
+**Fix:** add the plugin for your tool, as [setup](setup.md) shows. With Rollup,
+also keep `onwarn: failOnUnresolvedImport`, or Rollup writes the bundle anyway.
+
+Do not mark the specifier external, alias it to a module of your own, or mock
+it in tests to make the error go away. The build would then succeed without
+Build Gates, which is the failure this design exists to prevent.
+
+## Config and target: `BG0xx`
+
+| Code | Meaning | Fix |
+| --- | --- | --- |
+| `BG001` | No target was supplied, or it is empty or not a string. | Pass `--target`, the plugin's `target` option, or `BUILD_GATES_TARGET`. |
+| `BG002` | The target is not in `environments`. | Check the spelling and case: `e3` is not `E3`. |
+| `BG003` | The config is malformed: not an object, an unknown key, missing or empty `environments`, an empty or non-string name, or a duplicate. | Correct the config. Unknown keys are rejected so a misspelled key cannot pass silently. |
+| `BG004` | No config was found in the working directory or any parent, or an explicit config path does not exist. | Add `build-gates.config.js`, or check the `config` option or `--config`. |
+| `BG005` | One directory has more than one config, such as `build-gates.config.js` and a `"build-gates"` key in `package.json`. | Keep one. |
+| `BG006` | The config failed to load: a syntax error, an unsupported file type, no default export, or top-level `await`. | Fix the config module. The error includes the cause. |
+
+## Your code: `BG1xx`
+
+| Code | Meaning | Example | Fix |
+| --- | --- | --- | --- |
+| `BG101` | `env()` does not have exactly one string literal. | `env(name)`, `env('E' + n)`, `env()` | Write the name as a literal. To choose at run time, use an ordinary variable instead of `env()`. |
+| `BG102` | The name is not in `environments`. | `env('E9')`, `env('e3')` | Correct the name, or add it to the config. |
+| `BG103` | `env` or the specifier is used in a way the compiler cannot replace. | `const f = env`, `env?.('E3')`, `export { env }`, `import * as gates from 'build-gates/compile-time'`, `require('build-gates/compile-time')` | Import `env` by name and call it directly. See [the rules](semantics.md#the-rules-for-env). |
+| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax. Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`. |
+
+The compiler reports every problem in a module together, in source order.
+
+## Integration: `BG2xx`, `BG3xx`
+
+| Code | Meaning | Fix |
+| --- | --- | --- |
+| `BG201` | The compiled output still imports `build-gates/compile-time`. | This is a Build Gates bug. Please report it with the module that caused it. |
+| `BG301` | The plugin is set up in a way that cannot work. | See below. |
+
+`BG301` covers:
+
+- **Webpack:** the Build Gates loader added without the plugin, or the plugin
+  added twice.
+- **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
+  Gates from compiling a module that uses `env()`. With esbuild, so does
+  another plugin that loads the file first.
+- **esbuild:** `bundle: false`, or `manifest` without `outdir` or `outfile`.
+- **Watch mode:** the target changed between rebuilds, for example because
+  `BUILD_GATES_TARGET` changed. Restart the watch.
+- **Manifest:** the manifest's file name is also the name of a build output.
+
+## Finding errors early
+
+`build-gates validate --all-targets src` compiles every module under `src` that
+uses `env()`, for every environment, and reports every error, including in
+files no entry imports yet. `build-gates doctor` checks the setup itself: the
+config, the target, installed tool versions, plugin setup, and TypeScript
+resolution.
