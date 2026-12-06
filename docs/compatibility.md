@@ -135,7 +135,6 @@ the dev server, JavaScript sources.
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. |
 | Dev server without a target | Fails to start with `BG001`. |
-
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
 
 Framework plugins (React, Vue), SSR beyond the contract checks' Node build,
@@ -144,6 +143,47 @@ and other Vite and Rollup versions are not yet tested. The
 
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.
+
+## Vitest
+
+`npm run test:vitest` installs the packed package and Vitest 5.1.2 into a copy
+of [examples/vite](../examples/vite/README.md) and runs the example's test
+with the Vitest CLI. Vitest runs the plugins from `vite.config.js`, so the
+code under test is compiled for the selected target.
+
+**Supported:** Vitest 5.1.2 with Vite 8.4.1 on Node 24.23.0, `vitest run` and
+watch mode, in the default Node environment, JavaScript sources.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 runs | Each run passes a test that asserts the release and result for its target. The runs share a `fsModuleCache`. |
+| Missing and unknown targets | No target fails the run with `BG001`; `E9` and `e3` with `BG002`. |
+| Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
+| Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
+| Stack traces | An error thrown on a line with a replaced call reports its original column. |
+| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, restoring the config passes it, and a source edit reruns it. |
+
+Findings from adding Vitest:
+
+- **The module cache ignored the target.** Vitest's `fsModuleCache`, on by
+  default, reuses transformed modules across runs and processes. Its key
+  includes plugin names but not their options, so an E3 run reused the E2
+  run's modules and the E3 test failed. The plugin now adds the target and
+  config to the key of every module it compiles, and opts a module out of the
+  cache while its config is stale.
+- **Config edits in watch mode were missed.** Vitest turns off HMR, so the
+  plugin's `hotUpdate` never ran, and a rerun reused the cached modules. Under
+  Vitest, a config edit now reports every module the plugin compiled, or
+  found in the cache, as changed, so Vitest invalidates them and reruns their
+  tests.
+- **The config was never added to the dev server's watcher.** The plugin
+  added it in `configureServer`, which runs before `buildStart` locates the
+  config. It now adds it after `buildStart`. No check fails without this on
+  macOS, where the watcher already reports changes in the directory above the
+  root, so it is not yet shown to be needed.
+
+Browser mode, other test environments (`jsdom`, `happy-dom`), TypeScript
+sources, coverage, and other Vitest versions are not yet tested.
 
 ## esbuild adapter
 

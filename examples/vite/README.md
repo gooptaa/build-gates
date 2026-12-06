@@ -15,6 +15,16 @@ npm run dev            # E3 in the dev server
 npm run build:e2 && npm run preview
 ```
 
+Vitest runs the same plugin from `vite.config.js`, so tests use the code
+compiled for the selected target:
+
+```sh
+npm run test:e2        # BUILD_GATES_TARGET=E2 vitest run
+npm run test:e3
+```
+
+A test run without a target fails with `BG001`, like a build.
+
 While the dev server runs, editing `build-gates.config.js` recompiles the
 modules that use Build Gates and reloads the page. Removing `E3` from the
 config shows `BG102` in the error overlay.

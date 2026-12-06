@@ -6,10 +6,13 @@
     "dev": "BUILD_GATES_TARGET=E3 vite",
     "build:e2": "BUILD_GATES_TARGET=E2 vite build",
     "build:e3": "BUILD_GATES_TARGET=E3 vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2": "BUILD_GATES_TARGET=E2 vitest run",
+    "test:e3": "BUILD_GATES_TARGET=E3 vitest run"
   },
   "devDependencies": {
     "build-gates": "file:../../packages/build-gates",
-    "vite": "8.4.1"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }
