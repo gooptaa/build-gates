@@ -41,6 +41,12 @@ target (`build-gates test --all-targets -- npm test`), and reports setup
 problems (`build-gates doctor`). It is a convenience, not a safeguard: a
 build without the adapter fails on its own ([ADR 0008](docs/adr/0008-cli.md)).
 
+With `manifest: true`, the Webpack, Rollup, Vite, and esbuild adapters write
+`build-gates.json` into the output: the target, the environments, and the
+config digest. `build-gates report` prints the same manifest, and
+`build-gates report --verify dist/build-gates.json --target E3` checks one in a
+release pipeline ([ADR 0009](docs/adr/0009-build-manifest.md)).
+
 ## Webpack quick start
 
 ```js

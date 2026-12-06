@@ -1,0 +1,60 @@
+import { createRequire } from 'node:module';
+import { isAbsolute } from 'node:path';
+
+const { version } = createRequire(import.meta.url)('../package.json');
+
+/** The manifest file name when the adapter `manifest` option is `true`. */
+export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
+
+/**
+ * Build metadata that names the target an artifact was compiled for. It is
+ * provenance, not an attestation: nothing signs it. It holds no timestamps, so
+ * the same inputs give the same bytes.
+ *
+ * @param {{ target: string, config: { environments: readonly string[] }, configDigest: string }} resolution
+ * @param {{ sourceRevision?: string }} [details]
+ */
+export function createManifest(resolution, { sourceRevision } = {}) {
+  if (sourceRevision !== undefined && (typeof sourceRevision !== 'string' || sourceRevision === '')) {
+    throw new TypeError('The Build Gates manifest sourceRevision must be a non-empty string.');
+  }
+  return {
+    tool: 'build-gates',
+    schemaVersion: 1,
+    target: resolution.target,
+    environments: [...resolution.config.environments],
+    configDigest: resolution.configDigest,
+    compilerVersion: version,
+    ...(sourceRevision !== undefined && { sourceRevision }),
+  };
+}
+
+/** The manifest as a file's contents. */
+export const serializeManifest = manifest => `${JSON.stringify(manifest, null, 2)}\n`;
+
+/**
+ * Validate an adapter `manifest` option: `true` for the default file name, a
+ * file name relative to the output directory, or `{ fileName?, sourceRevision? }`.
+ * Returns undefined when the manifest is off.
+ *
+ * @param {unknown} option
+ * @returns {{ fileName: string, sourceRevision?: string } | undefined}
+ */
+export function parseManifestOption(option) {
+  if (option === undefined || option === false) return undefined;
+  const value = option === true ? {} : typeof option === 'string' ? { fileName: option } : option;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('The Build Gates manifest option must be true, a file name, or { fileName, sourceRevision }.');
+  }
+  const unknown = Object.keys(value).filter(key => key !== 'fileName' && key !== 'sourceRevision');
+  if (unknown.length > 0) throw new TypeError(`Unknown Build Gates manifest options: ${unknown.join(', ')}.`);
+  const { fileName = DEFAULT_MANIFEST_FILE, sourceRevision } = value;
+  if (typeof fileName !== 'string' || fileName === '' || isAbsolute(fileName)
+    || fileName.split(/[\\/]/).some(part => part === '..' || part === '')) {
+    throw new TypeError('The Build Gates manifest fileName must be a relative path inside the output directory.');
+  }
+  if (sourceRevision !== undefined && (typeof sourceRevision !== 'string' || sourceRevision === '')) {
+    throw new TypeError('The Build Gates manifest sourceRevision must be a non-empty string.');
+  }
+  return { fileName, ...(sourceRevision !== undefined && { sourceRevision }) };
+}

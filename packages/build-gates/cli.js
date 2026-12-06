@@ -4,15 +4,15 @@
 // the adapters: a build that skips its adapter still fails on its own.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, relative, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
-  loadConfig, locateConfig, referencesCompileTime, resolveBuildGates, resolveTarget, selectTarget,
-  supportedExtensions, transform, validateConfig,
+  configDigest, createManifest, loadConfig, locateConfig, referencesCompileTime, resolveBuildGates,
+  resolveTarget, selectTarget, serializeManifest, supportedExtensions, transform, validateConfig,
 } from '#core';
 
 const pkg = createRequire(import.meta.url)('./package.json');
@@ -25,6 +25,9 @@ Commands:
   test -- <command>      Run a command once for each target and report each result.
   doctor                 Check the config, target, installed hosts, adapter setup,
                          TypeScript resolution and sources.
+  report                 Print the build manifest for the target, or write it with
+                         --output. --verify <file> checks a build's manifest
+                         against the config and the target.
 
 Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
@@ -37,7 +40,11 @@ Options:
 
 class UsageError extends Error {}
 
-const display = file => relative(process.cwd(), file) || '.';
+/** A path relative to the working directory when it is inside it, else absolute. */
+const display = file => {
+  const path = relative(process.cwd(), file);
+  return path.startsWith('..') || isAbsolute(path) ? file : path || '.';
+};
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function parse(args, options) {
@@ -351,7 +358,73 @@ function help(synopsis) {
   return 0;
 }
 
-const commands = { validate, test, doctor };
+const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((item, index) => item === b[index]);
+
+/** Check a build's manifest against the current config and, if one is selected, the target. */
+async function verifyManifest(file, values) {
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    console.error(`${display(file)}: ${error.code === 'ENOENT' ? 'no such file' : `not a manifest: ${error.message}`}.`);
+    return 1;
+  }
+  const { file: configFile, config } = readConfig(values.config);
+  const selected = selectTarget({ cli: values.target });
+  const expected = selected ? resolveTarget(config, { cli: values.target }).target : undefined;
+  const problems = [];
+  if (manifest?.tool !== 'build-gates' || manifest.schemaVersion !== 1) {
+    problems.push('it is not a Build Gates manifest with schemaVersion 1');
+  } else {
+    if (manifest.configDigest !== configDigest(config) || !sameList(manifest.environments, config.environments)) {
+      problems.push(`it was built with a different config than ${display(configFile)}`);
+    }
+    if (!config.environments.includes(manifest.target)) {
+      problems.push(`its target ${JSON.stringify(manifest.target)} is not a configured environment`);
+    } else if (expected !== undefined && manifest.target !== expected) {
+      problems.push(`its target is ${manifest.target}, not ${expected}`);
+    }
+  }
+  if (problems.length > 0) {
+    console.error(`${display(file)} does not match: ${problems.join('; ')}.`);
+    return 1;
+  }
+  const checked = expected === undefined ? 'the config (no target selected to compare)' : `the config and target ${expected}`;
+  console.log(`${display(file)}: built for ${manifest.target}; matches ${checked}.`);
+  return 0;
+}
+
+async function report(args) {
+  const { values, positionals } = parse(args, {
+    target: { type: 'string' }, config: { type: 'string' }, 'source-revision': { type: 'string' },
+    output: { type: 'string' }, verify: { type: 'string' },
+  });
+  if (values.help) {
+    return help('report [--target <name>] [--config <path>] [--source-revision <rev>] [--output <file>]\n' +
+      '       build-gates report --verify <file> [--target <name>] [--config <path>]');
+  }
+  if (positionals.length > 0) throw new UsageError('build-gates report takes no paths.');
+  if (values.verify !== undefined) {
+    if (values.output !== undefined || values['source-revision'] !== undefined) {
+      throw new UsageError('--verify does not take --output or --source-revision.');
+    }
+    return verifyManifest(resolve(values.verify), values);
+  }
+  if (values['source-revision'] === '') throw new UsageError('--source-revision must not be empty.');
+  const resolution = resolveBuildGates({ cli: { target: values.target, config: values.config } });
+  const text = serializeManifest(createManifest(resolution, { sourceRevision: values['source-revision'] }));
+  if (values.output === undefined) {
+    process.stdout.write(text);
+    return 0;
+  }
+  const output = resolve(values.output);
+  await mkdir(dirname(output), { recursive: true });
+  await writeFile(output, text);
+  console.log(`Wrote ${display(output)} for ${resolution.target}.`);
+  return 0;
+}
+
+const commands = { validate, test, doctor, report };
 
 async function main([command, ...args]) {
   if (command === undefined || command === '-h' || command === '--help') return help();

@@ -16,6 +16,18 @@ export interface BuildGatesPluginOptions {
   include?: RuleCondition;
   /** Modules to skip. Defaults to node_modules. */
   exclude?: RuleCondition;
+  /**
+   * Write a manifest that names the target into the output directory:
+   * `true` for build-gates.json, a relative file name, or an object.
+   */
+  manifest?: boolean | string | BuildGatesManifestOptions;
+}
+
+export interface BuildGatesManifestOptions {
+  /** Relative to the output directory. Defaults to build-gates.json. */
+  fileName?: string;
+  /** Recorded as sourceRevision, such as a commit SHA. */
+  sourceRevision?: string;
 }
 
 export declare class BuildGatesPlugin {

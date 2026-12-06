@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, resolveBuildGatesFresh, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, parseManifestOption,
+  resolveBuildGatesFresh, serializeManifest, transform,
 } from '#core';
 
-const optionKeys = new Set(['target', 'config', 'include', 'exclude']);
+const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
 const defaults = { include: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/ };
 
 /** A content hash of the config file, or 'missing'. */
@@ -127,6 +128,7 @@ export function parseOptions(options) {
     config: options.config,
     include: toMatcher(options.include ?? defaults.include, 'include'),
     exclude: toMatcher(options.exclude ?? defaults.exclude, 'exclude'),
+    manifest: parseManifestOption(options.manifest),
   };
 }
 
@@ -135,7 +137,7 @@ export function parseOptions(options) {
  * @param {{ name: string }} host
  */
 export function createPlugin(options, { name }) {
-  const { target, config, include, exclude } = parseOptions(options);
+  const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
 
@@ -210,6 +212,22 @@ export function createPlugin(options, { name }) {
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
       return cacheKey !== undefined && cacheKey !== getState().resolution?.cacheKey ? true : null;
+    },
+
+    // With the manifest option, name the target in each output. buildStart
+    // failed the build if the resolution did. Run last: Vite's own
+    // generateBundle drops assets from builds that do not emit them, such as
+    // SSR builds, and the manifest describes the code, not an asset.
+    generateBundle: {
+      order: 'post',
+      handler() {
+        const { resolution } = getState();
+        if (!manifest || !resolution) return;
+        this.emitFile({
+          type: 'asset', fileName: manifest.fileName,
+          source: serializeManifest(createManifest(resolution, manifest)),
+        });
+      },
     },
   };
 

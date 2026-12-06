@@ -123,21 +123,27 @@ that it outranks a target pinned in adapter options. `npm run test:cli` proves
 each command with the installed bin and Vitest. See
 [ADR 0008](adr/0008-cli.md) and the [compatibility record](compatibility.md#cli).
 
-## Next work package — build report
+## Build report outcome
 
-DX-002: a report or manifest that names the selected target and the
-normalized config hash, as the beta criteria require: a `build-gates report`
-command and an opt-in manifest from the production adapters.
+DX-002: the production adapters take an opt-in `manifest` option that writes
+the target, environments, config digest, compiler version, and an optional
+source revision into the output of a successful build. `build-gates report`
+prints the same bytes, and `report --verify` checks a manifest against the
+config and target. The contract profiles prove it for every host and source
+language. See [ADR 0009](adr/0009-build-manifest.md) and the
+[compatibility record](compatibility.md#build-manifest).
+
+## Next work package — supported versions
+
+Test Node 22 and 24 in CI, and the oldest and newest version of each host,
+then set `engines` and the peer dependency ranges to the tested evidence.
 
 ## Subsequent milestones, in order
 
-1. **Supported versions.** Test Node 22 and 24 in CI, and the oldest and
-   newest version of each host, then set `engines` and the peer dependency
-   ranges to the tested evidence.
-2. **User documentation (DOC-001).** A cookbook for each host, optimizer and
+1. **User documentation (DOC-001).** A cookbook for each host, optimizer and
    module side-effect semantics, common errors, and a README walkthrough of
    the missing-plugin failure.
-3. **Release (RELEASE-001, RELEASE-002).** Record the package name and
+2. **Release (RELEASE-001, RELEASE-002).** Record the package name and
    distribution shape in an ADR, test the published package in a fresh
    consumer, and build the beta publish pipeline with a changelog,
    provenance, and a rollback procedure.

@@ -1,8 +1,8 @@
 // Production evidence for the build-gates command (DX-001). Installs the
 // packed package into a copy of examples/vite and runs the installed bin:
-// validate, test across targets with Vitest as the host, and doctor.
+// validate, test across targets with Vitest as the host, report, and doctor.
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
@@ -110,6 +110,38 @@ async function verifyTest() {
   console.log('cli: test runs Vitest once per target, outranks the adapter target, and reports failures');
 }
 
+async function verifyReport() {
+  const manifest = JSON.parse(cli(['report', '--target', 'E3']));
+  assert.deepEqual(Object.keys(manifest),
+    ['tool', 'schemaVersion', 'target', 'environments', 'configDigest', 'compilerVersion']);
+  assert.equal(manifest.target, 'E3');
+  assert.deepEqual(manifest.environments, ['E0', 'E1', 'E2', 'E3']);
+  assert.match(manifest.configDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(JSON.parse(cli(['report'], { target: 'E2' })).target, 'E2');
+  cli(['report'], { fails: /\[BG001\]/ });
+  cli(['report', '--target', 'E9'], { fails: /\[BG002\]/ });
+
+  // --output writes the same bytes, with the source revision.
+  assert.match(cli(['report', '--target', 'E2', '--source-revision', 'abc123', '--output', 'dist/meta/report.json']),
+    /Wrote dist\/meta\/report\.json for E2\./);
+  const written = await readFile(join(root, 'dist/meta/report.json'), 'utf8');
+  assert.equal(written, cli(['report', '--target', 'E2', '--source-revision', 'abc123']));
+  assert.equal(JSON.parse(written).sourceRevision, 'abc123');
+
+  // --verify checks a manifest against the config and the selected target.
+  assert.match(cli(['report', '--verify', 'dist/meta/report.json']), /built for E2; matches the config \(no target/);
+  assert.match(cli(['report', '--verify', 'dist/meta/report.json'], { target: 'E2' }), /matches the config and target E2/);
+  cli(['report', '--verify', 'dist/meta/report.json', '--target', 'E3'], { fails: /its target is E2, not E3/ });
+  await writeFile(join(root, 'config/other.config.js'), "export default { environments: ['E0', 'E2'] };\n");
+  cli(['report', '--verify', 'dist/meta/report.json', '--config', 'config/other.config.js'],
+    { fails: /built with a different config than config\/other\.config\.js/ });
+  await writeFile(join(root, 'dist/meta/bad.json'), '{"tool":"other"}');
+  cli(['report', '--verify', 'dist/meta/bad.json'], { fails: /not a Build Gates manifest/ });
+  cli(['report', '--verify', 'dist/meta/missing.json'], { fails: /no such file/ });
+  cli(['report', '--verify', 'dist/meta/report.json', '--output', 'x.json'], { fails: usageError });
+  console.log('cli: report prints and writes the manifest, and --verify checks one against the config and target');
+}
+
 async function verifyDoctor() {
   await writeFile(join(root, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true } }));
@@ -146,6 +178,7 @@ try {
   await prepare();
   await verifyValidate();
   await verifyTest();
+  await verifyReport();
   await verifyDoctor();
 } finally {
   await rm(root, { recursive: true, force: true });

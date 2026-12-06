@@ -9,6 +9,18 @@ export interface BuildGatesOptions {
   include?: FileCondition;
   /** Module paths to skip. Defaults to node_modules. */
   exclude?: FileCondition;
+  /**
+   * Write a manifest that names the target into the output directory:
+   * `true` for build-gates.json, a relative file name, or an object.
+   */
+  manifest?: boolean | string | BuildGatesManifestOptions;
+}
+
+export interface BuildGatesManifestOptions {
+  /** Relative to the output directory. Defaults to build-gates.json. */
+  fileName?: string;
+  /** Recorded as sourceRevision, such as a commit SHA. */
+  sourceRevision?: string;
 }
 
 /** A Rollup plugin. Place it before TypeScript, JSX, and resolution plugins. */

@@ -285,9 +285,29 @@ async function verifyWatch() {
 }
 
 const cwd = process.cwd();
+/** The manifest option with write: false, and without an output path. */
+async function verifyManifest() {
+  const options = {
+    absWorkingDir: root, entryPoints: ['src/index.js'], bundle: true, platform: 'node', format: 'esm',
+    logLevel: 'silent', write: false,
+  };
+  const outdir = join(root, 'out', `manifest-${outputs++}`);
+  const result = await esbuild.build({ ...options, outdir, plugins: [buildGates({ target: 'E2', manifest: true })] });
+  const file = result.outputFiles.find(({ path }) => path === join(outdir, 'build-gates.json'));
+  assert.ok(file, 'outputFiles has no manifest');
+  assert.equal(JSON.parse(file.text).target, 'E2');
+  assert.equal(new TextDecoder().decode(file.contents), file.text);
+  await assertMissing(join(outdir, 'build-gates.json'));
+
+  await assert.rejects(esbuild.build({ ...options, plugins: [buildGates({ target: 'E2', manifest: true })] }),
+    /\[BG301\][^]*needs an outdir or outfile/);
+  console.log('esbuild: the manifest is in outputFiles with write: false; without an output path the build fails');
+}
+
 try {
   await prepare();
   await verifyCli();
+  await verifyManifest();
   await verifySourceMap();
   process.chdir(root);
   await verifyRebuild();
