@@ -100,7 +100,12 @@ export function createSession({ target, config }) {
     if (state.configFile && fingerprint(state.configFile) !== state.fingerprint) await refresh();
   }
 
-  return { context, refresh, ensureCurrent, getState: () => state };
+  /** Whether the config file still has the contents that were read. */
+  function isCurrent() {
+    return !state.configFile || fingerprint(state.configFile) === state.fingerprint;
+  }
+
+  return { context, refresh, ensureCurrent, isCurrent, getState: () => state };
 }
 
 /**
@@ -131,8 +136,22 @@ export function parseOptions(options) {
  */
 export function createPlugin(options, { name }) {
   const { target, config, include, exclude } = parseOptions(options);
-  const { context, refresh, ensureCurrent, getState } = createSession({ target, config });
+  const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
+
+  /**
+   * A cache key for a module's transformed code, for hosts that cache it
+   * outside the plugin: undefined if Build Gates does not compile the module,
+   * false if the resolution failed or the config changed since it was read.
+   */
+  function cacheKeyFor(id, code) {
+    const file = id.split('?', 1)[0];
+    if (id.startsWith('\0') || !include(file) || exclude(file) || !code.includes(COMPILE_TIME_SPECIFIER)) {
+      return undefined;
+    }
+    const { resolution } = getState();
+    return resolution && isCurrent() ? `build-gates:${resolution.cacheKey}` : false;
+  }
 
   const plugin = {
     name,
@@ -194,5 +213,5 @@ export function createPlugin(options, { name }) {
     },
   };
 
-  return { plugin, context, refresh, compiled, getState };
+  return { plugin, context, refresh, compiled, getState, cacheKeyFor };
 }

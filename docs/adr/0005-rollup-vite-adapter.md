@@ -62,12 +62,20 @@ build instead of emitting the import as an external dependency.
 ### Vite
 
 The Vite plugin runs with `enforce: 'pre'`, discovers the config from Vite's
-`root`, and adds the config to the dev server's watcher. In the dev server, a
+`root`, and adds the config to the dev server's watcher once `buildStart`
+locates it. In the dev server, a
 config change re-resolves in `hotUpdate`, invalidates every module the plugin
 compiled, and sends a full reload. Vite also invalidates those modules through
 the config watch files registered in `transform`. Tests show either mechanism
 is sufficient on 8.4.1; both are kept. Without a target, the dev server fails
 to start.
+
+Vitest runs the same plugin. Its `fsModuleCache` keys modules by plugin names
+but not options, so `configureVitest` registers a cache key generator that adds
+the target and config for every module Build Gates compiles, and returns
+`false` (no caching) while the config is stale. Vitest turns off HMR, so when the config
+is edited, deleted, or recreated the plugin reports each compiled or cached module to the watcher
+as changed; Vitest then invalidates it and reruns its tests.
 
 ## Alternatives considered
 

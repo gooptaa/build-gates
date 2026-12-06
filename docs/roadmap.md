@@ -104,9 +104,14 @@ the [compatibility record](compatibility.md#contract-checks).
 
 ## Next work package — test runners
 
-Prove Vitest through the Vite plugin, then add Jest (TEST-001) with Babel and
-SWC transformer composition, CommonJS and ESM modes, cache isolation, and
-omission tests. Without them, any test that imports Build Gates code fails.
+Without these, any test that imports Build Gates code fails.
+
+- **Vitest (done).** `npm run test:vitest` proves `vitest run` and watch mode
+  through the Vite plugin, including target and config isolation in Vitest's
+  module cache. See the [compatibility record](compatibility.md#vitest).
+- **Jest (TEST-001, next).** A packed transformer with Babel and SWC
+  composition, CommonJS and ESM modes, cache isolation, and omission tests. It
+  replaces the RFC-001 fixture transformer.
 
 ## Subsequent milestones, in order
 
