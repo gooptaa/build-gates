@@ -169,19 +169,84 @@ async function verifySourceMap() {
   console.log('webpack source map: tokens after replaced calls map to their original line and column');
 }
 
+/** Run the webpack CLI and return its output and bundle. */
+function buildWithOutput(args) {
+  const dir = join(root, 'out', String(outputs++));
+  const { output } = run([cli, '--output-path', dir, ...args]);
+  assert.doesNotMatch(output, /Caching failed/, 'webpack could not store its cache');
+  return { output, bundle: join(dir, 'main.cjs') };
+}
+
 async function verifyPersistentCache() {
   const cacheDir = join(root, 'node_modules/.cache/webpack');
+  await rm(cacheDir, { recursive: true, force: true });
+
+  // The cache is stored and reused for the same target, and not reused for
+  // another target: otherwise the checks below would pass with no cache.
+  let { output, bundle } = buildWithOutput(['--env', 'target=E2']);
+  await verifyBundle(bundle, 'E2');
+  assert.ok((await readdir(cacheDir, { recursive: true })).some(name => name.endsWith('index.pack')),
+    'the filesystem cache was not written');
+  ({ output, bundle } = buildWithOutput(['--env', 'target=E2']));
+  assert.match(output, /cached modules [^\n]*\[cached\]/, 'the warm build did not reuse the cache');
+  await verifyBundle(bundle, 'E2');
+  ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
+  assert.match(output, /\[built\]/, 'a build for another target reused cached modules');
+  await verifyBundle(bundle, 'E3');
+
   for (const target of ['E2', 'E3', 'E2', 'E3']) {
-    await verifyBundle(build({ args: ['--env', `target=${target}`] }), target);
+    await verifyBundle(buildWithOutput(['--env', `target=${target}`]).bundle, target);
   }
-  assert.ok((await readdir(cacheDir)).length > 0, 'the filesystem cache was not written');
+
+  // An edit to a file the config imports invalidates cached modules too:
+  // Webpack tracks the config's imports as build dependencies.
+  const environmentsFile = join(root, 'environments.js');
+  await writeFile(environmentsFile, `export default ${JSON.stringify(allNames)};\n`);
+  await writeFile(join(root, 'build-gates.config.js'),
+    "import environments from './environments.js';\nexport default { environments };\n");
+  try {
+    await verifyBundle(buildWithOutput(['--env', 'target=E3']).bundle, 'E3');
+    await writeFile(environmentsFile, `export default ${JSON.stringify(['E1', 'E2', 'E3'])};\n`);
+    await assertMissing(build({ args: ['--env', 'target=E3'], fails: /\[BG102\]/ }));
+  } finally {
+    await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
+    await rm(environmentsFile);
+  }
 
   // A config edit invalidates cached modules even with the same target.
   await writeFile(join(root, 'build-gates.config.js'), configSource(['E1', 'E2', 'E3']));
   await assertMissing(build({ args: ['--env', 'target=E3'], fails: /\[BG102\]/ }));
   await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
   await verifyBundle(build({ args: ['--env', 'target=E3'] }), 'E3');
-  console.log('webpack filesystem cache: alternating targets and a config edit produced fresh results');
+  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, and an edit to a file the config imports produced fresh results');
+}
+
+// `build-gates test` passes its target to Webpack above the plugin's target
+// option, so the persistent cache must be keyed by that target too: a warm
+// cache must never return a module compiled for another target.
+async function verifyCliMatrix() {
+  await writeFile(join(root, 'webpack.pinned.config.js'), [
+    "import { join } from 'node:path';",
+    "import { BuildGatesPlugin } from 'build-gates/webpack';",
+    "import config from './webpack.config.js';",
+    'export default env => ({',
+    '  ...config(env),',
+    "  output: { ...config(env).output, path: join(import.meta.dirname, 'out/matrix', process.env.BUILD_GATES_TARGET) },",
+    "  plugins: [new BuildGatesPlugin({ target: 'E0' })],",
+    '});',
+  ].join('\n'));
+  const bin = join(root, 'node_modules/.bin/build-gates');
+  await rm(join(root, 'node_modules/.cache/webpack'), { recursive: true, force: true });
+  for (let pass = 0; pass < 2; pass++) {
+    const { output } = run([bin, 'test', '--all-targets', '--', process.execPath, cli,
+      '--config', 'webpack.pinned.config.js']);
+    assert.match(output, /Passed for every target\./);
+    assert.doesNotMatch(output, /Caching failed/, 'webpack could not store its cache');
+    for (const target of allNames) {
+      await verifyBundle(join(root, 'out/matrix', target, 'main.cjs'), target);
+    }
+  }
+  console.log('webpack with build-gates test: each target outranked the pinned option, with the filesystem cache');
 }
 
 async function verifyWatch() {
@@ -325,6 +390,7 @@ try {
   await verifyCli();
   await verifySourceMap();
   await verifyPersistentCache();
+  await verifyCliMatrix();
   await verifyWatch();
   await verifyWatchResolutionErrors();
 } finally {

@@ -64,7 +64,11 @@ registers its own loader.
   file to `cache.buildDependencies`, which Webpack tracks together with the
   files it imports. A cache written for another target, config, or Build Gates
   version is discarded. Alternating targets reuses nothing, at the cost of
-  rebuilding.
+  rebuilding. Webpack has normalized the options when the plugin applies, so
+  the build dependency takes the form of the entries already there
+  (`{ dependency, optional }` in Webpack 5.113); a bare path made storing the
+  cache fail. The target in `cache.version` follows ADR 0002 precedence,
+  including the CLI target that `build-gates test` passes (ADR 0008).
 - **Watch.** The compilation and each module that mentions the compile-time
   specifier depend on the config file. `watchRun` resolves on the first run,
   after the config changes or is removed, and after a failure, and Webpack rebuilds the

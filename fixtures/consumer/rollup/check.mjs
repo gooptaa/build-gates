@@ -157,6 +157,31 @@ async function verifyCache() {
   console.log('rollup cache: reused modules were recompiled for each target and config; later plugins can request recompilation; BG001 without Build Gates modules');
 }
 
+// One bundle written to two outputs gets a manifest in each.
+async function verifyManifestOutputs() {
+  const consumer = createRequire(join(root, 'package.json'));
+  const load = async name => import(pathToFileURL(consumer.resolve(name)).href);
+  const { buildGates, failOnUnresolvedImport } = await load('build-gates/rollup');
+  const { nodeResolve } = await load('@rollup/plugin-node-resolve');
+  const bundle = await rollup({
+    input: join(root, 'src/index.js'), onwarn: failOnUnresolvedImport,
+    plugins: [buildGates({ target: 'E3', manifest: { sourceRevision: 'multi' } }), nodeResolve()],
+  });
+  try {
+    for (const [format, extension] of [['es', 'js'], ['cjs', 'cjs']]) {
+      const dir = join(root, 'out', `multi-${outputs++}`);
+      await bundle.write({ dir, format, entryFileNames: `main.${extension}` });
+      await verifyBundle(join(dir, `main.${extension}`), 'E3');
+      const manifest = JSON.parse(await readFile(join(dir, 'build-gates.json'), 'utf8'));
+      assert.equal(manifest.target, 'E3', format);
+      assert.equal(manifest.sourceRevision, 'multi', format);
+    }
+  } finally {
+    await bundle.close();
+  }
+  console.log('rollup manifest: each of two outputs from one bundle has a manifest for the target');
+}
+
 async function verifyWatch() {
   const file = join(root, 'out', 'watch', 'main.js');
   const sourceFile = join(root, 'src/checkout.js');
@@ -236,6 +261,7 @@ try {
   // working directory, as the CLI runs do.
   process.chdir(root);
   await verifyCache();
+  await verifyManifestOutputs();
   await verifyWatch();
 } finally {
   process.chdir(cwd);
