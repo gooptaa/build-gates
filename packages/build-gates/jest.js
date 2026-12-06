@@ -5,7 +5,9 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { COMPILE_TIME_SPECIFIER, coreVersion, transform } from '#core';
+import {
+  COMPILE_TIME_SPECIFIER, coreVersion, referencesCompileTime, transform,
+} from '#core';
 
 import { createSession } from './plugin-core.js';
 
@@ -71,7 +73,12 @@ export async function createTransformer(options) {
 
   function compile(source, filename) {
     if (!uses(source)) return source;
-    if (error) throw error;
+    // A failed resolution fails only modules that refer to the compile-time
+    // API, not ones that merely mention it in a comment or string.
+    if (error) {
+      if (referencesCompileTime(source, filename)) throw error;
+      return source;
+    }
     return withInlineMap(transform(source, { filename, resolution }));
   }
 

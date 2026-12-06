@@ -205,7 +205,7 @@ test environment: four profiles.
 | Check | Result for every profile |
 | --- | --- |
 | E2 and E3 runs | E2, E3, E2, E3 against the shared cache: each run passes the checkout test for its target and the unrelated test. |
-| Missing and unknown targets | No target fails the checkout test suite with `BG001`; `E9` and `e3` with `BG002`. The suite that does not use Build Gates passes. |
+| Missing and unknown targets | No target fails the checkout test suite with `BG001`; `E9` and `e3` with `BG002`. The suite that does not use Build Gates passes, though a comment in it names `build-gates/compile-time`. |
 | Transformer removed | With the downstream transformer alone, the run fails resolving `build-gates/compile-time`. |
 | Compiler diagnostic | After the cache held a passing E3 compile, a config without E2 fails with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column: the downstream chains Build Gates' inline map. |

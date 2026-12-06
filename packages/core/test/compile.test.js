@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { parse } from '@babel/parser';
 
-import { BuildGatesError, transform, validateConfig } from '../src/index.js';
+import { BuildGatesError, referencesCompileTime, transform, validateConfig } from '../src/index.js';
 
 const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3', 'prod-eu', 'PROD'] });
 const IMPORT = "import { env } from 'build-gates/compile-time';\n";
@@ -296,5 +296,27 @@ describe('transform: output', () => {
 
   test('omits the map on request', () => {
     assert.equal(compile(`${IMPORT}env('E3');`, { sourceMap: false }).map, null);
+  });
+});
+
+describe('referencesCompileTime', () => {
+  const refers = source => referencesCompileTime(source, 'module.ts');
+
+  test('finds every kind of module reference', () => {
+    assert.equal(refers(`${IMPORT}env('E3');`), true);
+    assert.equal(refers("import type { env } from 'build-gates/compile-time';"), true);
+    assert.equal(refers("export { env } from 'build-gates/compile-time';"), true);
+    assert.equal(refers("await import('build-gates/compile-time');"), true);
+    assert.equal(refers("require('build-gates/compile-time');"), true);
+  });
+
+  test('ignores mentions in comments and strings', () => {
+    assert.equal(refers('// does not import build-gates/compile-time\nexport const a = 1;'), false);
+    assert.equal(refers("export const name = 'build-gates/compile-time';"), false);
+    assert.equal(refers('export const a = 1;'), false);
+  });
+
+  test('counts a module it cannot parse as a reference', () => {
+    assert.equal(refers("import { env } from 'build-gates/compile-time'; const = ;"), true);
   });
 });

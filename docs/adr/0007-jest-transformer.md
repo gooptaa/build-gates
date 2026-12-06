@@ -36,8 +36,10 @@ calls its `createTransformer` when it has one.
   compiled, and the result passes to the downstream with its source map
   inline. Babel and SWC read an inline input map by default, so stack traces
   keep original columns. Other modules pass through unchanged.
-- **Errors.** A resolution error is thrown for each module that uses Build
-  Gates, so only those test files fail; unrelated tests still run.
+- **Errors.** A resolution error is thrown for each module that refers to the
+  compile-time API (an import, re-export, dynamic import, or `require` of it,
+  found by parsing), so only those test files fail. Unrelated tests still run,
+  including ones that mention the specifier in a comment or string.
 - **Cache key.** The downstream's key (or the key Jest would build without
   one), the core version, the downstream's name, and, for modules that use
   Build Gates, the resolution's cache key, which covers the target and the
