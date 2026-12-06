@@ -14,7 +14,7 @@ Use one monorepo. Add workspace packages as their first executable use lands.
 | `packages/core/` | Validate and normalize configuration and targets. Resolve imported bindings, transform predicates, and produce diagnostics and source maps. |
 | `packages/build-gates/` | Own the stable application-facing compile-time import and configuration API: `build-gates/compile-time` and `build-gates/config`. |
 | `packages/adapter-<host>/` | Integrate the shared compiler with one host. Own hook and loader ordering, file coverage, error propagation, and watch or cache behavior. |
-| `packages/cli/` | Expose target validation, matrix execution, and diagnostics for setup and release workflows. |
+| `packages/cli/` | Expose target validation, matrix execution, and diagnostics for setup and release workflows. The command ships as the `build-gates` package's `bin` for now ([ADR 0008](adr/0008-cli.md)). |
 | `fixtures/consumer/` | Exercise packed artifacts in real consumers with independent host configuration and shared scenario inputs where useful. |
 | `examples/` | Demonstrate verified integrations with runnable applications. |
 

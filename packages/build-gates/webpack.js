@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, coreVersion, findConfig, resolveBuildGatesFresh, selectTarget,
+  BuildGatesError, codes, coreVersion, locateConfig, resolveBuildGatesFresh, selectTarget,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
@@ -49,7 +49,7 @@ export class BuildGatesPlugin {
     // Locating the config does not load it, so it cannot see a stale module.
     let configFile;
     try {
-      configFile = findConfig({ cwd: compiler.context, configFile: config }).file;
+      configFile = locateConfig(inputs).file;
     } catch {
       // Reported when the run resolves.
     }

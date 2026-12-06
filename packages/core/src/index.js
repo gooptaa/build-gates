@@ -2,13 +2,15 @@ import { createRequire } from 'node:module';
 
 import { BuildGatesError, codes } from './diagnostics.js';
 import { configDigest, findConfig, loadConfig, loadConfigFresh, validateConfig } from './config.js';
-import { resolveTarget } from './target.js';
+import { CLI_CONFIG_ENV_VAR, resolveTarget } from './target.js';
 
 export { BuildGatesError, codes } from './diagnostics.js';
 export {
   PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, loadConfigFresh, validateConfig,
 } from './config.js';
-export { TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources } from './target.js';
+export {
+  CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources,
+} from './target.js';
 export {
   COMPILE_TIME_SPECIFIER, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';
@@ -34,7 +36,8 @@ function selectConfigFile(cli, option) {
  * Precedence, highest first, for both the target and an explicit config path:
  * the Build Gates CLI flag, then the adapter option, then (target only) the
  * BUILD_GATES_TARGET environment variable. Without an explicit config path,
- * the config is discovered from `cwd` upward.
+ * the config is discovered from `cwd` upward. In a process the CLI started,
+ * BUILD_GATES_CLI_TARGET and BUILD_GATES_CLI_CONFIG carry its flags.
  *
  * @param {{
  *   cwd?: string,
@@ -44,7 +47,7 @@ function selectConfigFile(cli, option) {
  * }} [inputs]
  */
 export function resolveBuildGates(inputs = {}) {
-  const found = locate(inputs);
+  const found = locateConfig(inputs);
   return withConfigFile(found, () => finish(found, loadConfig(found), inputs));
 }
 
@@ -56,7 +59,7 @@ export function resolveBuildGates(inputs = {}) {
  * @param {Parameters<typeof resolveBuildGates>[0]} [inputs]
  */
 export async function resolveBuildGatesFresh(inputs = {}) {
-  const found = locate(inputs);
+  const found = locateConfig(inputs);
   return withConfigFile(found, async () => finish(found, await loadConfigFresh(found), inputs));
 }
 
@@ -77,8 +80,13 @@ function withConfigFile(found, resolve) {
   }
 }
 
-function locate({ cwd = process.cwd(), cli = {}, options = {} }) {
-  return findConfig({ cwd, configFile: selectConfigFile(cli.config, options.config) });
+/**
+ * Find the config file `resolveBuildGates` would load, without loading it.
+ *
+ * @param {Parameters<typeof resolveBuildGates>[0]} [inputs]
+ */
+export function locateConfig({ cwd = process.cwd(), cli = {}, options = {}, env = process.env } = {}) {
+  return findConfig({ cwd, configFile: selectConfigFile(cli.config ?? env[CLI_CONFIG_ENV_VAR], options.config) });
 }
 
 function finish(found, value, { cli = {}, options = {}, env = process.env }) {

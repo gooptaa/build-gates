@@ -1,0 +1,378 @@
+#!/usr/bin/env node
+// The build-gates command: check that sources compile for each target, run a
+// command once per target, and check a project's setup. None of these replace
+// the adapters: a build that skips its adapter still fails on its own.
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, extname, join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import {
+  BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
+  loadConfig, locateConfig, referencesCompileTime, resolveBuildGates, resolveTarget, selectTarget,
+  supportedExtensions, transform, validateConfig,
+} from '#core';
+
+const pkg = createRequire(import.meta.url)('./package.json');
+
+const usage = `Usage: build-gates <command> [options]
+
+Commands:
+  validate [paths...]    Check that every module that uses ${COMPILE_TIME_SPECIFIER}
+                         compiles for the target, or for every target.
+  test -- <command>      Run a command once for each target and report each result.
+  doctor                 Check the config, target, installed hosts, adapter setup,
+                         TypeScript resolution and sources.
+
+Options:
+  --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
+                         test accepts it more than once.
+  --all-targets          Every configured environment (validate and test).
+  --config <path>        The config file. Defaults to the nearest one above the
+                         working directory.
+  -h, --help             Show this help.
+  -v, --version          Show the version.`;
+
+class UsageError extends Error {}
+
+const display = file => relative(process.cwd(), file) || '.';
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+function parse(args, options) {
+  try {
+    return parseArgs({ args, allowPositionals: true, strict: true, options: { ...options, help: { type: 'boolean', short: 'h' } } });
+  } catch (error) {
+    if (error.code?.startsWith('ERR_PARSE_ARGS')) throw new UsageError(error.message);
+    throw error;
+  }
+}
+
+/** The validated config, located as the adapters would locate it. */
+function readConfig(configPath) {
+  const found = locateConfig({ cli: { config: configPath } });
+  try {
+    return { file: found.file, config: validateConfig(loadConfig(found), found.file) };
+  } catch (error) {
+    if (error instanceof BuildGatesError) error.configFile = found.file;
+    throw error;
+  }
+}
+
+/**
+ * One resolution per selected target: every configured environment, each
+ * --target given, or else the target the environment selects. Validates the
+ * config and every name before anything runs.
+ */
+function resolveTargets({ target, 'all-targets': allTargets, config }) {
+  const targets = [target ?? []].flat();
+  if (allTargets && targets.length > 0) throw new UsageError('Pass either --target or --all-targets, not both.');
+  const names = allTargets ? readConfig(config).config.environments : targets;
+  if (names.length === 0) return [resolveBuildGates({ cli: { config } })];
+  return [...new Set(names)].map(name => resolveBuildGates({ cli: { target: name, config } }));
+}
+
+const isDeclaration = file => /\.d\.[cm]?ts$/.test(file);
+
+/** Source files under the given paths, skipping node_modules and dot directories. */
+async function findSources(paths) {
+  const files = [];
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile() && supportedExtensions.includes(extname(path)) && !isDeclaration(path)) files.push(path);
+    }
+  }
+  for (const path of paths.map(item => resolve(item))) {
+    let stats;
+    try {
+      stats = statSync(path);
+    } catch {
+      throw new UsageError(`${display(path)} does not exist.`);
+    }
+    if (stats.isDirectory()) await walk(path);
+    else files.push(path);
+  }
+  return [...new Set(files)].sort();
+}
+
+/**
+ * Compile every module that refers to the compile-time API for each
+ * resolution. Returns the modules checked and one entry per distinct error,
+ * with the targets it failed for.
+ */
+async function compileSources(files, resolutions) {
+  const modules = [];
+  const failures = new Map();
+  for (const file of files) {
+    const source = await readFile(file, 'utf8');
+    if (!source.includes(COMPILE_TIME_SPECIFIER) || !referencesCompileTime(source, file)) continue;
+    modules.push(file);
+    for (const resolution of resolutions) {
+      try {
+        transform(source, { filename: file, resolution, sourceMap: false });
+      } catch (error) {
+        if (!(error instanceof BuildGatesError)) throw error;
+        const entry = failures.get(error.message) ?? { error, targets: [] };
+        entry.targets.push(resolution.target);
+        failures.set(error.message, entry);
+      }
+    }
+  }
+  return { modules, failures: [...failures.values()] };
+}
+
+function printFailures(failures, targets) {
+  for (const { error, targets: failed } of failures) {
+    const which = failed.length === targets.length ? '' : ` (for ${failed.join(', ')})`;
+    console.error(`${error.message}${which}`);
+  }
+}
+
+async function validate(args) {
+  const { values, positionals } = parse(args, {
+    target: { type: 'string' }, 'all-targets': { type: 'boolean' }, config: { type: 'string' },
+  });
+  if (values.help) return help('validate [--target <name> | --all-targets] [--config <path>] [paths...]');
+  const resolutions = resolveTargets(values);
+  const targets = resolutions.map(({ target }) => target);
+  const { configFile } = resolutions[0];
+  const paths = positionals.length > 0 ? positionals : ['.'];
+  const { modules, failures } = await compileSources(await findSources(paths), resolutions);
+
+  console.log(`Config: ${display(configFile)}. Targets: ${targets.join(', ')}.`);
+  if (modules.length === 0) {
+    console.log(`No module under ${paths.join(', ')} uses ${COMPILE_TIME_SPECIFIER}.`);
+    return 0;
+  }
+  if (failures.length > 0) {
+    printFailures(failures, targets);
+    console.error(`${plural(failures.length, 'error', 'errors')} in the ${plural(modules.length, 'module that uses', 'modules that use')} ${COMPILE_TIME_SPECIFIER}.`);
+    return 1;
+  }
+  const all = modules.length === 1 ? 'The 1 module that uses' : `All ${modules.length} modules that use`;
+  console.log(`${all} ${COMPILE_TIME_SPECIFIER} ${modules.length === 1 ? 'compiles' : 'compile'} for ${targets.join(', ')}.`);
+  console.log('This does not run your build or tests: use build-gates test for that.');
+  return 0;
+}
+
+/** Run a command with the target set; resolves to its exit description, or null on success. */
+function runFor(command, commandArgs, env) {
+  return new Promise(done => {
+    const child = spawn(command, commandArgs, { stdio: 'inherit', env });
+    child.on('error', error => done(error.code === 'ENOENT' ? `${command} was not found` : error.message));
+    child.on('exit', (code, signal) => done(code === 0 ? null : signal ? `killed by ${signal}` : `exit code ${code}`));
+  });
+}
+
+async function test(args) {
+  const split = args.indexOf('--');
+  const [command, ...commandArgs] = split < 0 ? [] : args.slice(split + 1);
+  const { values, positionals } = parse(split < 0 ? args : args.slice(0, split), {
+    target: { type: 'string', multiple: true }, 'all-targets': { type: 'boolean' }, config: { type: 'string' },
+  });
+  if (values.help) return help('test [--target <name>]... [--all-targets] [--config <path>] -- <command> [args...]');
+  if (positionals.length > 0) throw new UsageError(`Put the command after --: build-gates test -- ${positionals.join(' ')}`);
+  if (!command) throw new UsageError('build-gates test needs a command after --.');
+  const resolutions = resolveTargets(values);
+  const config = values.config === undefined ? {} : { [CLI_CONFIG_ENV_VAR]: resolutions[0].configFile };
+
+  const results = [];
+  for (const { target } of resolutions) {
+    console.log(`\nbuild-gates test: ${target}: ${[command, ...commandArgs].join(' ')}`);
+    // The CLI variable outranks the adapter target option in the host, as
+    // --target does in-process. BUILD_GATES_TARGET is for the command's own use.
+    const env = { ...process.env, ...config, [CLI_TARGET_ENV_VAR]: target, [TARGET_ENV_VAR]: target };
+    results.push({ target, failure: await runFor(command, commandArgs, env) });
+  }
+
+  console.log('\nbuild-gates test results:');
+  for (const { target, failure } of results) console.log(`  ${target}: ${failure ? `failed (${failure})` : 'passed'}`);
+  const failed = results.filter(({ failure }) => failure).length;
+  console.log(failed === 0 ? `Passed for every target.` : `Failed for ${failed} of ${results.length} targets.`);
+  return failed === 0 ? 0 : 1;
+}
+
+/** The package.json of an installed package, found from the working directory. */
+function findPackage(name) {
+  const paths = createRequire(join(process.cwd(), 'package.json')).resolve.paths(name) ?? [];
+  for (const dir of paths) {
+    const file = join(dir, name, 'package.json');
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  }
+  return undefined;
+}
+
+const numbers = version => version.split(/[-+]/, 1)[0].split('.').map(Number);
+
+/** Whether a version satisfies a caret range; undefined for other ranges. */
+function inCaretRange(version, range) {
+  const match = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  if (!match) return undefined;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  const [vMajor, vMinor, vPatch] = numbers(version);
+  if (vMajor !== major || (major === 0 && vMinor !== minor)) return false;
+  return vMinor > minor || (vMinor === minor && vPatch >= patch);
+}
+
+const hostConfigs = {
+  webpack: { subpath: 'build-gates/webpack', files: ['webpack.config'] },
+  rollup: { subpath: 'build-gates/rollup', files: ['rollup.config'] },
+  vite: { subpath: 'build-gates/vite', files: ['vite.config', 'vitest.config'] },
+  jest: { subpath: 'build-gates/jest', files: ['jest.config'], packageKey: 'jest' },
+  esbuild: { subpath: 'build-gates/esbuild', files: [] },
+};
+const configExtensions = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.json'];
+
+function checkAdapter(host) {
+  const { subpath, files, packageKey } = hostConfigs[host];
+  const found = files.flatMap(base => configExtensions.map(ext => `${base}${ext}`)).filter(file => existsSync(file));
+  const sources = found.map(file => ({ name: file, text: readFileSync(file, 'utf8') }));
+  if (packageKey && existsSync('package.json')) {
+    const value = JSON.parse(readFileSync('package.json', 'utf8'))[packageKey];
+    if (value !== undefined) sources.push({ name: `package.json "${packageKey}"`, text: JSON.stringify(value) });
+  }
+  if (sources.length === 0) {
+    return { status: 'skip', detail: `no ${host} config file here to inspect` };
+  }
+  const missing = sources.filter(({ text }) => !text.includes(subpath)).map(({ name }) => name);
+  if (missing.length === 0) return { status: 'ok', detail: `${sources.map(({ name }) => name).join(', ')} uses ${subpath}` };
+  return { status: 'warn', detail: `${missing.join(', ')} does not mention ${subpath} (a text search)` };
+}
+
+function checkTypeScript() {
+  const tsconfig = resolve('tsconfig.json');
+  if (!existsSync(tsconfig)) return { status: 'skip', detail: 'no tsconfig.json here' };
+  let ts;
+  try {
+    ts = createRequire(tsconfig)('typescript');
+  } catch {
+    return { status: 'skip', detail: 'typescript is not installed' };
+  }
+  const { config, error } = ts.readConfigFile(tsconfig, ts.sys.readFile);
+  if (error) return { status: 'fail', detail: ts.flattenDiagnosticMessageText(error.messageText, ' ') };
+  const { options } = ts.parseJsonConfigFileContent(config, ts.sys, dirname(tsconfig));
+  const { resolvedModule } = ts.resolveModuleName(COMPILE_TIME_SPECIFIER, join(dirname(tsconfig), 'index.ts'), options, ts.sys);
+  if (resolvedModule?.resolvedFileName.endsWith('compile-time.d.ts')) {
+    return { status: 'ok', detail: `TypeScript ${ts.version} resolves ${COMPILE_TIME_SPECIFIER}` };
+  }
+  return {
+    status: 'fail',
+    detail: `TypeScript ${ts.version} cannot resolve ${COMPILE_TIME_SPECIFIER} with tsconfig.json; ` +
+      'set moduleResolution to bundler, node16 or nodenext',
+  };
+}
+
+async function doctor(args) {
+  const { values, positionals } = parse(args, { target: { type: 'string' }, config: { type: 'string' } });
+  if (values.help) return help('doctor [--target <name>] [--config <path>]');
+  if (positionals.length > 0) throw new UsageError('build-gates doctor takes no paths.');
+  const checks = [];
+  const report = (name, { status, detail }) => checks.push({ name, status, detail });
+
+  let config;
+  let configFile;
+  try {
+    ({ config, file: configFile } = readConfig(values.config));
+    report('config', { status: 'ok', detail: `${display(configFile)}: ${config.environments.join(', ')}` });
+  } catch (error) {
+    if (!(error instanceof BuildGatesError)) throw error;
+    report('config', { status: 'fail', detail: error.message });
+  }
+
+  let target;
+  const selected = selectTarget({ cli: values.target });
+  if (!config) {
+    report('target', { status: 'skip', detail: 'needs a valid config' });
+  } else if (!selected) {
+    report('target', {
+      status: 'warn',
+      detail: `none from --target or ${TARGET_ENV_VAR}. Builds and tests fail without a target unless ` +
+        "an adapter's target option sets one, which doctor cannot see",
+    });
+  } else {
+    try {
+      ({ target } = resolveTarget(config, { cli: values.target }));
+      report('target', { status: 'ok', detail: `${target}, from ${selected.source === 'env' ? TARGET_ENV_VAR : '--target'}` });
+    } catch (error) {
+      if (!(error instanceof BuildGatesError)) throw error;
+      report('target', { status: 'fail', detail: error.message });
+    }
+  }
+
+  const hosts = Object.entries(pkg.peerDependencies)
+    .map(([name, range]) => ({ name, range, installed: findPackage(name) }))
+    .filter(({ installed }) => installed);
+  if (hosts.length === 0) {
+    report('hosts', { status: 'warn', detail: `no supported host installed: ${Object.keys(pkg.peerDependencies).join(', ')}` });
+  }
+  for (const { name, range, installed: { version } } of hosts) {
+    const supported = inCaretRange(version, range);
+    report(name, supported
+      ? { status: 'ok', detail: `${name} ${version}, in the tested range ${range}` }
+      : { status: 'warn', detail: `${name} ${version} is outside the tested range ${range}` });
+    report(`${name} adapter`, checkAdapter(name));
+  }
+
+  report('typescript', checkTypeScript());
+
+  if (config) {
+    const name = target ?? config.environments[0];
+    // Compiler diagnostics do not depend on which target is selected.
+    const resolution = resolveBuildGates({ cli: { target: name, config: configFile } });
+    const { modules, failures } = await compileSources(await findSources(['.']), [resolution]);
+    report('sources', failures.length > 0
+      ? { status: 'fail', detail: failures.map(({ error }) => error.message).join('\n') }
+      : { status: 'ok', detail: `${plural(modules.length, 'module uses', 'modules use')} ${COMPILE_TIME_SPECIFIER} and ${modules.length === 1 ? 'compiles' : 'compile'}` });
+  } else {
+    report('sources', { status: 'skip', detail: 'needs a valid config' });
+  }
+
+  const width = Math.max(...checks.map(({ name }) => name.length));
+  for (const { name, status, detail } of checks) {
+    const [first, ...more] = detail.split('\n');
+    console.log(`${status.padEnd(4)}  ${name.padEnd(width)}  ${first}`);
+    for (const line of more) console.log(`${' '.repeat(width + 8)}${line}`);
+  }
+  console.log([
+    '',
+    `doctor checks setup; it is not a safeguard. A build or test run that reaches ${COMPILE_TIME_SPECIFIER}`,
+    'without an adapter fails on its own. Not checked: that each build applies the adapter to every module,',
+    'aliases and externals, and build and test results: run build-gates test --all-targets -- <command>.',
+  ].join('\n'));
+  return checks.some(({ status }) => status === 'fail') ? 1 : 0;
+}
+
+function help(synopsis) {
+  console.log(synopsis ? `Usage: build-gates ${synopsis}\n\nRun build-gates --help for every command.` : usage);
+  return 0;
+}
+
+const commands = { validate, test, doctor };
+
+async function main([command, ...args]) {
+  if (command === undefined || command === '-h' || command === '--help') return help();
+  if (command === '-v' || command === '--version') {
+    console.log(pkg.version);
+    return 0;
+  }
+  if (!Object.hasOwn(commands, command)) throw new UsageError(`Unknown command: ${command}.`);
+  return commands[command](args);
+}
+
+try {
+  process.exitCode = await main(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof UsageError) {
+    console.error(`build-gates: ${error.message}\nRun build-gates --help for usage.`);
+    process.exitCode = 2;
+  } else if (error instanceof BuildGatesError) {
+    console.error(error.message);
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
+}

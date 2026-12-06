@@ -113,11 +113,21 @@ target failures that leave unrelated tests running, and original columns in
 stack traces. The RFC-001 Jest cases use the packed transformer. See the
 [compatibility record](compatibility.md#vitest) and [ADR 0007](adr/0007-jest-transformer.md).
 
-## Next work package — CLI and build report
+## CLI outcome
 
-DX-001 and DX-002: `validate --all-targets`, a test-run matrix across targets,
-a `doctor` setup check, and a report or manifest that names the selected target
-and the normalized config hash, as the beta criteria require.
+DX-001: the `build-gates` command ships as the package's `bin`. `validate`
+compiles every module that uses Build Gates for one target or all of them,
+`test -- <command>` runs a command once per target and reports each result,
+and `doctor` reports setup problems. `test` passes its target to hosts so
+that it outranks a target pinned in adapter options. `npm run test:cli` proves
+each command with the installed bin and Vitest. See
+[ADR 0008](adr/0008-cli.md) and the [compatibility record](compatibility.md#cli).
+
+## Next work package — build report
+
+DX-002: a report or manifest that names the selected target and the
+normalized config hash, as the beta criteria require: a `build-gates report`
+command and an opt-in manifest from the production adapters.
 
 ## Subsequent milestones, in order
 

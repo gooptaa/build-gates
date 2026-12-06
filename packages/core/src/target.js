@@ -2,11 +2,19 @@ import { BuildGatesError, codes } from './diagnostics.js';
 
 export const TARGET_ENV_VAR = 'BUILD_GATES_TARGET';
 
+/**
+ * How the Build Gates CLI passes its --target and --config flags to the host
+ * processes it starts. Hosts read them as the CLI source, so they outrank the
+ * adapter options, as the flags do in-process.
+ */
+export const CLI_TARGET_ENV_VAR = 'BUILD_GATES_CLI_TARGET';
+export const CLI_CONFIG_ENV_VAR = 'BUILD_GATES_CLI_CONFIG';
+
 /** Target sources, highest precedence first. */
 export const targetSources = Object.freeze(['cli', 'option', 'env']);
 
 const describe = {
-  cli: 'the --target flag',
+  cli: 'the build-gates --target flag',
   option: 'the adapter target option',
   env: `the ${TARGET_ENV_VAR} environment variable`,
 };
@@ -60,7 +68,7 @@ export function resolveTarget(config, inputs = {}) {
  *   overridden: { source: string, value: unknown }[] } | undefined}
  */
 export function selectTarget({ cli, option, env = process.env } = {}) {
-  const values = { cli, option, env: env[TARGET_ENV_VAR] };
+  const values = { cli: cli ?? env[CLI_TARGET_ENV_VAR], option, env: env[TARGET_ENV_VAR] };
   const [source, ...rest] = targetSources.filter(name => values[name] !== undefined);
   if (!source) return undefined;
   return {

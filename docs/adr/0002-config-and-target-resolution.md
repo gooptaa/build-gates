@@ -115,7 +115,9 @@ runtime module), and host integrations as subpaths such as
   config in watch mode is part of the watch and cache work package.
 - Discovery can reach a config above the project root. The resolution reports
   the chosen file.
-- How the CLI passes `--target` and `--config` to host processes it starts is
-  decided in the CLI work package. In-process callers pass them as `cli`.
+- The CLI passes `--target` and `--config` to host processes it starts in
+  `BUILD_GATES_CLI_TARGET` and `BUILD_GATES_CLI_CONFIG`, which the core reads
+  as the CLI source ([ADR 0008](0008-cli.md)). In-process callers pass them as
+  `cli`.
 
 See the [compatibility record](../compatibility.md) for the fixture evidence.

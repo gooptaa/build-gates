@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, TARGET_ENV_VAR, configDigest, resolveBuildGates, resolveBuildGatesFresh, resolveTarget,
+  BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, TARGET_ENV_VAR, locateConfig, configDigest, resolveBuildGates, resolveBuildGatesFresh, resolveTarget,
   selectTarget, validateConfig,
 } from '../src/index.js';
 
@@ -73,7 +73,7 @@ describe('resolveTarget', () => {
       assert.throws(() => resolveTarget(config, { option: target, env: {} }), fails('BG002'), target);
     }
     assert.throws(() => resolveTarget(config, { cli: 'E99', option: 'E2', env: {} }),
-      { code: 'BG002', message: /"E99" from the --target flag.*Configured: "E0", "E1", "E2", "E3"/ });
+      { code: 'BG002', message: /"E99" from the build-gates --target flag.*Configured: "E0", "E1", "E2", "E3"/ });
   });
 });
 
@@ -113,6 +113,21 @@ describe('resolveBuildGates', () => {
     assert.equal(resolution.target, 'E4');
     assert.throws(() => resolveBuildGates({ cwd: root, env: {}, options: { config: '', target: 'E2' } }),
       fails('BG004'));
+  });
+
+  test('reads the CLI flags a parent build-gates process passed in the environment', () => {
+    const passed = { [CLI_TARGET_ENV_VAR]: 'E4', [CLI_CONFIG_ENV_VAR]: join(root, 'alt.config.cjs') };
+    const resolution = resolveBuildGates({
+      cwd: root, options: { target: 'E2', config: 'build-gates.config.cjs' }, env: { ...env('E3'), ...passed },
+    });
+    assert.equal(resolution.configFile, join(root, 'alt.config.cjs'));
+    assert.equal(resolution.target, 'E4');
+    assert.equal(resolution.targetSource, 'cli');
+    assert.deepEqual(resolution.overridden, [{ source: 'option', value: 'E2' }, { source: 'env', value: 'E3' }]);
+    assert.equal(locateConfig({ cwd: root, env: passed }).file, join(root, 'alt.config.cjs'));
+    // An in-process flag still outranks the environment.
+    assert.equal(resolveBuildGates({ cwd: root, cli: { target: 'E3' }, env: passed }).target, 'E3');
+    assert.equal(selectTarget({ env: { [CLI_TARGET_ENV_VAR]: '' } }).source, 'cli');
   });
 
   test('tags errors raised after locating the config with its path', async () => {
