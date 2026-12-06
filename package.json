@@ -16,13 +16,15 @@
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
     "test:rollup": "node fixtures/consumer/rollup/check.mjs",
     "test:vite": "node fixtures/consumer/vite/check.mjs",
-    "test:esbuild": "node fixtures/consumer/esbuild/check.mjs"
+    "test:esbuild": "node fixtures/consumer/esbuild/check.mjs",
+    "test:browser": "node fixtures/browser/check.mjs"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
     "@rollup/plugin-node-resolve": "16.0.3",
     "esbuild": "0.28.2",
     "jest": "30.5.2",
+    "playwright": "1.65.2",
     "rollup": "4.69.3",
     "typescript": "6.0.3",
     "vite": "8.4.1",
