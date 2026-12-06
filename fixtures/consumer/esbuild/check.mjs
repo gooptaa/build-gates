@@ -298,6 +298,14 @@ async function verifyManifest() {
   assert.equal(JSON.parse(file.text).target, 'E2');
   assert.equal(new TextDecoder().decode(file.contents), file.text);
   await assertMissing(join(outdir, 'build-gates.json'));
+  // The plugin reads the outputs from a metafile, which the result keeps only if asked for.
+  assert.equal(result.metafile, undefined);
+  const withMetafile = await esbuild.build({ ...options, outdir, metafile: true,
+    plugins: [buildGates({ target: 'E2', manifest: true })] });
+  assert.ok(withMetafile.metafile.outputs);
+  await assert.rejects(esbuild.build({ ...options, outdir, write: true,
+    plugins: [buildGates({ target: 'E2', manifest: 'index.js' })] }), /\[BG301\][^]*already an output/);
+  assert.ok(!(await readFile(join(outdir, 'index.js'), 'utf8')).includes('"tool"'), 'the manifest replaced the bundle');
 
   await assert.rejects(esbuild.build({ ...options, plugins: [buildGates({ target: 'E2', manifest: true })] }),
     /\[BG301\][^]*needs an outdir or outfile/);

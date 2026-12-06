@@ -332,11 +332,13 @@ byte for byte what `build-gates report` prints for the same target and
 revision, and `report --verify` accepts it for its target and rejects it for
 the other. The no-target, unknown-target, and compiler-diagnostic cases have
 the option too, and write no manifest. A build without the option writes
-none.
+none. A manifest named like the build's own output file fails with `BG301`
+and leaves that output unreplaced.
 
 `npm run test:vite` checks a client `vite build` with `manifest: true`, which
 writes `build-gates.json`. `npm run test:esbuild` checks that with
 `write: false` the manifest is in `outputFiles` and not on disk, and that the
-option without `outdir` or `outfile` fails with `BG301`.
+option without `outdir` or `outfile` fails with `BG301`. The result has no
+`metafile` unless the build asks for one.
 
 Watch-mode manifests and multiple Rollup outputs are not yet tested.

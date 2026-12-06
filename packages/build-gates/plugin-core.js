@@ -109,6 +109,12 @@ export function createSession({ target, config }) {
   return { context, refresh, ensureCurrent, isCurrent, getState: () => state };
 }
 
+/** The error for a manifest file name that an output already uses. */
+export function manifestCollision(fileName) {
+  return new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+    `the manifest file name ${JSON.stringify(fileName)} is already an output of this build; choose another fileName.`);
+}
+
 /**
  * Validate plugin options and build the include and exclude matchers, which
  * test a module path without its query.
@@ -220,9 +226,11 @@ export function createPlugin(options, { name }) {
     // SSR builds, and the manifest describes the code, not an asset.
     generateBundle: {
       order: 'post',
-      handler() {
+      handler(outputOptions, bundle) {
         const { resolution } = getState();
         if (!manifest || !resolution) return;
+        // Rollup only warns when an emitted file replaces another.
+        if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
         this.emitFile({
           type: 'asset', fileName: manifest.fileName,
           source: serializeManifest(createManifest(resolution, manifest)),

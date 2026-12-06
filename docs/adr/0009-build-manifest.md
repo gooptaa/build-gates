@@ -40,7 +40,9 @@ cache keys (ADR 0002).
 output directory, a string names a relative file, and an object takes
 `fileName` and `sourceRevision`. A name that is absolute or leaves the output
 directory is rejected. The manifest uses the resolution the build compiled
-with, and is written only by a build that succeeds:
+with, and is written only by a build that succeeds. A file name that is
+already an output of the build fails it with `BG301` instead of replacing
+that output; Rollup would only warn, and esbuild would overwrite it.:
 
 - Rollup and Vite emit it as an asset in `generateBundle`, ordered last,
   because Vite's own `generateBundle` drops assets from builds that do not
@@ -49,7 +51,11 @@ with, and is written only by a build that succeeds:
   emits nothing when Build Gates rejected the build.
 - esbuild writes it in `onEnd` next to `outdir` or `outfile`, only when the
   build has no errors. With `write: false` it is added to `outputFiles`. A
-  build with the option and neither output path fails with `BG301`.
+  build with the option and neither output path fails with `BG301`. The
+  plugin turns on `metafile` to see the outputs, and removes it from the
+  result unless the build asked for it. esbuild has written its outputs
+  before `onEnd`, so a collision fails the build with those outputs on disk,
+  but without the manifest.
 
 Jest and Vitest runs produce no artifact, so they have no option.
 

@@ -45,8 +45,9 @@ async function prepare() {
   await writeFile(join(root, 'vite.config.js'),
     "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates()] };\n");
   await writeFile(join(root, 'vite.no-plugin.config.js'), 'export default { plugins: [] };\n');
+  // The vite host passes the manifest option in CONTRACT_MANIFEST.
   await writeFile(join(root, 'vite.manifest.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
-    `export default { plugins: [buildGates({ manifest: ${JSON.stringify(manifest)} })] };\n`);
+    'export default { plugins: [buildGates({ manifest: JSON.parse(process.env.CONTRACT_MANIFEST) })] };\n');
   const consumer = createRequire(join(root, 'package.json'));
   const load = async name => import(pathToFileURL(consumer.resolve(name)).href);
   plugins = {
@@ -127,6 +128,7 @@ const hosts = {
   async vite({ entry, target, adapter, outDir, manifest }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
+    process.env.CONTRACT_MANIFEST = JSON.stringify(manifest ?? null);
     try {
       await viteBuild({
         root, logLevel: 'silent',
@@ -139,6 +141,7 @@ const hosts = {
       });
     } finally {
       delete process.env.BUILD_GATES_TARGET;
+      delete process.env.CONTRACT_MANIFEST;
     }
     return join(outDir, 'main.js');
   },
@@ -187,6 +190,18 @@ async function verifyProfile(profile) {
     run([cli, 'report', '--verify', manifestFile, '--target', target]);
     run([cli, 'report', '--verify', manifestFile, '--target', target === 'E2' ? 'E3' : 'E2'],
       { fails: /does not match: its target is/ });
+  }
+
+  // A manifest file name that is already an output fails the build instead
+  // of replacing that output. esbuild has written its output by then.
+  {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const fileName = profile.name.startsWith('webpack') ? 'main.cjs' : 'main.js';
+    await assert.rejects(profile.build({ target: 'E3', adapter: true, outDir, manifest: { fileName } }),
+      error => /\[BG301\][^]*manifest file name/.test(String(error?.message ?? error)),
+      `${profile.name}: manifest collision`);
+    const left = await readFile(join(outDir, fileName), 'utf8').catch(() => '');
+    assert.ok(!left.includes('"tool": "build-gates"'), `${profile.name}: the manifest replaced the output`);
   }
 
   // The adapter removed, or no or an unknown target: fail without output or

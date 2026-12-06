@@ -121,6 +121,11 @@ export class BuildGatesPlugin {
         name: NAME, stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL,
       }, () => {
         if (!state.resolution) return;
+        if (compilation.getAsset(manifest.fileName)) {
+          compilation.errors.push(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+            `the manifest file name ${JSON.stringify(manifest.fileName)} is already an output of this build; choose another fileName.`));
+          return;
+        }
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
           serializeManifest(createManifest(state.resolution, manifest))));
       });

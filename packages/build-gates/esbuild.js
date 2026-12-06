@@ -5,7 +5,7 @@ import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, serializeManifest, transform,
 } from '#core';
 
-import { createSession, parseOptions } from './plugin-core.js';
+import { createSession, manifestCollision, parseOptions } from './plugin-core.js';
 
 const loaders = {
   '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
@@ -70,12 +70,24 @@ export function buildGates(options = {}) {
         return error ? { errors: toMessages(error) } : undefined;
       });
 
+      // The metafile lists the outputs, so the manifest cannot replace one.
+      // Remove it from the result again if only the manifest asked for it.
+      const addedMetafile = Boolean(manifest) && !build.initialOptions.metafile;
+      if (addedMetafile) build.initialOptions.metafile = true;
+
       // With the manifest option, name the target next to the output of a
       // build that succeeded: on disk, or in outputFiles with write: false.
       build.onEnd(async result => {
+        const outputs = result.metafile ? Object.keys(result.metafile.outputs) : [];
+        if (addedMetafile) delete result.metafile;
         const { resolution } = getState();
         if (!manifest || !resolution || result.errors.length > 0) return undefined;
         const path = resolve(outputDir(), manifest.fileName);
+        const taken = new Set([
+          ...outputs.map(output => resolve(context.cwd, output)),
+          ...(result.outputFiles ?? []).map(file => file.path),
+        ]);
+        if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
         const text = serializeManifest(createManifest(resolution, manifest));
         if (build.initialOptions.write === false) {
           result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
