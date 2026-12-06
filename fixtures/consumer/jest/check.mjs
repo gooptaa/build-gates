@@ -1,0 +1,134 @@
+// Production evidence for build-gates/jest (TEST-001). Installs the packed
+// package into a copy of examples/jest and runs the Jest CLI with Babel and
+// with SWC after Build Gates, in CommonJS and ESM modes. Every run shares one
+// Jest cache, so a stale cache entry would show up as a wrong result.
+import assert from 'node:assert/strict';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import {
+  allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
+} from '../support.mjs';
+
+// Plain output to match against: Jest colors it in CI even without a TTY.
+const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
+delete baseEnv.FORCE_COLOR;
+const root = await createRoot('jest');
+const run = runIn(root, baseEnv);
+const configFile = join(root, 'build-gates.config.js');
+const sourceFile = join(root, 'src/checkout.ts');
+const bothPassed = /Tests:\s+2 passed, 2 total/;
+// The suite that uses Build Gates fails to load; the unrelated one passes.
+const oneFailed = /Test Suites:\s+1 failed, 1 passed, 2 total/;
+let jest;
+
+const downstreams = {
+  babel: { transformer: 'babel-jest' },
+  swc: { transformer: '@swc/jest', transformerOptions: { jsc: { parser: { syntax: 'typescript' } } } },
+  custom: { transformer: './custom-transformer.cjs', transformerOptions: { module: 'commonjs' } },
+};
+
+async function prepare() {
+  await prepareConsumer({
+    root, run, example: 'jest',
+    files: ['src', 'build-gates.config.js', 'babel.config.json', 'jest.config.js', 'jest.swc.config.js'],
+    expectPacked: ['jest.js', 'jest.d.ts', 'plugin-core.js'],
+    packages: ['jest@30.5.2', '@babel/core@8.1.5', '@babel/preset-env@8.1.5',
+      '@babel/preset-typescript@8.1.5', '@swc/core@1.16.30', '@swc/jest@0.2.39'],
+  });
+  jest = join(root, 'node_modules/jest/bin/jest.js');
+  // A module that throws on the same line as a replaced call, for stack traces.
+  await writeFile(join(root, 'src/boom.ts'),
+    "import { env } from 'build-gates/compile-time';\n\nif (env('E3')) throw new Error('boom');\n");
+  // A transformer exported as a plain object, with no factory, that reads its
+  // options from transformerConfig in process, as Jest documents.
+  await writeFile(join(root, 'custom-transformer.cjs'), [
+    "const { transformSync } = require('@swc/core');",
+    'module.exports = {',
+    '  process(source, filename, { transformerConfig }) {',
+    "    if (!transformerConfig.module) throw new Error('custom transformer: missing module option');",
+    '    return transformSync(source, {',
+    "      filename, sourceMaps: 'inline', jsc: { parser: { syntax: 'typescript' } },",
+    '      module: { type: transformerConfig.module },',
+    '    });',
+    '  },',
+    '};',
+  ].join('\n'));
+  await writeFile(join(root, 'boom.test.ts'),
+    "test('imports the module', async () => { await import('./src/boom.ts'); });\n");
+}
+
+/** A Jest config for one profile, as JSON on the command line. */
+function jestConfig({ downstream, esm, gates = true, testMatch = ['<rootDir>/src/**/*.test.ts'] }) {
+  const { transformer, transformerOptions } = downstreams[downstream];
+  return JSON.stringify({
+    rootDir: root,
+    testEnvironment: 'node',
+    testMatch,
+    cacheDirectory: join(root, '.jest-cache'),
+    extensionsToTreatAsEsm: esm ? ['.ts'] : [],
+    transform: {
+      '\\.[jt]sx?$': gates
+        ? ['build-gates/jest', { transformer, ...(transformerOptions && { transformerOptions }) }]
+        : [transformer, transformerOptions ?? {}],
+    },
+  });
+}
+
+function jestRun(profile, { target, fails, ...options } = {}) {
+  return run([
+    ...(profile.esm ? ['--experimental-vm-modules'] : []),
+    jest, '--ci', '--config', jestConfig({ ...profile, ...options }),
+  ], { env: target === undefined ? {} : { BUILD_GATES_TARGET: target }, fails }).output;
+}
+
+async function verifyCustom() {
+  const profile = { downstream: 'custom', esm: false };
+  for (const target of ['E2', 'E3']) assert.match(jestRun(profile, { target }), bothPassed, target);
+}
+
+async function verifyProfile(profile) {
+  // E2 and E3, each run twice against the shared cache.
+  for (const target of ['E2', 'E3', 'E2', 'E3']) assert.match(jestRun(profile, { target }), bothPassed, target);
+
+  // A missing or unknown target fails the tests that use Build Gates only.
+  for (const [target, code] of [[undefined, 'BG001'], ['E9', 'BG002'], ['e3', 'BG002']]) {
+    const output = jestRun(profile, { target, fails: new RegExp(`\\[${code}\\]`) });
+    assert.match(output, oneFailed, `${target}: unrelated test`);
+  }
+
+  // Without build-gates/jest, the import has no runtime module.
+  jestRun(profile, { target: 'E3', gates: false, fails: resolutionError });
+
+  // A compiler diagnostic names the file and line, after the cache held a
+  // passing compile of the same file for the same target.
+  await writeFile(configFile, configSource(['E3']));
+  try {
+    const source = await readFile(sourceFile, 'utf8');
+    const line = source.split('\n').findIndex(text => text.includes("env('E2')")) + 1;
+    const output = jestRun(profile, { target: 'E3', fails: /\[BG102\]/ });
+    assert.match(output, new RegExp(`src/checkout\\.ts:${line}:\\d+`));
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+
+  // `throw` and `new` start at columns 16 and 22 in the source, and 5 columns
+  // earlier after Build Gates, so only a chained source map gives these.
+  const output = jestRun(profile, { target: 'E3', testMatch: ['<rootDir>/boom.test.ts'], fails: /boom/ });
+  assert.match(output, /src\/boom\.ts:3:(?:16|22)\b/);
+}
+
+try {
+  await prepare();
+  for (const downstream of ['babel', 'swc']) {
+    for (const esm of [false, true]) {
+      const name = `${downstream === 'babel' ? 'babel-jest' : '@swc/jest'} ${esm ? 'ESM' : 'CommonJS'}`;
+      await verifyProfile({ downstream, esm });
+      console.log(`jest: ${name} passed every case`);
+    }
+  }
+  await verifyCustom();
+  console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3');
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

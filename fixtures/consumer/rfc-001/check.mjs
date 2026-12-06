@@ -136,9 +136,14 @@ function verifyJest() {
         testMatch: ['<rootDir>/flags.test.ts'],
         testEnvironment: 'node',
         extensionsToTreatAsEsm: esm ? ['.ts'] : [],
-        transform: { '\\.tsx?$': [fixturePath('jest-transformer.cjs'), {
-          mode: scenario.mode, root, target: scenario.target, config: scenario.config,
-        }] },
+        // The packed build-gates/jest runs before the fixture's TypeScript
+        // transpiler. Jest has no include or exclude option of its own, so the
+        // skipped case, like the omitted one, runs the transpiler alone.
+        transform: { '\\.tsx?$': scenario.mode === 'configured'
+          ? ['build-gates/jest', {
+            transformer: fixturePath('jest-transformer.cjs'), target: scenario.target, config: scenario.config,
+          }]
+          : [fixturePath('jest-transformer.cjs'), {}] },
       };
       run([
         ...(esm ? ['--experimental-vm-modules'] : []),

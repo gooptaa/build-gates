@@ -16,3 +16,5 @@ evidence. Mark superseded decisions and link to their replacements.
   plugin, the strict Rollup profile, and dev-server config reloading.
 - [ADR 0006](0006-esbuild-adapter.md) records the esbuild plugin, how it
   composes with other `onLoad` plugins, and watch behavior.
+- [ADR 0007](0007-jest-transformer.md) records the Jest transformer, how it
+  composes with the project's transformer, and its cache key.
