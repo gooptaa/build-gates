@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { hosts, spec } from '../hosts.mjs';
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
@@ -19,7 +20,7 @@ async function prepare() {
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
     expectPacked: ['cli.js'],
-    packages: ['vite@8.4.1', 'vitest@5.1.2', 'typescript@6.0.3'],
+    packages: [spec('vite'), spec('vitest'), 'typescript@6.0.3'],
   });
   // The installed bin link, as npx and npm scripts run it.
   bin = join(root, 'node_modules/.bin/build-gates');
@@ -149,8 +150,10 @@ async function verifyDoctor() {
   for (const line of [
     /ok {4}config +build-gates\.config\.js: E0, E1, E2, E3/,
     /ok {4}target +E3, from BUILD_GATES_TARGET/,
-    /ok {4}vite +vite 8\.4\.1, in the tested range \^8\.4\.1/,
+    new RegExp(`ok {4}vite +vite ${hosts.vite.replaceAll('.', '\\.')}, in the tested range`),
     /ok {4}vite adapter +vite\.config\.js uses build-gates\/vite/,
+    new RegExp(`ok {4}vitest +vitest ${hosts.vitest.replaceAll('.', '\\.')}, in the tested range`),
+    /ok {4}vitest adapter +vite\.config\.js uses build-gates\/vite/,
     /ok {4}typescript +TypeScript 6\.0\.3 resolves build-gates\/compile-time/,
     /ok {4}sources +1 module uses build-gates\/compile-time and compiles/,
     /it is not a safeguard/,

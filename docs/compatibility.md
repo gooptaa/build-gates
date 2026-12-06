@@ -1,7 +1,8 @@
 # Compatibility
 
 RFC-001 tests a packed prototype installed (`--prefer-offline`) in a temporary
-consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0.
+consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0;
+the [supported versions](#supported-versions) section lists the whole matrix.
 The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
 points. These are fixture results for pinned versions. Supported version ranges
 will come with production adapters.
@@ -29,6 +30,39 @@ All three production bundlers can emit an artifact containing the unresolved
 import if that specifier is explicitly externalized. Aliasing, persistent cache
 isolation, watched configuration changes, browser bundle profiles, and
 third-party Jest transformer composition still require evidence.
+
+## Supported versions
+
+The CI `test` matrix runs `npm test`, every check below except the browser
+checks, on each supported Node line's oldest and newest release with the
+newest hosts, and with the oldest hosts on Node 22.12.0 and 24.23.0
+([ADR 0010](adr/0010-supported-versions.md)). Each job uses the npm that
+ships with its Node. The sections below name the newest versions; every
+check passes on the whole matrix.
+
+| | Supported | Tested |
+| --- | --- | --- |
+| Node | `^22.12.0 \|\| ^24.0.0` | 22.12.0 (npm 10.9.0), 22.23.5 (npm 10.9.9), 24.0.0 (npm 11.3.0), 24.23.0 (npm 11.21.3) |
+| Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.113.0 with webpack-cli 7.3.1 |
+| Rollup | `^4.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.0 with 16.0.3 |
+| Vite | `^8.0.0` | 8.0.0, 8.4.1 |
+| Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
+| esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
+| Jest | `^30.2.0` | 30.2.0, 30.5.2 |
+
+The browser checks run on Node 24.23.0 with the newest hosts.
+
+Findings from adding the matrix:
+
+- **webpack-cli 7** requires Webpack 5.101.0 or later, so that is the
+  Webpack floor.
+- **babel-jest** supports Babel 8 from Jest 30.2.0, so that is the Jest floor.
+- **npm 10.9.0 and 10.9.9**, the npm of Node 22, crash (`Cannot read
+  properties of null (reading 'edgesOut')`) installing Vitest 5.0.0 through
+  5.1.1, without `build-gates` too. Vitest 5.1.2 installs, so that is the
+  Vitest floor.
+- **Vite 8.0.0** names `esbuild ^0.27.0` as an optional peer, so the oldest
+  set is installed with `--legacy-peer-deps` in the shared workspace.
 
 ## RFC-002 config and target controls
 
@@ -107,7 +141,7 @@ but uncached. The plugin now adds an entry of the same form as the others.
 [examples/rollup](../examples/rollup/README.md), and runs the rollup CLI and
 API. Every build writes to a fresh output file.
 
-**Supported:** Rollup 4.69.3 on Node 24.23.0, with `buildGates()` before other
+**Supported:** Rollup 4.70.0 on Node 24.23.0, with `buildGates()` before other
 plugins and `onwarn: failOnUnresolvedImport`.
 
 | Check | Result |

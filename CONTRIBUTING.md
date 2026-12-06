@@ -46,4 +46,11 @@ once with `npx playwright install --only-shell chromium`, then run
 in isolated consumers, and exercise real build and test tools.
 It also binds a Vite dev server to an ephemeral loopback port for one check.
 
+The checks run against the newest supported hosts by default. To run them
+against the oldest, as CI does, install that set into the workspace without
+changing the lockfile, then select it:
+`node scripts/install-hosts.mjs oldest && BUILD_GATES_HOSTS=oldest npm test`.
+`npm ci` restores the newest set. CI runs the suite on Node 22.12.0, 22.23.5,
+24.0.0, and 24.23.0 ([ADR 0010](docs/adr/0010-supported-versions.md)).
+
 Contributions are licensed under [Apache License 2.0](LICENSE).
