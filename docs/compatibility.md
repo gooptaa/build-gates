@@ -164,3 +164,19 @@ script and the esbuild API. Every build writes to a fresh output file.
 `serve` mode, TypeScript and JSX sources, other `onLoad` plugins beyond the
 ordering check, and other esbuild versions are not yet tested. The RFC-001
 esbuild profile still uses the fixture plugin.
+
+## Browser checks
+
+`npm run test:browser` installs the packed package into a copy of
+[examples/vite](../examples/vite/README.md) and checks the results in headless
+Chromium (Playwright 1.65.2). It runs in its own CI job.
+
+| Check | Result |
+| --- | --- |
+| Builds for a browser target | Webpack (`target: 'web'`), Rollup (IIFE), esbuild (`platform: 'browser'`), and Vite build the page for E2 and E3. Each renders the expected result with no page or console errors. |
+| Vite dev server | A config edit reloads the page and shows `BG102`, then `BG003`, in the error overlay. Restoring the config renders the page and removes the overlay. A source edit updates the page. |
+| esbuild `serve` | With esbuild's live-reload snippet, a source edit reloads the page. A broken config stops serving the bundle without reloading the page, and fixing it reloads. |
+| Source maps in the browser | An error thrown on the same line as a replaced call is traced from Chromium's stack frame, through the source map Chromium reports over CDP, to its original line and column, for Webpack, Rollup, esbuild, and the Vite dev server. Without the Build Gates map, the frame maps to the compiled column. |
+
+Other browsers, HMR that preserves module state, and framework plugins are not
+yet tested.

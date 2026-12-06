@@ -70,26 +70,38 @@ plugin loads a Build Gates file first or a file is excluded.
 [examples/esbuild](../examples/esbuild/README.md) is runnable, and
 `npm run test:esbuild` proves it with a packed install.
 
-## Next work package — browser integration tests (TEST-BROWSER)
+## Browser integration tests outcome
 
-Add Playwright checks for behavior that only a browser shows. The packed-consumer
-checks in Node remain the primary gates; browser checks cover what they cannot.
+`npm run test:browser` runs the browser checks in headless Chromium with
+Playwright 1.65.2, in a separate CI job with a cached browser download. The
+packed-consumer checks in Node remain the primary gates and still run in
+`npm test`, so `npm test` needs no browser.
 
-- Run each host's E2 and E3 builds in Chromium and assert the rendered result,
-  replacing the stub `document` in the Vite check.
-- Vite dev server: a config edit reloads the page, `BG102` and `BG003` appear in
-  the error overlay, restoring the config recovers, and a source edit updates
-  the module.
-- esbuild `serve`: live reload after config and source edits.
-- Source maps: through the Chrome DevTools Protocol, a thrown error's stack
-  points to the original line.
-- Chromium only, with a cached browser download, in a separate CI job.
+- Webpack, Rollup, esbuild, and Vite each build the Vite example's page for
+  E2 and E3, and the page renders the expected result without errors.
+- The Vite dev server reloads the page on a config edit, shows `BG102` and
+  `BG003` in its error overlay, recovers when the config is restored, and
+  updates the page on a source edit.
+- esbuild `serve` with its documented live reload reloads on source edits,
+  stops serving the bundle after a broken config without reloading the page,
+  and reloads when the config is fixed.
+- For each bundler and the Vite dev server, an error thrown on the same line as
+  a replaced call is traced from Chromium's stack, through the source map
+  Chromium reports, to its original line and column.
+
+## Next work package — Rspack
+
+Follow [seed section 11.5](design-seed.md#115-rspack): first test whether the
+Webpack plugin and loader work in Rspack as they are, with dedicated fixtures
+for positive and negative builds, the build with the plugin removed, source
+maps, cache, and watch. Publish a distinct `build-gates/rspack` only if it
+materially improves stability or developer experience.
 
 ## Subsequent milestones
 
-1. **Bundler coverage.** Add Rspack with its own compatibility
-   milestone and lifecycle tests, and verify `vite build --watch`.
-2. **Test integration.** Add Jest with explicit targets, existing transformer
+1. **Bundler coverage.** Verify `vite build --watch`, TypeScript and JSX
+   sources, and framework plugins.
+2. **Test integration (TEST-001).** Add Jest with explicit targets, existing transformer
    composition, cache isolation, and omission tests for each supported module mode.
 3. **CLI and release workflows.** Add target-matrix validation, diagnostics for
    project setup, and artifact provenance. Decide how `--target` and `--config`
