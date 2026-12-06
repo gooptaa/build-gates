@@ -12,6 +12,9 @@ export {
   CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources,
 } from './target.js';
 export {
+  DEFAULT_MANIFEST_FILE, createManifest, parseManifestOption, serializeManifest,
+} from './manifest.js';
+export {
   COMPILE_TIME_SPECIFIER, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';
 

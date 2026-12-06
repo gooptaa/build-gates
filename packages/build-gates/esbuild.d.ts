@@ -1,6 +1,6 @@
 import type { BuildGatesOptions } from './rollup.js';
 
-export type { BuildGatesOptions, FileCondition } from './rollup.js';
+export type { BuildGatesManifestOptions, BuildGatesOptions, FileCondition } from './rollup.js';
 
 /**
  * An esbuild plugin. Place it before plugins that load JavaScript or

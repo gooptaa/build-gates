@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, coreVersion, locateConfig, resolveBuildGatesFresh, selectTarget,
+  BuildGatesError, codes, coreVersion, createManifest, locateConfig, parseManifestOption,
+  resolveBuildGatesFresh, selectTarget, serializeManifest,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
@@ -9,7 +10,7 @@ export const STATE = Symbol.for('build-gates.webpack.state');
 const APPLIED = Symbol.for('build-gates.webpack.applied');
 const NAME = 'BuildGatesPlugin';
 const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
-const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude']);
+const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'manifest']);
 
 const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''));
 
@@ -34,6 +35,7 @@ export class BuildGatesPlugin {
       throw new TypeError(`Unknown BuildGatesPlugin options: ${unknown.join(', ')}.`);
     }
     this.options = { test: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/, ...options };
+    this.manifest = parseManifestOption(options.manifest);
   }
 
   apply(compiler) {
@@ -44,6 +46,7 @@ export class BuildGatesPlugin {
     compiler[APPLIED] = true;
 
     const { target, config, test, include, exclude } = this.options;
+    const { manifest } = this;
     const inputs = { cwd: compiler.context, options: { target, config } };
 
     // Locating the config does not load it, so it cannot see a stale module.
@@ -112,6 +115,20 @@ export class BuildGatesPlugin {
     compiler.hooks.thisCompilation.tap(NAME, compilation => {
       if (state.configFile) compilation.fileDependencies.add(state.configFile);
       if (state.error) compilation.errors.push(state.error);
+      // With the manifest option, name the target in the output.
+      if (!manifest) return;
+      compilation.hooks.processAssets.tap({
+        name: NAME, stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL,
+      }, () => {
+        if (!state.resolution) return;
+        if (compilation.getAsset(manifest.fileName)) {
+          compilation.errors.push(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+            `the manifest file name ${JSON.stringify(manifest.fileName)} is already an output of this build; choose another fileName.`));
+          return;
+        }
+        compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
+          serializeManifest(createManifest(state.resolution, manifest))));
+      });
     });
 
     // Webpack emits despite module errors outside production mode. Never emit

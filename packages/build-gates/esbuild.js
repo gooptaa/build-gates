@@ -1,9 +1,11 @@
-import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, extname, resolve } from 'node:path';
 
-import { BuildGatesError, COMPILE_TIME_SPECIFIER, codes, transform } from '#core';
+import {
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, serializeManifest, transform,
+} from '#core';
 
-import { createSession, parseOptions } from './plugin-core.js';
+import { createSession, manifestCollision, parseOptions } from './plugin-core.js';
 
 const loaders = {
   '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
@@ -38,7 +40,7 @@ function inlineMap(map) {
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} [options]
  */
 export function buildGates(options = {}) {
-  const { target, config, include, exclude } = parseOptions(options);
+  const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, getState } = createSession({ target, config });
   const watchFiles = () => (getState().configFile ? [getState().configFile] : []);
 
@@ -46,6 +48,11 @@ export function buildGates(options = {}) {
     name: 'build-gates',
     setup(build) {
       context.cwd = build.initialOptions.absWorkingDir ?? process.cwd();
+      const { outdir, outfile } = build.initialOptions;
+      const outputDir = () => {
+        const dir = outdir ?? (outfile && dirname(outfile));
+        return dir && resolve(context.cwd, dir);
+      };
 
       // Every build and rebuild reads the current config. Errors here fail the
       // build before esbuild writes any output.
@@ -54,9 +61,45 @@ export function buildGates(options = {}) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the esbuild plugin requires bundle: true, so that every compile-time import is checked.')) };
         }
+        if (manifest && !outputDir()) {
+          return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+            'the manifest option needs an outdir or outfile to write the manifest next to.')) };
+        }
         await refresh();
         const { error } = getState();
         return error ? { errors: toMessages(error) } : undefined;
+      });
+
+      // The metafile lists the outputs, so the manifest cannot replace one.
+      // Remove it from the result again if only the manifest asked for it.
+      const addedMetafile = Boolean(manifest) && !build.initialOptions.metafile;
+      if (addedMetafile) build.initialOptions.metafile = true;
+
+      // With the manifest option, name the target next to the output of a
+      // build that succeeded: on disk, or in outputFiles with write: false.
+      build.onEnd(async result => {
+        const outputs = result.metafile ? Object.keys(result.metafile.outputs) : [];
+        if (addedMetafile) delete result.metafile;
+        const { resolution } = getState();
+        if (!manifest || !resolution || result.errors.length > 0) return undefined;
+        const path = resolve(outputDir(), manifest.fileName);
+        const taken = new Set([
+          ...outputs.map(output => resolve(context.cwd, output)),
+          ...(result.outputFiles ?? []).map(file => file.path),
+        ]);
+        if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
+        const text = serializeManifest(createManifest(resolution, manifest));
+        if (build.initialOptions.write === false) {
+          result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
+          return undefined;
+        }
+        try {
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, text);
+        } catch (writeError) {
+          return { errors: [{ text: `Build Gates: could not write the manifest: ${writeError.message}` }] };
+        }
+        return undefined;
       });
 
       // Watch the config in every build, including builds without a Build

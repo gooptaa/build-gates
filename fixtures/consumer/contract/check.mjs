@@ -15,8 +15,8 @@ import { build as viteBuild } from 'vite';
 import webpack from 'webpack';
 
 import {
-  allNames, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, resolutionError,
-  runIn, verifyMapping,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  resolutionError, runIn, verifyMapping,
 } from '../support.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -27,8 +27,13 @@ const root = await createRoot('contract');
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
 const languages = ['js', 'jsx', 'ts', 'tsx'];
+// Builds with the adapter write this manifest into their output directory.
+const manifest = { fileName: 'meta/build-gates.json', sourceRevision: 'contract-rev' };
 let plugins;
 let outputs = 0;
+let cli;
+/** `build-gates report` output for each target, with the same source revision. */
+const reports = {};
 
 async function prepare() {
   await prepareConsumer({
@@ -40,6 +45,9 @@ async function prepare() {
   await writeFile(join(root, 'vite.config.js'),
     "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates()] };\n");
   await writeFile(join(root, 'vite.no-plugin.config.js'), 'export default { plugins: [] };\n');
+  // The vite host passes the manifest option in CONTRACT_MANIFEST.
+  await writeFile(join(root, 'vite.manifest.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
+    'export default { plugins: [buildGates({ manifest: JSON.parse(process.env.CONTRACT_MANIFEST) })] };\n');
   const consumer = createRequire(join(root, 'package.json'));
   const load = async name => import(pathToFileURL(consumer.resolve(name)).href);
   plugins = {
@@ -47,16 +55,21 @@ async function prepare() {
     rollup: await load('build-gates/rollup'),
     esbuild: (await load('build-gates/esbuild')).buildGates,
   };
+  cli = join(root, 'node_modules/.bin/build-gates');
+  for (const target of ['E2', 'E3']) {
+    reports[target] = run([cli, 'report', '--target', target, '--source-revision', manifest.sourceRevision]).output;
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Hosts. Each builds `entry` for Node into `outDir` and returns the output
-// file, or throws without writing output. `readable` turns off minification.
+// file, or throws without writing output. `readable` turns off minification;
+// `manifest` passes the adapter's manifest option.
 
 const usesTypeScript = entry => /\.(tsx?|jsx)$/.test(entry);
 
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
       output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
@@ -71,7 +84,7 @@ const hosts = {
           { test: /\.js$/, type: 'javascript/auto' },
         ],
       },
-      plugins: adapter ? [new plugins.webpack({ target })] : [],
+      plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
@@ -80,12 +93,12 @@ const hosts = {
     return join(outDir, 'main.cjs');
   },
 
-  async rollup({ entry, target, adapter, outDir }) {
+  async rollup({ entry, target, adapter, outDir, manifest }) {
     const file = join(outDir, 'main.js');
     const bundle = await rollup({
       input: join(root, entry),
       plugins: [
-        ...(adapter ? [plugins.rollup.buildGates({ target })] : []),
+        ...(adapter ? [plugins.rollup.buildGates({ target, manifest })] : []),
         ...(usesTypeScript(entry)
           ? [typescript({ tsconfig: join(root, 'tsconfig.json'), include: ['**/*.ts', '**/*.tsx', '**/*.jsx'], outDir, noEmitOnError: true })]
           : []),
@@ -100,25 +113,27 @@ const hosts = {
     return file;
   },
 
-  async esbuild({ entry, target, adapter, outDir, readable }) {
+  async esbuild({ entry, target, adapter, outDir, readable, manifest }) {
     const file = join(outDir, 'main.js');
     await esbuild.build({
       absWorkingDir: root, entryPoints: [entry], outfile: file, bundle: true, platform: 'node',
       format: 'esm', minify: !readable, sourcemap: true, logLevel: 'silent',
-      plugins: adapter ? [plugins.esbuild({ target })] : [],
+      plugins: adapter ? [plugins.esbuild({ target, manifest })] : [],
     });
     return file;
   },
 
   // A Vite SSR build, which runs in Node. Vite reads the target from the
   // environment.
-  async vite({ entry, target, adapter, outDir }) {
+  async vite({ entry, target, adapter, outDir, manifest }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
+    process.env.CONTRACT_MANIFEST = JSON.stringify(manifest ?? null);
     try {
       await viteBuild({
         root, logLevel: 'silent',
-        configFile: join(root, adapter ? 'vite.config.js' : 'vite.no-plugin.config.js'),
+        configFile: join(root, !adapter ? 'vite.no-plugin.config.js'
+          : manifest ? 'vite.manifest.config.js' : 'vite.config.js'),
         build: {
           ssr: entry, outDir, emptyOutDir: true, sourcemap: true,
           rollupOptions: { output: { entryFileNames: 'main.js' } },
@@ -126,6 +141,7 @@ const hosts = {
       });
     } finally {
       delete process.env.BUILD_GATES_TARGET;
+      delete process.env.CONTRACT_MANIFEST;
     }
     return join(outDir, 'main.js');
   },
@@ -134,13 +150,13 @@ const hosts = {
 // ---------------------------------------------------------------------------
 // The contract
 
-/** Every JavaScript or HTML file under `dir`; empty if `dir` is missing. */
+/** Every JavaScript, HTML, or JSON file under `dir`; empty if `dir` is missing. */
 async function emitted(dir) {
   const entries = await readdir(dir, { recursive: true }).catch(error => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
-  return entries.filter(name => /\.(c|m)?js$|\.html$/.test(name));
+  return entries.filter(name => /\.(c|m)?js$|\.html$|\.json$/.test(name));
 }
 
 async function expectFailure(profile, options, pattern, label) {
@@ -160,26 +176,46 @@ async function verifyProfile(profile) {
   const sourceFile = join(root, profile.entry);
   const source = await readFile(sourceFile, 'utf8');
 
-  // Builds for each target run and contain no compile-time residue.
+  // Builds for each target run and contain no compile-time residue. Their
+  // manifest names the target, byte for byte as `build-gates report` does.
   for (const target of ['E2', 'E3']) {
-    const file = await profile.build({ target, adapter: true, outDir: join(root, 'out', `${outputs++}`) });
+    const outDir = join(root, 'out', `${outputs++}`);
+    const file = await profile.build({ target, adapter: true, outDir, manifest });
     const code = await readFile(file, 'utf8');
     assert.ok(!code.includes('build-gates/compile-time'), `${profile.name} ${target}: residual import`);
     assert.doesNotMatch(code, /\benv\s*\(/, `${profile.name} ${target}: residual env() call`);
     assert.equal(run([file]).stdout, expectedOutput(target), `${profile.name} ${target}`);
+    const manifestFile = join(outDir, manifest.fileName);
+    assert.equal(await readFile(manifestFile, 'utf8'), reports[target], `${profile.name} ${target}: manifest`);
+    run([cli, 'report', '--verify', manifestFile, '--target', target]);
+    run([cli, 'report', '--verify', manifestFile, '--target', target === 'E2' ? 'E3' : 'E2'],
+      { fails: /does not match: its target is/ });
   }
 
-  // The adapter removed, or no or an unknown target: fail without output.
+  // A manifest file name that is already an output fails the build instead
+  // of replacing that output. esbuild has written its output by then.
+  {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const fileName = profile.name.startsWith('webpack') ? 'main.cjs' : 'main.js';
+    await assert.rejects(profile.build({ target: 'E3', adapter: true, outDir, manifest: { fileName } }),
+      error => /\[BG301\][^]*manifest file name/.test(String(error?.message ?? error)),
+      `${profile.name}: manifest collision`);
+    const left = await readFile(join(outDir, fileName), 'utf8').catch(() => '');
+    assert.ok(!left.includes('"tool": "build-gates"'), `${profile.name}: the manifest replaced the output`);
+  }
+
+  // The adapter removed, or no or an unknown target: fail without output or
+  // a manifest.
   await expectFailure(profile, { target: 'E3', adapter: false }, resolutionError, 'adapter removed');
-  await expectFailure(profile, { adapter: true }, /\[BG001\]/, 'no target');
-  await expectFailure(profile, { target: 'E9', adapter: true }, /\[BG002\]/, 'unknown target');
-  await expectFailure(profile, { target: 'e3', adapter: true }, /\[BG002\]/, 'target with the wrong case');
+  await expectFailure(profile, { adapter: true, manifest }, /\[BG001\]/, 'no target');
+  await expectFailure(profile, { target: 'E9', adapter: true, manifest }, /\[BG002\]/, 'unknown target');
+  await expectFailure(profile, { target: 'e3', adapter: true, manifest }, /\[BG002\]/, 'target with the wrong case');
 
   // A compiler diagnostic names the file and line, and writes nothing.
   await writeFile(configFile, configSource(['E3']));
   try {
     const line = lineOf(source, "env('E2')");
-    await expectFailure(profile, { target: 'E3', adapter: true },
+    await expectFailure(profile, { target: 'E3', adapter: true, manifest },
       new RegExp(`\\[BG102\\][^]*${basename(sourceFile).replace('.', '\\.')}[^\\n]*:${line}:\\d+`),
       'diagnostic location');
   } finally {
@@ -187,9 +223,11 @@ async function verifyProfile(profile) {
   }
 
   // The selected branch shares a line with the replaced call, so only a map
-  // that includes Build Gates' edit puts it at its original column.
-  const file = await profile.build({ target: 'E3', adapter: true, readable: true,
-    outDir: join(root, 'out', `${outputs++}`) });
+  // that includes Build Gates' edit puts it at its original column. Without
+  // the manifest option, no manifest is written.
+  const mapDir = join(root, 'out', `${outputs++}`);
+  const file = await profile.build({ target: 'E3', adapter: true, readable: true, outDir: mapDir });
+  await assertMissing(join(mapDir, manifest.fileName));
   await verifyMapping({
     code: await readFile(file, 'utf8'),
     map: JSON.parse(await readFile(`${file}.map`, 'utf8')),

@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, resolveBuildGatesFresh, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, parseManifestOption,
+  resolveBuildGatesFresh, serializeManifest, transform,
 } from '#core';
 
-const optionKeys = new Set(['target', 'config', 'include', 'exclude']);
+const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
 const defaults = { include: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/ };
 
 /** A content hash of the config file, or 'missing'. */
@@ -108,6 +109,12 @@ export function createSession({ target, config }) {
   return { context, refresh, ensureCurrent, isCurrent, getState: () => state };
 }
 
+/** The error for a manifest file name that an output already uses. */
+export function manifestCollision(fileName) {
+  return new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+    `the manifest file name ${JSON.stringify(fileName)} is already an output of this build; choose another fileName.`);
+}
+
 /**
  * Validate plugin options and build the include and exclude matchers, which
  * test a module path without its query.
@@ -127,6 +134,7 @@ export function parseOptions(options) {
     config: options.config,
     include: toMatcher(options.include ?? defaults.include, 'include'),
     exclude: toMatcher(options.exclude ?? defaults.exclude, 'exclude'),
+    manifest: parseManifestOption(options.manifest),
   };
 }
 
@@ -135,7 +143,7 @@ export function parseOptions(options) {
  * @param {{ name: string }} host
  */
 export function createPlugin(options, { name }) {
-  const { target, config, include, exclude } = parseOptions(options);
+  const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
 
@@ -210,6 +218,24 @@ export function createPlugin(options, { name }) {
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
       return cacheKey !== undefined && cacheKey !== getState().resolution?.cacheKey ? true : null;
+    },
+
+    // With the manifest option, name the target in each output. buildStart
+    // failed the build if the resolution did. Run last: Vite's own
+    // generateBundle drops assets from builds that do not emit them, such as
+    // SSR builds, and the manifest describes the code, not an asset.
+    generateBundle: {
+      order: 'post',
+      handler(outputOptions, bundle) {
+        const { resolution } = getState();
+        if (!manifest || !resolution) return;
+        // Rollup only warns when an emitted file replaces another.
+        if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
+        this.emitFile({
+          type: 'asset', fileName: manifest.fileName,
+          source: serializeManifest(createManifest(resolution, manifest)),
+        });
+      },
     },
   };
 

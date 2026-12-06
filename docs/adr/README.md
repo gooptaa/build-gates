@@ -20,3 +20,5 @@ evidence. Mark superseded decisions and link to their replacements.
   composes with the project's transformer, and its cache key.
 - [ADR 0008](0008-cli.md) records the `build-gates` command, what each
   command checks, and how it passes the target and config to hosts.
+- [ADR 0009](0009-build-manifest.md) records the build manifest, the adapter
+  `manifest` option, and `build-gates report`.
