@@ -19,7 +19,8 @@ import { build as viteBuild, createServer as createViteServer } from 'vite';
 import webpack from 'webpack';
 
 import {
-  allNames, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, runIn,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  resolutionError, runIn,
 } from '../consumer/support.mjs';
 
 const baseEnv = cleanEnv();
@@ -47,6 +48,10 @@ async function prepare() {
     "if (env('E3')) throw new Error('boom');",
     '',
   ].join('\n'));
+  await writeFile(join(root, 'vite.no-plugin.config.js'), [
+    "import config from './vite.config.js';",
+    'export default { ...config, plugins: [] };',
+  ].join('\n'));
   await writeFile(join(root, 'boom.html'),
     '<!doctype html>\n<script type="module" src="/src/boom.js"></script>\n');
   const require = createRequire(join(root, 'package.json'));
@@ -64,21 +69,21 @@ async function prepare() {
 const page = script => `<!doctype html>\n<main id="app"></main>\n<script src="${script}"></script>\n`;
 
 const hosts = {
-  async webpack({ target, entry, outDir }) {
+  async webpack({ target, entry, outDir, adapter = true }) {
     const compiler = webpack({
       mode: 'production', target: 'web', context: root, entry: `./${entry}`,
       output: { path: outDir, filename: 'main.js' }, devtool: 'source-map',
-      plugins: [new plugins.webpack({ target })],
+      plugins: adapter ? [new plugins.webpack({ target })] : [],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
     await new Promise(resolve => compiler.close(resolve));
-    assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+    if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
     await writeFile(join(outDir, 'index.html'), page('main.js'));
   },
-  async rollup({ target, entry, outDir }) {
+  async rollup({ target, entry, outDir, adapter = true }) {
     const bundle = await rollup({
-      input: join(root, entry), plugins: [plugins.rollup.buildGates({ target })],
+      input: join(root, entry), plugins: adapter ? [plugins.rollup.buildGates({ target })] : [],
       onwarn: plugins.rollup.failOnUnresolvedImport,
     });
     try {
@@ -88,21 +93,23 @@ const hosts = {
     }
     await writeFile(join(outDir, 'index.html'), page('main.js'));
   },
-  async esbuild({ target, entry, outDir }) {
+  async esbuild({ target, entry, outDir, adapter = true }) {
     await esbuild.build({
       absWorkingDir: root, entryPoints: [entry], outfile: join(outDir, 'main.js'), bundle: true,
       format: 'iife', platform: 'browser', minify: true, sourcemap: true, logLevel: 'silent',
-      plugins: [plugins.esbuild({ target })],
+      plugins: adapter ? [plugins.esbuild({ target })] : [],
     });
     await writeFile(join(outDir, 'index.html'), page('main.js'));
   },
-  async vite({ target, entry, outDir }) {
+  async vite({ target, entry, outDir, adapter = true }) {
     // Vite builds its own index.html, which loads src/main.js.
     assert.equal(entry, 'src/main.js');
-    process.env.BUILD_GATES_TARGET = target;
+    if (target === undefined) delete process.env.BUILD_GATES_TARGET;
+    else process.env.BUILD_GATES_TARGET = target;
     try {
       await viteBuild({
-        root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
+        root, configFile: join(root, adapter ? 'vite.config.js' : 'vite.no-plugin.config.js'),
+        logLevel: 'silent',
         build: { outDir, emptyOutDir: true },
       });
     } finally {
@@ -178,6 +185,27 @@ async function verifyBuilds() {
     }
   }
   console.log('browser builds: Webpack, Rollup, esbuild, and Vite E2 and E3 pages render the expected result');
+}
+
+/**
+ * The same browser profiles must fail without output when the adapter is
+ * removed or the target is missing or unknown (AGENTS.md support evidence).
+ */
+async function verifyFailures() {
+  const cases = [
+    { label: 'adapter removed', options: { target: 'E3', adapter: false }, error: resolutionError },
+    { label: 'no target', options: {}, error: /\[BG001\]/ },
+    { label: 'unknown target', options: { target: 'E9' }, error: /\[BG002\]/ },
+  ];
+  for (const [name, host] of Object.entries(hosts)) {
+    for (const { label, options, error } of cases) {
+      const outDir = join(root, 'out', `${name}-${label.replace(/ /g, '-')}`);
+      await assert.rejects(host({ ...options, entry: 'src/main.js', outDir }),
+        thrown => error.test(String(thrown?.message ?? thrown)), `${name}, ${label}`);
+      for (const file of ['main.js', 'index.html']) await assertMissing(join(outDir, file));
+    }
+  }
+  console.log('browser builds: each profile with the adapter removed, no target, or an unknown target failed without output');
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +388,7 @@ try {
   process.chdir(root);
   browser = await chromium.launch();
   await verifyBuilds();
+  await verifyFailures();
   await verifySourceMaps();
   await verifyViteDev();
   await verifyEsbuildServe();

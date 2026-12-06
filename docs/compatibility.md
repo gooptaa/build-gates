@@ -174,6 +174,7 @@ Chromium (Playwright 1.65.2). It runs in its own CI job.
 | Check | Result |
 | --- | --- |
 | Builds for a browser target | Webpack (`target: 'web'`), Rollup (IIFE), esbuild (`platform: 'browser'`), and Vite build the page for E2 and E3. Each renders the expected result with no page or console errors. |
+| Browser profiles without the adapter or target | Each of those profiles with the adapter removed fails resolving `build-gates/compile-time`; with no target it fails with `BG001`, and with `E9` with `BG002`. None writes `main.js` or `index.html`. The Rollup profile keeps `onwarn: failOnUnresolvedImport`; without it, the build with the adapter removed succeeds. |
 | Vite dev server | A config edit reloads the page and shows `BG102`, then `BG003`, in the error overlay. Restoring the config renders the page and removes the overlay. A source edit updates the page. |
 | esbuild `serve` | With esbuild's live-reload snippet, a source edit reloads the page. A broken config stops serving the bundle without reloading the page, and fixing it reloads. |
 | Source maps in the browser | An error thrown on the same line as a replaced call is traced from Chromium's stack frame, through the source map Chromium reports over CDP, to its original line and column, for Webpack, Rollup, esbuild, and the Vite dev server. Without the Build Gates map, the frame maps to the compiled column. |
