@@ -30,6 +30,29 @@ function toMatcher(condition, name) {
 }
 
 /**
+ * When an earlier hook changed the module, as @rollup/plugin-typescript's load
+ * hook does, a diagnostic's position refers to the changed code. Compile the
+ * file on disk instead and report its diagnostic, which has the original
+ * position. If the file cannot be compiled the same way, keep the error.
+ */
+function originalDiagnostic(error, file, code, resolution) {
+  if (!(error instanceof BuildGatesError)) return error;
+  let original;
+  try {
+    original = readFileSync(file, 'utf8');
+  } catch {
+    return error;
+  }
+  if (original === code) return error;
+  try {
+    transform(original, { filename: file, resolution });
+  } catch (originalError) {
+    if (originalError instanceof BuildGatesError && originalError.code === error.code) return originalError;
+  }
+  return error;
+}
+
+/**
  * The resolution state one plugin instance shares across builds: a fresh
  * resolve per build, a content-hash check before compiling, and an error when
  * the target changes mid-session.
@@ -155,7 +178,7 @@ export function createPlugin(options, { name }) {
       try {
         result = transform(code, { filename: file, resolution: state.resolution });
       } catch (error) {
-        this.error(error);
+        this.error(originalDiagnostic(error, file, code, state.resolution));
       }
       return { code: result.code, map: result.map, meta: { buildGates: { cacheKey: state.resolution.cacheKey } } };
     },

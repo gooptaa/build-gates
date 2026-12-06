@@ -13,8 +13,8 @@ function compile(source, { target = 'E3', filename = 'module.ts', ...rest } = {}
   return transform(source, { filename, resolution: { config, target }, ...rest });
 }
 
-/** Drop removed-import empty statements and collapse whitespace. */
-const squash = code => code.replace(/^;$/gm, '').replace(/\s+/g, ' ').trim();
+/** Drop removed-import statements and collapse whitespace. */
+const squash = code => code.replace(/^(?:;|export \{\};)$/gm, '').replace(/\s+/g, ' ').trim();
 
 function diagnostics(source, options) {
   try {
@@ -140,6 +140,26 @@ describe('transform: predicate replacement', () => {
     const calls = program.body.filter(node => node.type === 'ExpressionStatement');
     assert.deepEqual(calls.map(node => code.slice(node.start, node.end).replace(/\s*;$/, '')),
       ['foo()', '[true].forEach(handle)', 'bar()', '(false ? a : b)()']);
+  });
+
+  test('keeps a module a module when its only import is removed', () => {
+    const marker = code => code.match(/^(?:;|export \{\};)$/gm);
+    // The compile-time imports were the only module syntax.
+    const second = "import { env as gate } from 'build-gates/compile-time';\n";
+    assert.deepEqual(marker(compile(`${IMPORT}${second}console.log(env('E3'), gate('E2'));`,
+      { filename: 'a.js' }).code), ['export {};', ';']);
+    // Type-only imports and exports are erased later, so they do not count.
+    assert.deepEqual(marker(compile(
+      `${IMPORT}import type { T } from './t';\nexport type { T };\nconst v: T = env('E3');`).code),
+      ['export {};']);
+    // Other module syntax keeps the module a module.
+    for (const other of ["import './side-effect.js';", 'export const x = 1;', 'export default 1;',
+      "export * from './x.js';"]) {
+      assert.deepEqual(marker(compile(`${IMPORT}${other}\nconsole.log(env('E3'));`, { filename: 'a.js' }).code),
+        [';'], other);
+    }
+    const { code } = compile(`${IMPORT}console.log(env('E3'));`, { filename: 'a.js' });
+    assert.equal(parse(code, { sourceType: 'unambiguous' }).program.sourceType, 'module');
   });
 
   test('removes type-only imports and multiple import declarations', () => {

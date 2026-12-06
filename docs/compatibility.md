@@ -50,8 +50,11 @@ exercised in a host.
 
 Since the compiler MVP, every fixture host runs `transform` from
 `@build-gates/core` (Babel parser and traverse 8.1.5, magic-string 1.4.5)
-instead of the RFC-001 text rewrite. The fixture plugins and loaders are test
-harnesses, not production adapters.
+instead of the RFC-001 text rewrite. Since the contract checks, the RFC-001
+bundler cases build with the packed Webpack, Rollup, and esbuild adapters; only
+the TypeScript transpiler and the Jest transformer remain fixtures. The RFC-001
+Vite dev server and Rollup watch checks were retired: the adapter checks cover
+both.
 
 | Check | Result on Node 24.23.0 |
 | --- | --- |
@@ -86,8 +89,9 @@ sources, and the filesystem or memory cache.
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
 
-TypeScript loaders after Build Gates (`ts-loader`, `babel-loader`), browser
-targets, Rspack, and other Webpack 5 versions are not yet tested.
+`babel-loader`, Rspack, and other Webpack 5 versions are not yet tested. The
+[contract checks](#contract-checks) cover `ts-loader`, and the
+[browser checks](#browser-checks) cover `target: 'web'`.
 
 ## Rollup adapter
 
@@ -132,9 +136,11 @@ the dev server, JavaScript sources.
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. |
 | Dev server without a target | Fails to start with `BG001`. |
 
-`vite build --watch`, SSR, framework plugins (React, Vue), TypeScript sources,
-and other Vite and Rollup versions are not yet tested. The RFC-001 Rollup and
-Vite profiles still use the fixture plugin.
+| `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
+
+Framework plugins (React, Vue), SSR beyond the contract checks' Node build,
+and other Vite and Rollup versions are not yet tested. The
+[contract checks](#contract-checks) cover TypeScript, TSX, and JSX sources.
 
 For future results, record the fixture, exact versions and options, commands,
 exit status or host error, diagnostic, and artifact inspection.
@@ -161,9 +167,9 @@ script and the esbuild API. Every build writes to a fresh output file.
 | No Build Gates module, no target | Fails with `BG001` and no output. |
 | Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output, and fixing recovers. An entry without Build Gates modules still rebuilds on a config edit. A first build without a target fails with `BG001`; recovering needs a restart. |
 
-`serve` mode, TypeScript and JSX sources, other `onLoad` plugins beyond the
-ordering check, and other esbuild versions are not yet tested. The RFC-001
-esbuild profile still uses the fixture plugin.
+Other `onLoad` plugins beyond the ordering check and other esbuild versions
+are not yet tested. The [contract checks](#contract-checks) cover TypeScript,
+TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 
 ## Browser checks
 
@@ -181,3 +187,39 @@ Chromium (Playwright 1.65.2). It runs in its own CI job.
 
 Other browsers, HMR that preserves module state, and framework plugins are not
 yet tested.
+
+## Contract checks
+
+`npm run test:contract` installs the packed package into a fresh consumer and
+runs every build profile through the same cases. A profile cannot skip a case.
+
+**Profiles:** Webpack 5.113.0 (`target: 'node'`, with `ts-loader` 9.6.2 for
+TypeScript and JSX), Rollup 4.69.3 (with `@rollup/plugin-typescript` 12.3.1),
+esbuild 0.28.2 (`platform: 'node'`), and Vite 8.4.1 (an SSR build that runs in
+Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 16 profiles.
+TypeScript is 6.0.3.
+
+| Case | Result for every profile |
+| --- | --- |
+| E2 and E3 builds | Run with the expected result. No `build-gates/compile-time` import or `env(` call remains. Each entry also throws unless it runs in strict mode. |
+| Adapter removed | Fails resolving `build-gates/compile-time`. No output is written. |
+| No target, `E9`, `e3` | Fail with `BG001`, `BG002`, and `BG002`. No output is written. |
+| Compiler diagnostic | A config without E2 fails with `BG102` at the entry's file and the line of the `env('E2')` call. No output is written. |
+| Source map | The selected branch shares a line with the replaced call, and maps to its original line and column, with the original source content. |
+
+Findings from adding these profiles:
+
+- **Module syntax.** When the compile-time import was a module's only import
+  or export, removing it turned the module into a script. Webpack, parsing
+  `.js` as a project without `"type": "module"` does, then ran the bundle in
+  sloppy mode, and TypeScript rejected `declare global` in the TSX entry. The
+  compiler now leaves `export {};` in that case ([ADR 0003](adr/0003-compiler-transform.md)).
+- **Diagnostics after a load hook.** `@rollup/plugin-typescript` compiles in
+  its `load` hook, so Build Gates compiled TypeScript's output and reported
+  positions in it. The plugin now reports the diagnostic from the file on disk
+  ([ADR 0005](adr/0005-rollup-vite-adapter.md)).
+- **TypeScript configuration.** With `@rollup/plugin-typescript`, the source
+  map carries the original source only with `inlineSources: true`, TypeScript
+  6 requires an explicit `rootDir`, and the plugin's `outDir` must be inside
+  Rollup's output directory. Vite needs `/** @jsxRuntime classic */` for a
+  classic `@jsx` pragma.

@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { createServer } from 'vite';
+import { build as viteBuild, createServer } from 'vite';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
@@ -175,11 +175,87 @@ async function verifyDevServer() {
   });
 }
 
+/** `vite build --watch`: one step per rebuild, with the build's error if any. */
+async function verifyBuildWatch() {
+  const outDir = join(root, 'out', 'watch');
+  const index = join(outDir, 'index.html');
+  const sourceFile = join(root, 'src/checkout.js');
+  const source = await readFile(sourceFile, 'utf8');
+  const steps = [
+    async error => {
+      assert.ifError(error);
+      await verifyBuild(outDir, 'E3');
+      await rm(outDir, { recursive: true });
+      await writeFile(configFile, configSource(['E3']));
+    },
+    async error => {
+      assert.match(error?.message ?? '', /\[BG102\]/);
+      await assertMissing(index);
+      await writeFile(configFile, configSource(['E3', 'E3']));
+    },
+    async error => {
+      assert.match(error?.message ?? '', /\[BG003\]/);
+      await writeFile(configFile, configSource(allNames));
+    },
+    async error => {
+      assert.ifError(error);
+      await verifyBuild(outDir, 'E3');
+      await rm(outDir, { recursive: true });
+      await rm(configFile);
+    },
+    async error => {
+      assert.match(error?.message ?? '', /\[BG004\]/);
+      await assertMissing(index);
+      await writeFile(configFile, configSource(allNames));
+    },
+    async error => {
+      assert.ifError(error);
+      await verifyBuild(outDir, 'E3');
+      await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+    },
+    async error => {
+      assert.ifError(error);
+      assert.equal(render(await entryScript(outDir)), 'E3: newer checkout');
+    },
+  ];
+
+  process.env.BUILD_GATES_TARGET = 'E3';
+  let watcher;
+  let timeout;
+  try {
+    watcher = await viteBuild({
+      root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
+      build: { outDir, emptyOutDir: true, watch: {} },
+    });
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('vite build --watch timed out')), 60_000);
+      let step = 0;
+      let failure;
+      watcher.on('event', event => {
+        if (event.result) event.result.close();
+        if (event.code === 'ERROR') failure = event.error;
+        if (event.code !== 'END') return;
+        const error = failure;
+        failure = undefined;
+        steps[step++](error).then(() => step === steps.length && resolve(), reject);
+      });
+    });
+  } finally {
+    clearTimeout(timeout);
+    await watcher?.close();
+    delete process.env.BUILD_GATES_TARGET;
+    await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log('vite build --watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; source edits rebuilt');
+}
+
 try {
   await prepare();
   await verifyCli();
   await verifyBuildSourceMap();
   await verifyDevServer();
+  await verifyBuildWatch();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

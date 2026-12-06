@@ -89,26 +89,46 @@ packed-consumer checks in Node remain the primary gates and still run in
   a replaced call is traced from Chromium's stack, through the source map
   Chromium reports, to its original line and column.
 
-## Next work package — Rspack
+## Contract checks and source languages outcome
 
-Follow [seed section 11.5](design-seed.md#115-rspack): first test whether the
-Webpack plugin and loader work in Rspack as they are, with dedicated fixtures
-for positive and negative builds, the build with the plugin removed, source
-maps, cache, and watch. Publish a distinct `build-gates/rspack` only if it
-materially improves stability or developer experience.
+`npm run test:contract` runs 16 build profiles (Webpack, Rollup, esbuild, and
+a Vite SSR build, each with JavaScript, JSX, TypeScript, and TSX entries)
+through the same cases: E2 and E3 builds, the adapter removed, missing and
+unknown targets, a compiler diagnostic, and a column-sensitive source map. The
+host checks keep their CLI, watch, cache, and dev server checks, and
+`vite build --watch` is verified. The RFC-001 bundler cases now use the packed
+adapters. The new profiles found two bugs, both fixed: removing a module's only
+import made it a script (sloppy mode in Webpack), and diagnostics after
+`@rollup/plugin-typescript`'s load hook pointed into TypeScript's output. See
+the [compatibility record](compatibility.md#contract-checks).
 
-## Subsequent milestones
+## Next work package — test runners
 
-1. **Bundler coverage.** Verify `vite build --watch`, TypeScript and JSX
-   sources, and framework plugins.
-2. **Test integration (TEST-001).** Add Jest with explicit targets, existing transformer
-   composition, cache isolation, and omission tests for each supported module mode.
-3. **CLI and release workflows.** Add target-matrix validation, diagnostics for
-   project setup, and artifact provenance. Decide how `--target` and `--config`
-   reach host processes started by the CLI.
-4. **Beta and npm publication.** Resolve the npm distribution shape,
-   verify packed installs in isolated consumers, document supported versions and
-   optimizer limits, and meet the seed's beta acceptance criteria.
+Prove Vitest through the Vite plugin, then add Jest (TEST-001) with Babel and
+SWC transformer composition, CommonJS and ESM modes, cache isolation, and
+omission tests. Without them, any test that imports Build Gates code fails.
+
+## Subsequent milestones, in order
+
+1. **CLI and build report (DX-001, DX-002).** `validate --all-targets`, a
+   `doctor` setup check, and a report or manifest that names the selected
+   target, as the beta criteria require.
+2. **Supported versions.** Test Node 22 and 24 in CI, and the oldest and
+   newest version of each host, then set `engines` and the peer dependency
+   ranges to the tested evidence.
+3. **User documentation (DOC-001).** A cookbook for each host, optimizer and
+   module side-effect semantics, common errors, and a README walkthrough of
+   the missing-plugin failure.
+4. **Release (RELEASE-001, RELEASE-002).** Record the package name and
+   distribution shape in an ADR, test the published package in a fresh
+   consumer, and build the beta publish pipeline with a changelog,
+   provenance, and a rollback procedure.
+
+## After the beta
+
+Rspack ([seed section 11.5](design-seed.md#115-rspack): first test whether the
+Webpack plugin and loader work as they are), framework plugins, Firefox and
+WebKit, and the optional features in seed phase 7.
 
 See [seed sections 20–23](design-seed.md#20-phased-implementation-roadmap)
 for work package identifiers, release gates, and open design decisions.

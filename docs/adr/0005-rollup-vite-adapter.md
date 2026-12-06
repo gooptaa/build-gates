@@ -47,7 +47,13 @@ dependencies.
 
 ### Rollup
 
-Place `buildGates()` before TypeScript, JSX, and resolution plugins. The plugin
+Place `buildGates()` before TypeScript, JSX, and resolution plugins. Some
+plugins compile in their `load` hook, which runs before every `transform`
+hook: `@rollup/plugin-typescript` does, so Build Gates compiles TypeScript's
+output. Builds are still correct, but a diagnostic would point into that
+output, so when the code differs from the file on disk and compilation fails,
+the plugin compiles the file on disk and reports its diagnostic, which has the
+original position. The plugin
 discovers the config from the working directory. The supported profile also
 sets `onwarn: failOnUnresolvedImport`, exported by `build-gates/rollup` and
 configured independently of the plugin, so that removing the plugin fails the
@@ -84,8 +90,8 @@ to start.
   blocks, are matched by their file path. Other languages need their own
   evidence.
 - Rolldown does not run `shouldTransformCachedModule`. Vite builds do not reuse
-  transformed modules across builds by default; `vite build --watch` is not
-  yet verified.
+  transformed modules across builds by default. `vite build --watch` re-reads
+  the config on each rebuild, as the Rollup watch mode does.
 - `configureServer` watches the config located at startup. A config created
   later in a nearer directory is not picked up until restart.
 
