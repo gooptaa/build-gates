@@ -190,6 +190,38 @@ Findings from adding Vitest:
 Browser mode, other test environments (`jsdom`, `happy-dom`), TypeScript
 sources, coverage, and other Vitest versions are not yet tested.
 
+## Jest
+
+`npm run test:jest` installs the packed package into a copy of
+[examples/jest](../examples/jest/README.md), with TypeScript sources, and runs
+the Jest CLI. Every run in a profile shares one Jest cache directory.
+
+**Supported:** Jest 30.5.2 on Node 24.23.0 with `build-gates/jest` before
+`babel-jest` 30.5.2 (Babel 8.1.5 with `@babel/preset-env` and
+`@babel/preset-typescript`) or `@swc/jest` 0.2.39 (`@swc/core` 1.16.30), in
+CommonJS mode and in ESM mode (`--experimental-vm-modules`), in the `node`
+test environment: four profiles.
+
+| Check | Result for every profile |
+| --- | --- |
+| E2 and E3 runs | E2, E3, E2, E3 against the shared cache: each run passes the checkout test for its target and the unrelated test. |
+| Missing and unknown targets | No target fails the checkout test suite with `BG001`; `E9` and `e3` with `BG002`. The suite that does not use Build Gates passes, though a comment in it names `build-gates/compile-time`. |
+| Transformer removed | With the downstream transformer alone, the run fails resolving `build-gates/compile-time`. |
+| Compiler diagnostic | After the cache held a passing E3 compile, a config without E2 fails with `BG102` at the source file and line. |
+| Stack traces | An error thrown on a line with a replaced call reports its original column: the downstream chains Build Gates' inline map. |
+
+A transformer exported as a plain object, with no `createTransformer`, that
+reads its options from `transformerConfig` in `process`, also passes E2 and E3
+in CommonJS mode. The RFC-001 Jest cases now run the packed transformer before
+the fixture's TypeScript transpiler, in both modes.
+
+With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
+`babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
+plugins only enable parser syntax, and every profile above passes with them.
+
+Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, coverage, and other
+Jest versions are not yet tested.
+
 ## esbuild adapter
 
 `npm run test:esbuild` packs `build-gates`, installs it with esbuild 0.28.2 into

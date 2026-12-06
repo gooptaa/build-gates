@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "build": "node scripts/build-package.mjs",
-    "test": "npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest",
+    "test": "npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
@@ -19,12 +19,18 @@
     "test:esbuild": "node fixtures/consumer/esbuild/check.mjs",
     "test:contract": "node fixtures/consumer/contract/check.mjs",
     "test:vitest": "node fixtures/consumer/vitest/check.mjs",
+    "test:jest": "node fixtures/consumer/jest/check.mjs",
     "test:browser": "node fixtures/browser/check.mjs"
   },
   "devDependencies": {
+    "@babel/core": "8.1.5",
+    "@babel/preset-env": "8.1.5",
+    "@babel/preset-typescript": "8.1.5",
     "@jridgewell/trace-mapping": "0.3.31",
     "@rollup/plugin-node-resolve": "16.0.3",
     "@rollup/plugin-typescript": "12.3.1",
+    "@swc/core": "1.16.30",
+    "@swc/jest": "0.2.39",
     "esbuild": "0.28.2",
     "jest": "30.5.2",
     "playwright": "1.65.2",

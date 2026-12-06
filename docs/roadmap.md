@@ -102,29 +102,32 @@ import made it a script (sloppy mode in Webpack), and diagnostics after
 `@rollup/plugin-typescript`'s load hook pointed into TypeScript's output. See
 the [compatibility record](compatibility.md#contract-checks).
 
-## Next work package — test runners
+## Test runners outcome
 
-Without these, any test that imports Build Gates code fails.
+Tests that import Build Gates code now run against code compiled for the
+target. `npm run test:vitest` proves `vitest run` and watch mode through the
+Vite plugin, including target and config isolation in Vitest's module cache.
+`npm run test:jest` proves `build-gates/jest` (TEST-001) before `babel-jest`
+and `@swc/jest`, in CommonJS and ESM modes, with a shared cache, omission and
+target failures that leave unrelated tests running, and original columns in
+stack traces. The RFC-001 Jest cases use the packed transformer. See the
+[compatibility record](compatibility.md#vitest) and [ADR 0007](adr/0007-jest-transformer.md).
 
-- **Vitest (done).** `npm run test:vitest` proves `vitest run` and watch mode
-  through the Vite plugin, including target and config isolation in Vitest's
-  module cache. See the [compatibility record](compatibility.md#vitest).
-- **Jest (TEST-001, next).** A packed transformer with Babel and SWC
-  composition, CommonJS and ESM modes, cache isolation, and omission tests. It
-  replaces the RFC-001 fixture transformer.
+## Next work package — CLI and build report
+
+DX-001 and DX-002: `validate --all-targets`, a test-run matrix across targets,
+a `doctor` setup check, and a report or manifest that names the selected target
+and the normalized config hash, as the beta criteria require.
 
 ## Subsequent milestones, in order
 
-1. **CLI and build report (DX-001, DX-002).** `validate --all-targets`, a
-   `doctor` setup check, and a report or manifest that names the selected
-   target, as the beta criteria require.
-2. **Supported versions.** Test Node 22 and 24 in CI, and the oldest and
+1. **Supported versions.** Test Node 22 and 24 in CI, and the oldest and
    newest version of each host, then set `engines` and the peer dependency
    ranges to the tested evidence.
-3. **User documentation (DOC-001).** A cookbook for each host, optimizer and
+2. **User documentation (DOC-001).** A cookbook for each host, optimizer and
    module side-effect semantics, common errors, and a README walkthrough of
    the missing-plugin failure.
-4. **Release (RELEASE-001, RELEASE-002).** Record the package name and
+3. **Release (RELEASE-001, RELEASE-002).** Record the package name and
    distribution shape in an ADR, test the published package in a fresh
    consumer, and build the beta publish pipeline with a changelog,
    provenance, and a rollback procedure.

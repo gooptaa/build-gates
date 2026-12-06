@@ -30,6 +30,11 @@ example: [Webpack](examples/webpack/README.md),
 `onwarn: failOnUnresolvedImport` from `build-gates/rollup`, and esbuild needs
 `bundle: true`.
 
+Tests run against code compiled for the target, too: Vitest 5 through the Vite
+plugin, and Jest 30 through `build-gates/jest`, which runs before `babel-jest`,
+`@swc/jest`, or another transformer
+([example](examples/jest/README.md)).
+
 ## Webpack quick start
 
 ```js

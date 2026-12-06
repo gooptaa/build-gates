@@ -1,16 +1,9 @@
-const { basename } = require('node:path');
+// Transpiles the fixture's TypeScript for Jest, as ts-jest or babel-jest
+// would. It knows nothing about Build Gates: build-gates/jest runs it after
+// compiling, and the omitted and skipped cases run it alone.
 const ts = require('typescript');
-const { compileFixture, resolveFixture, transpile } = require('./transform.cjs');
+const { transpile } = require('./transform.cjs');
 
-exports.createTransformer = ({ mode, root, target, config }) => {
-  const resolution = mode === 'omitted' ? undefined : resolveFixture({ root, target, config });
-  return {
-    process(source, filename, { supportsStaticESM }) {
-      const code = mode === 'configured' && basename(filename) === 'flags.ts'
-        ? compileFixture(source, filename, resolution).code
-        : source;
-      const format = supportsStaticESM ? ts.ModuleKind.ESNext : ts.ModuleKind.CommonJS;
-      return { code: transpile(code, filename, format) };
-    },
-  };
-};
+exports.process = (source, filename, { supportsStaticESM }) => ({
+  code: transpile(source, filename, supportsStaticESM ? ts.ModuleKind.ESNext : ts.ModuleKind.CommonJS),
+});

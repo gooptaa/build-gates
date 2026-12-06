@@ -110,6 +110,26 @@ function otherModuleReferences(ast) {
 }
 
 /**
+ * Whether a module refers to the compile-time API: an import, re-export,
+ * dynamic import, require, or import-equals of it, not just a mention in a
+ * comment or string. A module that cannot be parsed counts as referring to it.
+ *
+ * @param {string} source
+ * @param {string} filename
+ */
+export function referencesCompileTime(source, filename) {
+  if (!source.includes(COMPILE_TIME_SPECIFIER)) return false;
+  let ast;
+  try {
+    ast = parseModule(source, filename);
+  } catch {
+    return true;
+  }
+  return ast.program.body.some(node => node.type === 'ImportDeclaration'
+    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).length > 0;
+}
+
+/**
  * Replace each `env('NAME')` call imported from `build-gates/compile-time`
  * with `true` when NAME is the target and `false` otherwise, and remove the
  * compile-time imports.

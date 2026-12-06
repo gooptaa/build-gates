@@ -13,6 +13,8 @@
     "config.d.ts",
     "esbuild.js",
     "esbuild.d.ts",
+    "jest.js",
+    "jest.d.ts",
     "plugin-core.js",
     "rollup.js",
     "rollup.d.ts",
@@ -43,6 +45,10 @@
       "types": "./esbuild.d.ts",
       "default": "./esbuild.js"
     },
+    "./jest": {
+      "types": "./jest.d.ts",
+      "default": "./jest.js"
+    },
     "./rollup": {
       "types": "./rollup.d.ts",
       "default": "./rollup.js"
@@ -62,12 +68,16 @@
   },
   "peerDependencies": {
     "esbuild": "^0.28.2",
+    "jest": "^30.5.2",
     "rollup": "^4.69.3",
     "vite": "^8.4.1",
     "webpack": "^5.113.0"
   },
   "peerDependenciesMeta": {
     "esbuild": {
+      "optional": true
+    },
+    "jest": {
       "optional": true
     },
     "rollup": {
