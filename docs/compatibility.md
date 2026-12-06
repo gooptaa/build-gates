@@ -181,6 +181,11 @@ Findings from adding Vitest:
   config. It now adds it after `buildStart`. No check fails without this on
   macOS, where the watcher already reports changes in the directory above the
   root, so it is not yet shown to be needed.
+- **A recreated config was missed on Linux.** There the watcher stops
+  watching a deleted file outside the watched root, so recreating the config
+  triggered nothing. The plugin now adds the config path again when it is
+  deleted, which watches for it to reappear. CI on Linux caught this; macOS
+  does not show it.
 
 Browser mode, other test environments (`jsdom`, `happy-dom`), TypeScript
 sources, coverage, and other Vitest versions are not yet tested.

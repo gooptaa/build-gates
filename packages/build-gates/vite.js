@@ -55,7 +55,11 @@ export function buildGates(options = {}) {
       // config.
       const configEvents = new Set(['change', 'unlink', 'add']);
       watcher.on('all', (event, file) => {
-        if (!vitest || !configEvents.has(event) || file !== getState().configFile) return;
+        if (!configEvents.has(event) || file !== getState().configFile) return;
+        // On Linux the watcher drops a deleted file outside the watched root.
+        // Adding the missing path again watches for it to be recreated.
+        if (event === 'unlink') watcher.add(file);
+        if (!vitest) return;
         for (const id of compiled) watcher.emit('change', id.split('?', 1)[0]);
       });
     },
