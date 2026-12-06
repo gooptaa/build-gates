@@ -30,27 +30,18 @@ function toMatcher(condition, name) {
 }
 
 /**
- * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} options
- * @param {{ name: string }} host
+ * The resolution state one plugin instance shares across builds: a fresh
+ * resolve per build, a content-hash check before compiling, and an error when
+ * the target changes mid-session.
+ *
+ * @param {{ target?: string, config?: string }} options
  */
-export function createPlugin(options, { name }) {
-  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-    throw new TypeError('Build Gates plugin options must be an object.');
-  }
-  const unknown = Object.keys(options).filter(key => !optionKeys.has(key));
-  if (unknown.length > 0) {
-    throw new TypeError(`Unknown Build Gates plugin options: ${unknown.join(', ')}.`);
-  }
-  const { target, config } = options;
-  const include = toMatcher(options.include ?? defaults.include, 'include');
-  const exclude = toMatcher(options.exclude ?? defaults.exclude, 'exclude');
-
+export function createSession({ target, config }) {
   // { resolution, configFile, fingerprint } after a successful resolution,
   // otherwise { error, configFile, fingerprint } with the last known config
   // file. The fingerprint is the config's content hash when it was read.
   let state = {};
   const context = { cwd: process.cwd() };
-  const compiled = new Set();
   let inflight;
 
   async function resolveNow() {
@@ -86,6 +77,40 @@ export function createPlugin(options, { name }) {
     if (state.configFile && fingerprint(state.configFile) !== state.fingerprint) await refresh();
   }
 
+  return { context, refresh, ensureCurrent, getState: () => state };
+}
+
+/**
+ * Validate plugin options and build the include and exclude matchers, which
+ * test a module path without its query.
+ *
+ * @param {unknown} options
+ */
+export function parseOptions(options) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('Build Gates plugin options must be an object.');
+  }
+  const unknown = Object.keys(options).filter(key => !optionKeys.has(key));
+  if (unknown.length > 0) {
+    throw new TypeError(`Unknown Build Gates plugin options: ${unknown.join(', ')}.`);
+  }
+  return {
+    target: options.target,
+    config: options.config,
+    include: toMatcher(options.include ?? defaults.include, 'include'),
+    exclude: toMatcher(options.exclude ?? defaults.exclude, 'exclude'),
+  };
+}
+
+/**
+ * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} options
+ * @param {{ name: string }} host
+ */
+export function createPlugin(options, { name }) {
+  const { target, config, include, exclude } = parseOptions(options);
+  const { context, refresh, ensureCurrent, getState } = createSession({ target, config });
+  const compiled = new Set();
+
   const plugin = {
     name,
 
@@ -93,6 +118,7 @@ export function createPlugin(options, { name }) {
     // before transforming anything if the config or target is invalid.
     async buildStart() {
       await refresh();
+      const state = getState();
       if (state.configFile) this.addWatchFile(state.configFile);
       if (state.error) this.error(state.error);
     },
@@ -117,6 +143,7 @@ export function createPlugin(options, { name }) {
 
       compiled.add(id);
       await ensureCurrent();
+      const state = getState();
       // Modules that use Build Gates depend on the config: editing it rebuilds them.
       if (state.configFile) this.addWatchFile(state.configFile);
       if (state.error) this.error(state.error);
@@ -140,9 +167,9 @@ export function createPlugin(options, { name }) {
     // null otherwise, so later plugins can still request recompilation.
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
-      return cacheKey !== undefined && cacheKey !== state.resolution?.cacheKey ? true : null;
+      return cacheKey !== undefined && cacheKey !== getState().resolution?.cacheKey ? true : null;
     },
   };
 
-  return { plugin, context, refresh, compiled, getState: () => state };
+  return { plugin, context, refresh, compiled, getState };
 }

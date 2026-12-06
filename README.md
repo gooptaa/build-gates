@@ -22,11 +22,13 @@ Node version in `.nvmrc`, then run `npm ci` and `npm test` to reproduce it.
 
 ## Supported hosts
 
-Webpack 5, Rollup 4, and Vite 8 are supported in the profiles listed in the
-[compatibility record](docs/compatibility.md). Each has a runnable example:
-[Webpack](examples/webpack/README.md), [Rollup](examples/rollup/README.md), and
-[Vite](examples/vite/README.md). Rollup also needs
-`onwarn: failOnUnresolvedImport` from `build-gates/rollup`.
+Webpack 5, Rollup 4, Vite 8, and esbuild 0.28 are supported in the profiles
+listed in the [compatibility record](docs/compatibility.md). Each has a runnable
+example: [Webpack](examples/webpack/README.md),
+[Rollup](examples/rollup/README.md), [Vite](examples/vite/README.md), and
+[esbuild](examples/esbuild/README.md). Rollup also needs
+`onwarn: failOnUnresolvedImport` from `build-gates/rollup`, and esbuild needs
+`bundle: true`.
 
 ## Webpack quick start
 

@@ -10,12 +10,13 @@
   ],
   "scripts": {
     "build": "node scripts/build-package.mjs",
-    "test": "npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite",
+    "test": "npm run build && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
     "test:rollup": "node fixtures/consumer/rollup/check.mjs",
-    "test:vite": "node fixtures/consumer/vite/check.mjs"
+    "test:vite": "node fixtures/consumer/vite/check.mjs",
+    "test:esbuild": "node fixtures/consumer/esbuild/check.mjs"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
