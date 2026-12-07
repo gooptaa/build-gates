@@ -163,12 +163,14 @@ scope is held. Versions go `0.1.0-alpha.N` (dist-tag `alpha`), then
 packs a reproducible tarball and checks its file list, every consumer check
 can install a tarball or a published version through `BUILD_GATES_PACKAGE`,
 and `.github/workflows/release.yml` tests the tarball on the full matrix,
-publishes it with npm trusted publishing and provenance, and tests it again
-from the registry. See [ADR 0011](adr/0011-release-and-distribution.md) and
+stages it with npm trusted publishing and provenance for a maintainer to
+approve with 2FA, and tests it again from the registry. See [ADR 0011](adr/0011-release-and-distribution.md) and
 [releasing](releasing.md).
 
-Remaining: the maintainer publishes `0.1.0-alpha.0` and configures the
-trusted publisher, the workflow publishes `0.1.0-alpha.1`, and then the beta.
+`0.1.0-alpha.0` is published, byte for byte the tarball the matrix tested,
+and the release workflow's verify job passed against the registry copy.
+Remaining: the maintainer configures the stage-only trusted publisher, the
+workflow stages `0.1.0-alpha.1` for approval, and then the beta.
 
 ## After the beta
 

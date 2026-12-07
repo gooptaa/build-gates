@@ -1,7 +1,8 @@
 # Publishes build-gates to npm when a version tag is pushed (ADR 0011,
 # docs/releasing.md). The tarball is packed once, tested by the full CI
-# matrix, published as tested with npm trusted publishing and provenance, and
-# then installed back from the registry and tested again.
+# matrix, and staged as tested with npm trusted publishing and provenance. A
+# maintainer approves the staged version with 2FA, which publishes it; the
+# workflow then installs it back from the registry and tests it again.
 name: Release
 
 on:
@@ -77,7 +78,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      # Trusted publishing needs npm 11.5.1 or later; .nvmrc's Node ships one.
+      # Staged publishing needs npm 11.15.0 or later; .nvmrc's Node ships one.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
@@ -87,9 +88,11 @@ jobs:
           name: build-gates-tarball
           path: ${{ runner.temp }}/package
       # No install step: nothing runs here but npm publishing the tested tarball.
-      # A version already on the registry with the same bytes is left as it is,
-      # so a version published by hand (docs/releasing.md) is still verified.
-      - name: Publish
+      # The trusted publisher allows only staging: the version is public once a
+      # maintainer approves it with 2FA. A version already on the registry with
+      # the same bytes is left as it is, so a version published by hand
+      # (docs/releasing.md) is still verified.
+      - name: Stage
         env:
           TARBALL: ${{ runner.temp }}/package/${{ needs.pack.outputs.tarball }}
           DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
@@ -104,12 +107,15 @@ jobs:
             echo "::error::$PACKAGE is already published with a different tarball ($published)."
             exit 1
           fi
-          npm publish "$TARBALL" --tag "$DIST_TAG" --access public
+          npm stage publish "$TARBALL" --tag "$DIST_TAG" --access public --provenance
+          echo "::notice::Staged $PACKAGE for $DIST_TAG. Approve it with 2FA in the Staged Packages tab on npmjs.com, or with npm stage approve."
 
   verify:
     needs: [pack, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Up to two hours for the maintainer to approve the staged version. After
+    # that, approve it and re-run this job.
+    timeout-minutes: 150
     env:
       PACKAGE: build-gates@${{ needs.pack.outputs.version }}
       INTEGRITY: ${{ needs.pack.outputs.integrity }}
@@ -122,13 +128,18 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Wait for the registry to serve the published tarball
+      - name: Wait for approval and the registry to serve the tarball
+        timeout-minutes: 125
         run: |
-          for attempt in $(seq 30); do
+          for attempt in $(seq 120); do
             published=$(npm view "$PACKAGE" dist.integrity 2>/dev/null || true)
             if [ "$published" = "$INTEGRITY" ]; then exit 0; fi
-            echo "Attempt $attempt: the registry has '${published}', waiting for $INTEGRITY"
-            sleep 20
+            if [ -n "$published" ]; then
+              echo "::error::The registry serves $PACKAGE with a different tarball ($published)."
+              exit 1
+            fi
+            echo "Attempt $attempt: $PACKAGE is not public yet; approve the staged version."
+            sleep 60
           done
           exit 1
       # Every consumer check, installing the published package from the registry.

@@ -24,7 +24,7 @@
     "test:browser": "node fixtures/browser/check.mjs",
     "test:cli": "node fixtures/consumer/cli/check.mjs",
     "test:optimizer": "node fixtures/consumer/optimizer/check.mjs",
-    "test:release": "node scripts/check-release.mjs"
+    "test:release": "node scripts/check-workflows.mjs && node scripts/check-release.mjs"
   },
   "devDependencies": {
     "@babel/core": "8.1.5",
