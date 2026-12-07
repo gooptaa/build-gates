@@ -108,7 +108,7 @@ jobs:
             exit 1
           fi
           npm stage publish "$TARBALL" --tag "$DIST_TAG" --access public --provenance
-          echo "::notice::Staged $PACKAGE for $DIST_TAG. Approve it with 2FA in the Staged Packages tab on npmjs.com, or with npm stage approve.
+          echo "::notice::Staged $PACKAGE for $DIST_TAG. Approve it with 2FA in the Staged Packages tab on npmjs.com, or with npm stage approve."
 
   verify:
     needs: [pack, publish]

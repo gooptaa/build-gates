@@ -416,7 +416,8 @@ Every consumer check installs `build-gates` from a tarball packed by
 any other file is included. Packing the same sources twice gives the same
 integrity hash. `npm run test:release` runs the release workflow's script
 steps on every change: the tag and version check, and packing twice into a
-directory that does not exist yet, to the same integrity. With `BUILD_GATES_PACKAGE` set to the release candidate, the
+directory that does not exist yet, to the same integrity. It also checks
+every `run:` script in the workflows with `bash -n`. With `BUILD_GATES_PACKAGE` set to the release candidate, the
 whole suite and the browser checks pass against it; a tarball with an added
 `.env` fails with `unexpected files: .env`, and an unpublished version fails
 with `E404`. The release workflow runs the CI matrix against the tarball it
