@@ -2,7 +2,7 @@
 // set installed, so a run is never labeled with versions it did not use.
 import { fileURLToPath } from 'node:url';
 
-import { assertHostVersions, hostNames, hostSetName, hosts } from '../fixtures/consumer/hosts.mjs';
+import { assertHostVersions, hostSetName, hosts, workspaceHostNames } from '../fixtures/consumer/hosts.mjs';
 
-assertHostVersions(hostNames, fileURLToPath(new URL('../', import.meta.url)));
-console.log(`Hosts (${hostSetName}): ${hostNames.map(name => `${name}@${hosts[name]}`).join(', ')}; Node ${process.version}`);
+assertHostVersions(workspaceHostNames, fileURLToPath(new URL('../', import.meta.url)));
+console.log(`Hosts (${hostSetName}): ${workspaceHostNames.map(name => `${name}@${hosts[name]}`).join(', ')}; Node ${process.version}; the ESLint check installs eslint@${hosts.eslint}`);

@@ -47,7 +47,11 @@ version, so a run cannot be labeled with versions it did not use.
 
 The oldest set is installed with `--legacy-peer-deps`: each host's floor is
 tested on its own, but they share one workspace, where Vite 8.0.0's optional
-peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0.
+peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0. ESLint is not
+installed into the workspace, which never runs it: in that install, ESLint
+9.0.0 hoists `ajv` 6, which Webpack 5.101.0's `ajv-keywords` then resolves in
+place of `ajv` 8. The ESLint check installs the selected ESLint in its own
+consumer and asserts its version.
 
 **Vitest** runs the Vite plugin, and is an optional peer so that its tested
 range is declared, and checked by `build-gates doctor`. npm 10.9.0 and 10.9.9,

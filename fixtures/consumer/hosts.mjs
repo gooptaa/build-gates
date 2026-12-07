@@ -15,6 +15,14 @@ const { oldest } = readJson(fileURLToPath(new URL('./hosts.json', import.meta.ur
 /** The hosts whose versions vary between sets. */
 export const hostNames = Object.keys(oldest);
 
+/**
+ * The hosts the workspace itself runs, and so installs and checks. Only the
+ * ESLint consumer check runs ESLint, in its own install: ESLint 9.0.0 in the
+ * shared workspace hoists ajv 6, which Webpack's ajv-keywords then resolves
+ * in place of the ajv 8 it needs.
+ */
+export const workspaceHostNames = hostNames.filter(name => name !== 'eslint');
+
 export const hostSets = {
   newest: Object.fromEntries(hostNames.map(name => [name, devDependencies[name]])),
   oldest,
