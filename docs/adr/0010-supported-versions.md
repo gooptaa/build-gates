@@ -36,6 +36,7 @@ pass with, and ends at its next major:
 | Vitest | `^5.1.2` | 5.1.2 | 5.1.2 | npm 10.9, the npm of Node 22, crashes installing any earlier Vitest 5 release. |
 | esbuild | `^0.28.0` | 0.28.0 | 0.28.2 | First release of the minor, which esbuild treats as breaking. |
 | Jest | `^30.2.0` | 30.2.0 | 30.5.2 | babel-jest supports Babel 8, which the Jest profiles use, from 30.2.0. |
+| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0 | 10.16.0 | First release of the major, where flat config became the default (ADR 0012). |
 
 The newest set is the root `devDependencies` and lockfile. The oldest set is
 `fixtures/consumer/hosts.json`, installed with

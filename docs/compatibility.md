@@ -49,6 +49,7 @@ check passes on the whole matrix.
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
+| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.16.0 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -293,6 +294,25 @@ script and the esbuild API. Every build writes to a fresh output file.
 Other `onLoad` plugins beyond the ordering check and other esbuild versions
 are not yet tested. The [contract checks](#contract-checks) cover TypeScript,
 TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
+
+## ESLint plugin
+
+`npm run test:eslint` packs `build-gates`, installs it with ESLint (9.0.0 or
+10.16.0) and `@typescript-eslint/parser` 8.75.0 into a copy of
+[examples/eslint](../examples/eslint/README.md), and lints it (ADR 0012).
+
+| Case | Result |
+| --- | --- |
+| The example, with the `eslint` command | No problems. Cases with problems exit non-zero. |
+| Compiler diagnostics, JavaScript and TypeScript | `BG101` and `BG102` at the compiler's line and column, with its message, through an aliased import. |
+| Nested gates | Always-false calls under `if`, `else`, `?:`, `&&`, `\|\|`, `!`, and TypeScript `as`; always-true calls, including one naming every environment. Calls inside code no target reaches are not reported again. Conditions with non-gate parts narrow nothing. |
+| Config | The `build-gates.config` setting selects another config. A missing config is one `BG004` on the import, and the nesting rules report nothing. |
+| A file that only mentions the specifier | No problems. |
+
+Each nesting case was checked against a deliberately broken analysis (no
+negation, a too-wide `\|\|`, `else` treated as `if`, no TypeScript
+unwrapping, reports inside unreachable code, unknown conditions treated as
+false): every one fails the check.
 
 ## Browser checks
 

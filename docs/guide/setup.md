@@ -156,5 +156,10 @@ configured environment, so it would accept an E2 build in an E3 deployment.
 
 The manifest contains no timestamps, so the same build produces the same file.
 
+## ESLint (optional)
+
+`build-gates/eslint` reports the same problems in your editor, and gates that
+can never be true. See [the ESLint plugin](eslint.md).
+
 Next: [what Build Gates does to your code](semantics.md), and
 [errors](errors.md).

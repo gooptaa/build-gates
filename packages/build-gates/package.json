@@ -11,6 +11,7 @@
     "rollup-plugin",
     "vite-plugin",
     "esbuild-plugin",
+    "eslint-plugin",
     "jest",
     "dead-code-elimination"
   ],
@@ -36,6 +37,8 @@
     "compile-time.d.ts",
     "config.js",
     "config.d.ts",
+    "eslint.js",
+    "eslint.d.ts",
     "esbuild.js",
     "esbuild.d.ts",
     "jest.js",
@@ -62,6 +65,10 @@
     "./config": {
       "types": "./config.d.ts",
       "default": "./config.js"
+    },
+    "./eslint": {
+      "types": "./eslint.d.ts",
+      "default": "./eslint.js"
     },
     "./webpack": {
       "types": "./webpack.d.ts",
@@ -94,6 +101,7 @@
   },
   "peerDependencies": {
     "esbuild": "^0.28.0",
+    "eslint": "^9.0.0 || ^10.0.0",
     "jest": "^30.2.0",
     "rollup": "^4.0.0",
     "vite": "^8.0.0",
@@ -102,6 +110,9 @@
   },
   "peerDependenciesMeta": {
     "esbuild": {
+      "optional": true
+    },
+    "eslint": {
       "optional": true
     },
     "jest": {

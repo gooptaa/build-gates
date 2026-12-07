@@ -13,6 +13,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   build, the same as `env('DEV') || env('QA')`. Each name must be a configured
   environment, and naming one twice fails with `BG101`.
   ([#18](https://github.com/gooptaa/build-gates/issues/18))
+- `build-gates/eslint`, an optional ESLint 9 and 10 plugin: `valid-gates`
+  reports what the compiler would reject, and `no-unreachable-gate` and
+  `no-redundant-gate` report `env()` calls that the gates around them make
+  always false or always true.
+  ([#20](https://github.com/gooptaa/build-gates/issues/20))
 
 ## 0.1.0-alpha.1
 

@@ -27,3 +27,5 @@ evidence. Mark superseded decisions and link to their replacements.
 - [ADR 0011](0011-release-and-distribution.md) records the package name, the
   version channels, the tarball checks, and the trusted-publishing release
   workflow.
+- [ADR 0012](0012-eslint-plugin.md) records the optional ESLint plugin, its
+  rules, and the nesting analysis.
