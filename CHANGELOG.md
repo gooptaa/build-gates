@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+## 0.1.0-alpha.1
+
+No changes to the package's code. The first version released through the
+release workflow: staged by npm trusted publishing, approved with two-factor
+authentication, and published with provenance.
+
 ## 0.1.0-alpha.0
 
 The first published version: `npm install --save-dev build-gates@alpha`.
