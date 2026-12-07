@@ -51,6 +51,7 @@ no runtime module.
 | Vite and Vitest | `build-gates/vite` | Vite 8.x, Vitest 5.1.2 and later 5.x |
 | esbuild | `build-gates/esbuild` | 0.28.x |
 | Jest | `build-gates/jest` | 30.2 and later 30.x |
+| ESLint (optional) | `build-gates/eslint` | 9.x and 10.x, flat config |
 
 Node `^22.18.0 || ^24.11.0`. The package also installs a `build-gates` command
 that validates sources for every target, runs a command once per target,
@@ -59,6 +60,7 @@ diagnoses setup problems, and verifies build manifests.
 - [Setup for each tool](https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md)
 - [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
 - [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
+- [ESLint plugin](https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md)
 - [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)
 
 Licensed under the Apache License 2.0.

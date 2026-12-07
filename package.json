@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build-package.mjs",
     "hosts:install": "node scripts/install-hosts.mjs",
-    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:optimizer",
+    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:optimizer && npm run test:eslint",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
@@ -24,6 +24,7 @@
     "test:browser": "node fixtures/browser/check.mjs",
     "test:cli": "node fixtures/consumer/cli/check.mjs",
     "test:optimizer": "node fixtures/consumer/optimizer/check.mjs",
+    "test:eslint": "node fixtures/consumer/eslint/check.mjs",
     "test:release": "node scripts/check-workflows.mjs && node scripts/check-release.mjs"
   },
   "devDependencies": {
@@ -35,7 +36,9 @@
     "@rollup/plugin-typescript": "12.3.1",
     "@swc/core": "1.16.30",
     "@swc/jest": "0.2.39",
+    "@typescript-eslint/parser": "8.75.0",
     "esbuild": "0.28.2",
+    "eslint": "10.16.0",
     "jest": "30.5.2",
     "playwright": "1.65.2",
     "rollup": "4.70.0",

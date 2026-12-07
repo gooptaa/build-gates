@@ -1,0 +1,157 @@
+// Evidence for build-gates/eslint (ADR 0012). Installs the packed package and
+// ESLint into a copy of examples/eslint, lints it with the eslint command, and
+// lints cases through ESLint's API: compiler diagnostics in JavaScript and
+// TypeScript, gates that nesting makes always false or always true, config
+// discovery and the config setting.
+import assert from 'node:assert/strict';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { installedVersion, spec } from '../hosts.mjs';
+
+const root = await createRoot('eslint');
+const run = runIn(root, cleanEnv());
+
+/** The 1-based line and column of the first match of `pattern`. */
+function at(text, pattern) {
+  const index = text.indexOf(pattern);
+  assert.ok(index >= 0, pattern);
+  const lines = text.slice(0, index).split('\n');
+  return [lines.length, lines.at(-1).length + 1];
+}
+
+const jsCases = `import { env as gate } from 'build-gates/compile-time';
+
+export const unknown = gate('PROD', 'QA ');
+export const dynamic = gate(process.env.NAME);
+if (gate('DEV')) {
+  if (gate('PROD')) console.log('never in a DEV build');
+  if (gate('DEV', 'QA')) console.log('always in a DEV build');
+  if (!gate('QA')) console.log('negated');
+}
+export const both = gate('DEV') && gate('QA');
+export const either = gate('DEV', 'QA') || gate('QA');
+export const reachable = gate('DEV') || gate('DEV', 'STAGING');
+export const every = gate('DEV', 'QA', 'STAGING', 'PROD');
+export const mixed = gate('DEV') && process.env.ADMIN ? gate('PROD') : gate('QA');
+export const unrelated = process.env.ADMIN ? gate('DEV') : gate('QA');
+if (gate('PROD')) {
+  if (gate('DEV')) {
+    gate('QA');
+  }
+}
+if (!gate('DEV')) {
+  gate('DEV');
+}
+if (gate('DEV') || gate('QA')) {
+  console.log('DEV or QA');
+} else {
+  gate('QA');
+}
+`;
+
+const tsCases = `import { env } from 'build-gates/compile-time';
+
+export function flow(admin: boolean): string {
+  if ((env('DEV', 'QA') as boolean) && admin) {
+    const label: string = env('STAGING') ? 'staging' : 'test';
+    return label;
+  }
+  return env('PROD', 'PROD') ? 'prod' : 'other';
+}
+`;
+
+const clean = `// Mentions build-gates/compile-time without importing it.
+export const gate = (name) => name === 'DEV';
+`;
+
+try {
+  await prepareConsumer({
+    root, run, example: 'eslint',
+    files: ['src', 'build-gates.config.js', 'eslint.config.js'],
+    packages: [spec('eslint'), '@typescript-eslint/parser@8.75.0', 'typescript@6.0.3'],
+  });
+  const eslintVersion = installedVersion('eslint', root);
+  const require = createRequire(join(root, 'package.json'));
+  const eslintBin = join(root, 'node_modules/eslint/bin/eslint.js');
+
+  // The example lints clean with the eslint command.
+  run([eslintBin, '.']);
+
+  const config = await readFile(join(root, 'eslint.config.js'), 'utf8');
+  await writeFile(join(root, 'eslint.config.js'), config.replace('export default [', `import parser from '@typescript-eslint/parser';
+
+export default [
+  { files: ['**/*.ts'], languageOptions: { parser } },`));
+  await mkdir(join(root, 'cases'));
+  await writeFile(join(root, 'cases/gates.js'), jsCases);
+  await writeFile(join(root, 'cases/gates.ts'), tsCases);
+  await writeFile(join(root, 'cases/clean.js'), clean);
+
+  // The eslint command fails on the cases.
+  run([eslintBin, 'cases'], { fails: /build-gates\/no-unreachable-gate/ });
+
+  const { ESLint } = await import(pathToFileURL(require.resolve('eslint')).href);
+  const lint = async (file, options = {}) => {
+    const [result] = await new ESLint({ cwd: root, ...options }).lintFiles([file]);
+    return result.messages.map(({ ruleId, line, column, message }) => [ruleId, line, column, message]);
+  };
+  const expect = (text, ruleId, pattern, message) => [ruleId, ...at(text, pattern), message];
+
+  assert.deepEqual(await lint('cases/gates.js'), [
+    expect(jsCases, 'build-gates/valid-gates', "'QA '",
+      '[BG102] "QA " is not a configured environment. Configured: "DEV", "QA", "STAGING", "PROD".'),
+    expect(jsCases, 'build-gates/valid-gates', 'gate(process.env.NAME)',
+      '[BG101] gate() takes one or more string literal arguments; found `gate(process.env.NAME)`.'),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('PROD')) console",
+      "gate('PROD') is always false here: this code is built for only \"DEV\"."),
+    expect(jsCases, 'build-gates/no-redundant-gate', "gate('DEV', 'QA'))",
+      "gate('DEV', 'QA') is always true here: this code is built for only \"DEV\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('QA')) console",
+      "gate('QA') is always false here: this code is built for only \"DEV\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('QA');\nexport const either",
+      "gate('QA') is always false here: this code is built for only \"DEV\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('QA');\nexport const reachable",
+      "gate('QA') is always false here: this code is built for only \"STAGING\", \"PROD\"."),
+    expect(jsCases, 'build-gates/no-redundant-gate', "gate('DEV', 'QA', 'STAGING', 'PROD')",
+      "gate('DEV', 'QA', 'STAGING', 'PROD') is always true here: this code is built for every configured environment."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('PROD') : gate('QA')",
+      "gate('PROD') is always false here: this code is built for only \"DEV\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('DEV')) {\n    gate",
+      "gate('DEV') is always false here: this code is built for only \"PROD\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('DEV');\n}",
+      "gate('DEV') is always false here: this code is built for only \"QA\", \"STAGING\", \"PROD\"."),
+    expect(jsCases, 'build-gates/no-unreachable-gate', "gate('QA');\n}",
+      "gate('QA') is always false here: this code is built for only \"STAGING\", \"PROD\"."),
+  ].sort((a, b) => a[1] - b[1] || a[2] - b[2]));
+
+  assert.deepEqual(await lint('cases/gates.ts'), [
+    expect(tsCases, 'build-gates/no-unreachable-gate', "env('STAGING')",
+      "env('STAGING') is always false here: this code is built for only \"DEV\", \"QA\"."),
+    expect(tsCases, 'build-gates/valid-gates', "env('PROD', 'PROD')",
+      '[BG101] env() names "PROD" more than once; found `env(\'PROD\', \'PROD\')`.'),
+  ]);
+  assert.deepEqual(await lint('cases/clean.js'), []);
+
+  // The config setting selects another config; a fifth environment means
+  // naming four is no longer always true.
+  await writeFile(join(root, 'five.config.mjs'),
+    "export default { environments: ['DEV', 'QA', 'STAGING', 'PROD', 'LOCAL'] };");
+  const five = await lint('cases/gates.js', { overrideConfig: { settings: { 'build-gates': { config: 'five.config.mjs' } } } });
+  assert.ok(!five.some(([, , , message]) => message.includes('every configured environment')), JSON.stringify(five));
+  assert.ok(five.some(([, , , message]) => message.includes('Configured: "DEV", "QA", "STAGING", "PROD", "LOCAL"')));
+
+  // A missing config is one BG004 on the compile-time import; the nesting
+  // rules, which need the environments, report nothing.
+  const missing = await lint('cases/gates.js', { overrideConfig: { settings: { 'build-gates': { config: 'missing.config.js' } } } });
+  assert.equal(missing.length, 1, JSON.stringify(missing));
+  assert.deepEqual(missing[0].slice(0, 3), ['build-gates/valid-gates', 1, 1]);
+  assert.match(missing[0][3], /^\[BG004\] /);
+
+  console.log(`ESLint ${eslintVersion}: the example lints clean; compiler diagnostics, unreachable and redundant gates, and config selection reported as expected`);
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

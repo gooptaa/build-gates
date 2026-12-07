@@ -1,0 +1,12 @@
+{
+  "name": "build-gates-example-eslint",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "build-gates": "file:../../packages/build-gates",
+    "eslint": "10.16.0"
+  }
+}

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const name = process.argv[2] ?? 'newest';
 process.env.BUILD_GATES_HOSTS = name;
-const { hostNames, hosts, assertHostVersions } = await import('../fixtures/consumer/hosts.mjs');
+const { workspaceHostNames: hostNames, hosts, assertHostVersions } = await import('../fixtures/consumer/hosts.mjs');
 const repo = fileURLToPath(new URL('../', import.meta.url));
 
 const npm = process.env.npm_execpath;

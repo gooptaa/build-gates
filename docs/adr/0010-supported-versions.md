@@ -36,6 +36,7 @@ pass with, and ends at its next major:
 | Vitest | `^5.1.2` | 5.1.2 | 5.1.2 | npm 10.9, the npm of Node 22, crashes installing any earlier Vitest 5 release. |
 | esbuild | `^0.28.0` | 0.28.0 | 0.28.2 | First release of the minor, which esbuild treats as breaking. |
 | Jest | `^30.2.0` | 30.2.0 | 30.5.2 | babel-jest supports Babel 8, which the Jest profiles use, from 30.2.0. |
+| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0 | 10.16.0 | First release of the major, where flat config became the default (ADR 0012). |
 
 The newest set is the root `devDependencies` and lockfile. The oldest set is
 `fixtures/consumer/hosts.json`, installed with
@@ -46,7 +47,11 @@ version, so a run cannot be labeled with versions it did not use.
 
 The oldest set is installed with `--legacy-peer-deps`: each host's floor is
 tested on its own, but they share one workspace, where Vite 8.0.0's optional
-peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0.
+peer `esbuild ^0.27.0` conflicts with esbuild 0.28.0. ESLint is not
+installed into the workspace, which never runs it: in that install, ESLint
+9.0.0 hoists `ajv` 6, which Webpack 5.101.0's `ajv-keywords` then resolves in
+place of `ajv` 8. The ESLint check installs the selected ESLint in its own
+consumer and asserts its version.
 
 **Vitest** runs the Vite plugin, and is an optional peer so that its tested
 range is declared, and checked by `build-gates doctor`. npm 10.9.0 and 10.9.9,

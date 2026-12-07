@@ -105,6 +105,7 @@ it only warns. See [errors](docs/guide/errors.md).
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
 | esbuild | 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
 | Jest | 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
+| ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
 On Node 22.18 and later 22.x, and Node 24.11 and later 24.x. CI tests the
 oldest and newest of each range; see the
@@ -118,6 +119,8 @@ oldest and newest of each range; see the
   `env()`, what your bundler removes, static imports and side effects, and
   what Build Gates cannot do.
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
+- [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
+  never be true, in your editor.
 
 ## For contributors
 
