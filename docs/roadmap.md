@@ -167,8 +167,10 @@ stages it with npm trusted publishing and provenance for a maintainer to
 approve with 2FA, and tests it again from the registry. See [ADR 0011](adr/0011-release-and-distribution.md) and
 [releasing](releasing.md).
 
-Remaining: the maintainer publishes `0.1.0-alpha.0` and configures the
-trusted publisher, the workflow publishes `0.1.0-alpha.1`, and then the beta.
+`0.1.0-alpha.0` is published, byte for byte the tarball the matrix tested,
+and the release workflow's verify job passed against the registry copy.
+Remaining: the maintainer configures the stage-only trusted publisher, the
+workflow stages `0.1.0-alpha.1` for approval, and then the beta.
 
 ## After the beta
 

@@ -35,8 +35,10 @@ npm dist-tag:
 | `0.1.0` | `latest` | What `npm install build-gates` installs. |
 
 `scripts/release-version.mjs` accepts only these shapes and chooses the
-dist-tag, so a prerelease is never published as `latest`. `1.0.0` waits for
-the API to settle in use.
+dist-tag, so the workflow never tags a prerelease `latest`. npm itself gave
+the package's first version, `0.1.0-alpha.0`, the `latest` tag, which cannot
+be removed, only moved; it moves to `0.1.0` when that is published.
+`1.0.0` waits for the API to settle in use.
 
 **The tarball.** `scripts/pack-package.mjs` packs the package as published:
 the core copied in, the repository's LICENSE added, and the file list checked

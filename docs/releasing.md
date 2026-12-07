@@ -15,6 +15,14 @@ environment can release.
 
 A version number can be published only once, ever.
 
+npm gave the first version, `0.1.0-alpha.0`, the `latest` tag, and a package
+must keep one, so a plain `npm install build-gates` installs that alpha until
+`0.1.0` is published. Prereleases do not move `latest`; to point it at a
+newer one, run `npm dist-tag add build-gates@<version> latest`.
+
+Creating the package through npm's staged publishing also left a public
+placeholder version, `0.0.0-stage`.
+
 ## Releasing a version
 
 1. On a branch from `main`, set the same version in
