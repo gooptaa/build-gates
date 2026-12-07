@@ -48,9 +48,13 @@ decorators are not enabled. Modules are parsed as ES modules when they use
   such as Webpack without `"type": "module"`, otherwise run it in sloppy mode,
   and TypeScript treats its top-level names as global. Default, namespace,
   unknown-name, and side-effect imports fail.
-- **Calls:** `env('NAME')` with exactly one string literal, or a template
-  literal without substitutions, becomes `true` when `NAME` is the target and
-  `false` otherwise. Escapes are compared by value, so `'E\u0033'` is `E3`.
+- **Calls:** `env('NAME')` with one string literal, or a template literal
+  without substitutions, becomes `true` when `NAME` is the target and `false`
+  otherwise. `env('A', 'B', ...)` with several such literals becomes `true`
+  when any of them is the target (issue #18): it is shorthand for
+  `env('A') || env('B')`, so names stay unordered. Every name must be a
+  configured environment, and naming one twice fails. Escapes are compared by
+  value, so `'E\u0033'` is `E3`.
   The literal is padded with a space when an adjacent character could join it
   into one token, as in `env('E3')in obj`.
 - **References:** references are resolved through lexical scope. Shadowing
@@ -79,7 +83,7 @@ module with any problem produces no output.
 
 | Code | Meaning |
 | --- | --- |
-| `BG101` | `env()` does not have exactly one string literal argument. |
+| `BG101` | `env()` has no arguments, a non-literal argument, or the same name twice. |
 | `BG102` | The literal is not a configured environment. |
 | `BG103` | Any unsupported use of the compile-time import or specifier. |
 | `BG104` | The module could not be parsed, or its extension is unsupported. |

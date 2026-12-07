@@ -31,6 +31,14 @@ describe('transform: predicate replacement', () => {
     assert.equal(compile("const env = (x) => x; env('E3');"), null);
   });
 
+  test('implements env(a, b, ...) as membership of the target', () => {
+    const source = `${IMPORT}export const v = [env('E2', 'E3'), env('E0', 'E1'), env(\`E1\`, 'E3',), env('E3')];`;
+    assert.equal(squash(compile(source, { target: 'E3' }).code),
+      'export const v = [true, false, true, true];');
+    assert.equal(squash(compile(source, { target: 'E1' }).code),
+      'export const v = [false, true, true, false];');
+  });
+
   test('implements env(name) === target, with no ordering between names', () => {
     const source = `${IMPORT}export const v = [env('E0'), env('E1'), env('E2'), env('E3')];`;
     assert.equal(squash(compile(source, { target: 'E2' }).code),
@@ -194,7 +202,9 @@ describe('transform: predicate replacement', () => {
 describe('transform: diagnostics', () => {
   const cases = [
     ['BG101', 'no argument', 'env()'],
-    ['BG101', 'two arguments', "env('E3', 'E2')"],
+    ['BG101', 'a variable among names', "env('E3', target)"],
+    ['BG101', 'a repeated name', "env('E2', 'E3', 'E2')"],
+    ['BG101', 'a repeated name, spelled differently', "env('E3', `E3`)"],
     ['BG101', 'a variable argument', 'env(target)'],
     ['BG101', 'a template with substitutions', 'env(`E${n}`)'],
     ['BG101', 'a spread argument', "env(...['E3'])"],
@@ -202,6 +212,7 @@ describe('transform: diagnostics', () => {
     ['BG102', 'an unknown name', "env('E99')"],
     ['BG102', 'a miscased name', "env('e3')"],
     ['BG102', 'an empty name', "env('')"],
+    ['BG102', 'an unknown name among known ones', "env('E2', 'E99')"],
     ['BG103', 'optional call', "env?.('E3')"],
     ['BG103', 'new', "new env('E3')"],
     ['BG103', 'env.call', "env.call(null, 'E3')"],
@@ -246,6 +257,12 @@ describe('transform: diagnostics', () => {
   test('allows a locally bound require', () => {
     const source = "const require = (x) => x;\nexport const m = require('build-gates/compile-time');";
     assert.equal(compile(source).code, source);
+  });
+
+  test('reports each unknown name in a multi-name call', () => {
+    const error = diagnostics(`${IMPORT}env('E98', 'E3', 'E99');`);
+    assert.deepEqual(error.diagnostics.map(({ code, column }) => [code, column]),
+      [['BG102', 5], ['BG102', 18]]);
   });
 
   test('reports every problem in source order, with 1-based columns', () => {

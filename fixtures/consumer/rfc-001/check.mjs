@@ -157,12 +157,17 @@ try {
   const tsc = require.resolve('typescript/bin/tsc');
   run([tsc, '-p', '.', '--module', 'esnext', '--moduleResolution', 'bundler']);
   run([tsc, '-p', '.', '--module', 'nodenext', '--moduleResolution', 'nodenext']);
+  // The declaration requires at least one name.
+  await writeFile(join(root, 'no-name.ts'), "import { env } from 'build-gates/compile-time';\nexport const x = env();\n");
+  run([tsc, '--ignoreConfig', '--noEmit', '--strict', '--target', 'ES2022', '--module', 'esnext', '--moduleResolution', 'bundler',
+    'no-name.ts'], { diagnostic: /no-name\.ts\(2,18\): error TS2555/ });
+  await rm(join(root, 'no-name.ts'));
   run(['--input-type=module', '-e', `import '${fixture.specifier}'`], { diagnostic: resolutionError });
   run(['--input-type=commonjs', '-e', `require('${fixture.specifier}')`], { diagnostic: resolutionError });
   const source = await readFile(join(root, 'flags.ts'), 'utf8');
   assert.ok(fixture.transpile(source, 'flags.ts').includes(fixture.specifier));
   assert.ok(fixture.transpile(source, 'flags.ts', ts.ModuleKind.CommonJS).includes(fixture.specifier));
-  console.log('TypeScript bundler and NodeNext noEmit passed; Node ESM and CJS rejected the import');
+  console.log('TypeScript bundler and NodeNext noEmit passed, env() without a name did not; Node ESM and CJS rejected the import');
   const defineConfig = 'console.log(typeof defineConfig, defineConfig({ environments: ["E0"] }).environments[0])';
   assert.equal(run(['--input-type=module', '-e',
     `import { defineConfig } from 'build-gates/config'; ${defineConfig}`]), 'function E0');

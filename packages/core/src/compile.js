@@ -225,23 +225,32 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
               `${name} can only be called directly, as ${name}('NAME'); found \`${excerpt(source, reference.parent)}\`.`);
             continue;
           }
+          // env('A') is true in an A build; env('A', 'B') in an A or a B build.
           const args = call.node.arguments;
-          const [argument] = args;
-          const literal = args.length === 1 && (argument.type === 'StringLiteral'
-            || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0));
-          if (!literal) {
+          const literal = argument => argument.type === 'StringLiteral'
+            || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
+          if (args.length === 0 || !args.every(literal)) {
             report(codes.INVALID_ARGUMENT, call.node,
-              `${name}() takes exactly one string literal argument; found \`${excerpt(source, call.node)}\`.`);
+              `${name}() takes one or more string literal arguments; found \`${excerpt(source, call.node)}\`.`);
             continue;
           }
-          const value = argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked;
-          if (!environments.includes(value)) {
+          const values = args.map(argument =>
+            (argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked));
+          const repeated = values.find((value, index) => values.indexOf(value) !== index);
+          if (repeated !== undefined) {
+            report(codes.INVALID_ARGUMENT, call.node,
+              `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call.node)}\`.`);
+            continue;
+          }
+          const unknown = args.filter((_, index) => !environments.includes(values[index]));
+          for (const argument of unknown) {
+            const value = values[args.indexOf(argument)];
             report(codes.UNKNOWN_ENVIRONMENT, argument,
               `${JSON.stringify(value)} is not a configured environment. Configured: ${
                 environments.map(env => JSON.stringify(env)).join(', ')}.`);
-            continue;
           }
-          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value === target));
+          if (unknown.length > 0) continue;
+          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, values.includes(target)));
         }
       }
     },
