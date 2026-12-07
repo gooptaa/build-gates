@@ -155,11 +155,20 @@ real build. The [guide](guide) covers setup for each host and the CLI, the
 has run, which the semantics page reports, and fails if that behavior changes
 or a module's top-level side effect is lost.
 
-## Next work package — release (RELEASE-001, RELEASE-002)
+## Release outcome (in progress)
 
-Record the package name and distribution shape in an ADR, test the published
-package in a fresh consumer, and build the beta publish pipeline with a
-changelog, provenance, and a rollback procedure.
+`build-gates` is the one published package, unscoped; the `@build-gates`
+scope is held. Versions go `0.1.0-alpha.N` (dist-tag `alpha`), then
+`0.1.0-beta.N` (`beta`), then `0.1.0` (`latest`). `scripts/pack-package.mjs`
+packs a reproducible tarball and checks its file list, every consumer check
+can install a tarball or a published version through `BUILD_GATES_PACKAGE`,
+and `.github/workflows/release.yml` tests the tarball on the full matrix,
+publishes it with npm trusted publishing and provenance, and tests it again
+from the registry. See [ADR 0011](adr/0011-release-and-distribution.md) and
+[releasing](releasing.md).
+
+Remaining: the maintainer publishes `0.1.0-alpha.0` and configures the
+trusted publisher, the workflow publishes `0.1.0-alpha.1`, and then the beta.
 
 ## After the beta
 

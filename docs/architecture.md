@@ -32,7 +32,8 @@ one package, `build-gates`, which exposes `build-gates/compile-time`,
 dependencies ([ADR 0002](adr/0002-config-and-target-resolution.md)). Workspace
 boundaries keep host dependencies out of the core. The core's source is copied
 into `build-gates` when it is packed ([ADR 0004](adr/0004-webpack-adapter.md)).
-Record the release versioning policy before the first public package release.
+The name, version channels, and release workflow are recorded in
+[ADR 0011](adr/0011-release-and-distribution.md).
 
 Start with one reproducible workspace install, one lockfile, and a root
 verification command. Run core tests and the applicable host profiles in CI.

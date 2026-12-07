@@ -1,0 +1,137 @@
+# Publishes build-gates to npm when a version tag is pushed (ADR 0011,
+# docs/releasing.md). The tarball is packed once, tested by the full CI
+# matrix, published as tested with npm trusted publishing and provenance, and
+# then installed back from the registry and tested again.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      dist-tag: ${{ steps.check.outputs.dist-tag }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check the tag, versions, and changelog
+        id: check
+        # Assignments, not echo "$(...)": a failing substitution must fail the step.
+        run: |
+          dist_tag=$(node scripts/release-version.mjs "$GITHUB_REF_NAME")
+          echo "dist-tag=$dist_tag" >> "$GITHUB_OUTPUT"
+      - name: Pack
+        id: pack
+        run: |
+          tarball=$(node scripts/pack-package.mjs "$RUNNER_TEMP/package")
+          version=$(node -p "require('./packages/build-gates/package.json').version")
+          # The registry reports this hash of the uploaded file as dist.integrity.
+          digest=$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)
+          {
+            echo "tarball=$(basename "$tarball")"
+            echo "version=$version"
+            echo "integrity=sha512-$digest"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-gates-tarball
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+
+  test:
+    needs: pack
+    uses: ./.github/workflows/ci.yml
+    with:
+      package-artifact: build-gates-tarball
+
+  publish:
+    needs: [pack, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Configure this environment's protection rules in the repository
+    # settings, and name it in npm's trusted publisher for build-gates.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Trusted publishing needs npm 11.5.1 or later; .nvmrc's Node ships one.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-gates-tarball
+          path: ${{ runner.temp }}/package
+      # No install step: nothing runs here but npm publishing the tested tarball.
+      # A version already on the registry with the same bytes is left as it is,
+      # so a version published by hand (docs/releasing.md) is still verified.
+      - name: Publish
+        env:
+          TARBALL: ${{ runner.temp }}/package/${{ needs.pack.outputs.tarball }}
+          DIST_TAG: ${{ needs.pack.outputs.dist-tag }}
+          PACKAGE: build-gates@${{ needs.pack.outputs.version }}
+          INTEGRITY: ${{ needs.pack.outputs.integrity }}
+        run: |
+          published=$(npm view "$PACKAGE" dist.integrity 2>/dev/null || true)
+          if [ "$published" = "$INTEGRITY" ]; then
+            echo "$PACKAGE is already published with this tarball."
+            exit 0
+          elif [ -n "$published" ]; then
+            echo "::error::$PACKAGE is already published with a different tarball ($published)."
+            exit 1
+          fi
+          npm publish "$TARBALL" --tag "$DIST_TAG" --access public
+
+  verify:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PACKAGE: build-gates@${{ needs.pack.outputs.version }}
+      INTEGRITY: ${{ needs.pack.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Wait for the registry to serve the published tarball
+        run: |
+          for attempt in $(seq 30); do
+            published=$(npm view "$PACKAGE" dist.integrity 2>/dev/null || true)
+            if [ "$published" = "$INTEGRITY" ]; then exit 0; fi
+            echo "Attempt $attempt: the registry has '${published}', waiting for $INTEGRITY"
+            sleep 20
+          done
+          exit 1
+      # Every consumer check, installing the published package from the registry.
+      - run: npm test
+        env:
+          BUILD_GATES_PACKAGE: ${{ env.PACKAGE }}

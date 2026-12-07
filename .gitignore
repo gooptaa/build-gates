@@ -2,3 +2,8 @@ node_modules/
 *.tgz
 packages/build-gates/vendor/
 dist/
+
+# Local secrets. Release publishing uses npm trusted publishing, not tokens.
+.env
+.env.*
+.npmrc

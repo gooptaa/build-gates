@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/trace-mapping';
 import webpack from 'webpack';
 
-import { buildPackage } from '../../../scripts/build-package.mjs';
+import { packageTarball } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -69,18 +69,9 @@ async function verifyBundle(bundle, target) {
 }
 
 async function prepareConsumer() {
-  await buildPackage();
-  const packageDir = join(root, 'package');
-  await cp(join(repo, 'packages/build-gates'), packageDir, { recursive: true });
-  await cp(join(repo, 'LICENSE'), join(packageDir, 'LICENSE'));
   const npm = process.env.npm_execpath;
   assert.ok(npm, 'Run this check using npm run test:webpack');
-  const packed = JSON.parse(run([npm, 'pack', './package', '--ignore-scripts', '--json']).stdout);
-  const files = packed[0].files.map(({ path }) => path);
-  for (const file of ['webpack.js', 'webpack-loader.js', 'vendor/core/src/compile.js', 'LICENSE']) {
-    assert.ok(files.includes(file), `packed build-gates is missing ${file}`);
-  }
-  await rm(packageDir, { recursive: true });
+  const tarball = await packageTarball(root, run);
 
   for (const name of ['src', 'build-gates.config.js', 'webpack.config.js']) {
     await cp(join(repo, 'examples/webpack', name), join(root, name), { recursive: true });
@@ -88,7 +79,7 @@ async function prepareConsumer() {
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-webpack-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
+  run([npm, 'install', `./${tarball}`, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
 
   // The example config with the plugin removed, and a development build with

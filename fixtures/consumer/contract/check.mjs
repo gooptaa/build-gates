@@ -38,7 +38,6 @@ const reports = {};
 async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite', files: ['build-gates.config.js'],
-    expectPacked: ['webpack.js', 'rollup.js', 'vite.js', 'esbuild.js'],
   });
   await cp(join(here, 'src'), join(root, 'src'), { recursive: true });
   await cp(join(here, 'tsconfig.json'), join(root, 'tsconfig.json'));

@@ -41,7 +41,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'esbuild',
     files: ['src', 'build-gates.config.js', 'build.mjs'],
-    expectPacked: ['esbuild.js', 'esbuild.d.ts', 'plugin-core.js'],
     packages: [spec('esbuild')],
   });
   const require = createRequire(join(root, 'package.json'));

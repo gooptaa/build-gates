@@ -39,7 +39,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'rollup',
     files: ['src', 'build-gates.config.js', 'rollup.config.js'],
-    expectPacked: ['rollup.js', 'plugin-core.js'],
     packages: [spec('@rollup/plugin-node-resolve')],
   });
   const variant = (name, body) => writeFile(join(root, name), [

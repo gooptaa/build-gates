@@ -24,3 +24,6 @@ evidence. Mark superseded decisions and link to their replacements.
   `manifest` option, and `build-gates report`.
 - [ADR 0010](0010-supported-versions.md) records the supported Node and host
   versions, the floors, and the CI matrix that tests them.
+- [ADR 0011](0011-release-and-distribution.md) records the package name, the
+  version channels, the tarball checks, and the trusted-publishing release
+  workflow.
