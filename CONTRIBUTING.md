@@ -38,8 +38,10 @@ runs the core unit tests (`npm run test:core`), the shared consumer fixture
 checks (`npm run test:webpack`, `npm run test:rollup`, `npm run test:vite`,
 `npm run test:esbuild`), the contract checks (`npm run test:contract`),
 which run every build profile through the same cases, and the test runner
-checks (`npm run test:vitest`, `npm run test:jest`), and the CLI check
-(`npm run test:cli`). A new supported build profile belongs in the
+checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
+(`npm run test:cli`), and the optimizer check (`npm run test:optimizer`),
+whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
+reports: update both together. A new supported build profile belongs in the
 contract table. The browser checks run separately: install Chromium
 once with `npx playwright install --only-shell chromium`, then run
 `npm run test:browser`. The fixtures pack `build-gates`, install it
