@@ -5,7 +5,7 @@
 //   node scripts/pack-package.mjs [directory]   prints the tarball's path
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,8 @@ export async function checkPackedFiles(paths) {
 /** Pack build-gates into `directory`; returns npm's description of the tarball. */
 export async function packPackage(directory) {
   await buildPackage();
+  // npm pack --pack-destination does not create the directory.
+  await mkdir(resolve(directory), { recursive: true });
   const staging = await realpath(await mkdtemp(join(tmpdir(), 'build-gates-pack-')));
   try {
     const packageDir = join(staging, 'build-gates');

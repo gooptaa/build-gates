@@ -42,6 +42,8 @@ checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
 (`npm run test:cli`), and the optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
 reports: update both together.
+`npm run test:release` runs the release workflow's packing and version
+checks, which otherwise run only when a version tag is pushed.
 `BUILD_GATES_PACKAGE` makes every consumer check install a given tarball or
 published version instead of packing the workspace; see
 [releasing](docs/releasing.md). A new supported build profile belongs in the
