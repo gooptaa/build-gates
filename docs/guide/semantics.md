@@ -17,9 +17,13 @@ if (env('E3')) startNewCheckout();
 - Import `env` by name, optionally renamed (`import { env as gate }`), or as a
   TypeScript `type` import. Default, namespace, side-effect, and other named
   imports fail with `BG103`.
-- Call it directly with exactly one string literal, or a template literal with
-  no substitutions: `env('E3')`, `` env(`E3`) ``. Anything else fails with
-  `BG101`.
+- Call it directly with one or more string literals, or template literals
+  with no substitutions: `env('E3')`, `` env(`E3`) ``. Anything else fails
+  with `BG101`.
+- Name several environments to gate code to any of them: `env('DEV', 'QA')`
+  is true in a DEV or a QA build, the same as `env('DEV') || env('QA')`.
+  Environments have no order, so there is no "QA and below": list each one.
+  Naming one twice fails with `BG101`.
 - The name must be a configured environment, matched exactly: `env('e3')` fails
   with `BG102` when the config lists `E3`.
 - Use the result like any Boolean: `if`, `&&`, `||`, ternaries, and JSX

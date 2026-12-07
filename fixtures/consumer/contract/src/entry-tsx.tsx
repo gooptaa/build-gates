@@ -22,6 +22,6 @@ function checkout(): string {
   return 'classic checkout';
 }
 
-const release = env('E0') ? 'E0' : env('E1') ? 'E1' : env('E2') ? 'E2' : 'E3';
+const release = env('E0', 'E1') ? (env('E0') ? 'E0' : 'E1') : env('E2') ? 'E2' : 'E3';
 
 console.log(<p>{release}: {checkout()}</p>);

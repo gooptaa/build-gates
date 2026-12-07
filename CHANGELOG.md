@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `env()` takes several names: `env('DEV', 'QA')` is true in a DEV or a QA
+  build, the same as `env('DEV') || env('QA')`. Each name must be a configured
+  environment, and naming one twice fails with `BG101`.
+  ([#18](https://github.com/gooptaa/build-gates/issues/18))
+
 ## 0.1.0-alpha.1
 
 No changes to the package's code. The first version released through the
