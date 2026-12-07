@@ -41,7 +41,12 @@ which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
 (`npm run test:cli`), and the optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
-reports: update both together. A new supported build profile belongs in the
+reports: update both together.
+`npm run test:release` runs the release workflow's packing and version
+checks, which otherwise run only when a version tag is pushed.
+`BUILD_GATES_PACKAGE` makes every consumer check install a given tarball or
+published version instead of packing the workspace; see
+[releasing](docs/releasing.md). A new supported build profile belongs in the
 contract table. The browser checks run separately: install Chromium
 once with `npx playwright install --only-shell chromium`, then run
 `npm run test:browser`. The fixtures pack `build-gates`, install it

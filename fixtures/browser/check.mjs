@@ -39,7 +39,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
-    expectPacked: ['vite.js', 'rollup.js', 'esbuild.js', 'webpack.js'],
   });
   // An entry that throws from a compiled branch, for source map checks.
   await writeFile(join(root, boom.file), [

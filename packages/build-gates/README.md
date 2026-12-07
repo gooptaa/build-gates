@@ -1,0 +1,64 @@
+# build-gates
+
+Compile-time environment gates for JavaScript and TypeScript.
+
+Write ordinary Boolean conditions, compile them for one target per build, and
+let your bundler remove code that cannot run. If the plugin is missing, the
+build fails instead of quietly shipping code that decides at run time.
+
+> **Alpha.** The API may change before 0.1.0. Install it with
+> `npm install --save-dev build-gates@alpha`.
+
+```js
+// build-gates.config.js
+import { defineConfig } from 'build-gates/config';
+
+export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
+```
+
+```js
+// src/checkout.js
+import { env } from 'build-gates/compile-time';
+
+export function checkout() {
+  if (env('E3')) {
+    return 'new checkout';
+  }
+  return 'classic checkout';
+}
+```
+
+```js
+// webpack.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default (env = {}) => ({
+  mode: 'production',
+  entry: './src/index.js',
+  plugins: [new BuildGatesPlugin({ target: env.target })],
+});
+```
+
+`webpack --env target=E3` builds E3, where `env('E3')` is `true` and the
+`classic checkout` branch is removed. A build without a target fails with
+`BG001`. A build without the plugin fails too: `build-gates/compile-time` has
+no runtime module.
+
+| Tool | Import | Versions |
+| --- | --- | --- |
+| Webpack | `build-gates/webpack` | 5.101 and later 5.x |
+| Rollup | `build-gates/rollup` | 4.x |
+| Vite and Vitest | `build-gates/vite` | Vite 8.x, Vitest 5.1.2 and later 5.x |
+| esbuild | `build-gates/esbuild` | 0.28.x |
+| Jest | `build-gates/jest` | 30.2 and later 30.x |
+
+Node `^22.18.0 || ^24.11.0`. The package also installs a `build-gates` command
+that validates sources for every target, runs a command once per target,
+diagnoses setup problems, and verifies build manifests.
+
+- [Setup for each tool](https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md)
+- [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
+- [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
+- [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)
+
+Licensed under the Apache License 2.0.

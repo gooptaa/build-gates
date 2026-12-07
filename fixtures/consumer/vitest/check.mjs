@@ -25,7 +25,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
-    expectPacked: ['vite.js', 'plugin-core.js'],
     packages: [spec('vite'), spec('vitest')],
   });
   vitest = join(root, 'node_modules/vitest/vitest.mjs');

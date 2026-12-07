@@ -33,7 +33,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'jest',
     files: ['src', 'build-gates.config.js', 'babel.config.json', 'jest.config.js', 'jest.swc.config.js'],
-    expectPacked: ['jest.js', 'jest.d.ts', 'plugin-core.js'],
     packages: [spec('jest'), '@babel/core@8.1.5', '@babel/preset-env@8.1.5',
       '@babel/preset-typescript@8.1.5', '@swc/core@1.16.30', '@swc/jest@0.2.39'],
   });

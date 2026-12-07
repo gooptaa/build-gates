@@ -57,7 +57,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
-    expectPacked: ['vite.js', 'plugin-core.js'],
   });
   const variant = (name, plugins) => writeFile(join(root, name), [
     "import { buildGates } from 'build-gates/vite';",

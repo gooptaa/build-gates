@@ -2,14 +2,14 @@
 // example outside the workspace.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/trace-mapping';
 
-import { buildPackage } from '../../scripts/build-package.mjs';
+import { checkPackedFiles, packPackage } from '../../scripts/pack-package.mjs';
 
 import { assertHostVersions, hostNames } from './hosts.mjs';
 
@@ -50,24 +50,43 @@ export function runIn(root, baseEnv) {
   };
 }
 
+const packageUnderTest = process.env.BUILD_GATES_PACKAGE;
+const registryIntegrity = new Map();
+
+/**
+ * Put the build-gates tarball to install into `root` and return its file
+ * name. By default the workspace is packed as it would be published. With
+ * BUILD_GATES_PACKAGE, the check installs that instead: a tarball path, such
+ * as the release candidate, or a registry spec, such as
+ * build-gates@0.1.0-alpha.0. `npm pack` fetches a registry spec, so the check
+ * installs exactly the published bytes, and its integrity is compared with
+ * the registry's.
+ */
+export async function packageTarball(root, run) {
+  const npm = process.env.npm_execpath;
+  assert.ok(npm, 'Run this check through npm run');
+  if (!packageUnderTest) return (await packPackage(root)).filename;
+  const local = /\.tgz$/.test(packageUnderTest);
+  const spec = local ? resolve(repo, packageUnderTest) : packageUnderTest;
+  const [packed] = JSON.parse(run([npm, 'pack', spec, '--json', '--prefer-online']).stdout);
+  await checkPackedFiles(packed.files.map(({ path }) => path));
+  if (!local) {
+    if (!registryIntegrity.has(spec)) {
+      registryIntegrity.set(spec, run([npm, 'view', spec, 'dist.integrity']).stdout);
+    }
+    assert.equal(packed.integrity, registryIntegrity.get(spec), `${spec} differs from the registry's tarball`);
+  }
+  return packed.filename;
+}
+
 /**
  * Pack build-gates, copy the example's files into `root`, and install the
  * tarball there with a fresh package.json, plus any `packages` the example's
  * config imports.
  */
-export async function prepareConsumer({ root, run, example, files, expectPacked = [], packages = [] }) {
-  await buildPackage();
-  const packageDir = join(root, 'package');
-  await cp(join(repo, 'packages/build-gates'), packageDir, { recursive: true });
-  await cp(join(repo, 'LICENSE'), join(packageDir, 'LICENSE'));
+export async function prepareConsumer({ root, run, example, files, packages = [] }) {
   const npm = process.env.npm_execpath;
-  assert.ok(npm, 'Run this check through npm run');
-  const packed = JSON.parse(run([npm, 'pack', './package', '--ignore-scripts', '--json']).stdout);
-  const packedFiles = packed[0].files.map(({ path }) => path);
-  for (const file of ['vendor/core/src/compile.js', 'LICENSE', ...expectPacked]) {
-    assert.ok(packedFiles.includes(file), `packed build-gates is missing ${file}`);
-  }
-  await rm(packageDir, { recursive: true });
+  const tarball = await packageTarball(root, run);
 
   for (const name of files) {
     await cp(join(repo, 'examples', example, name), join(root, name), { recursive: true });
@@ -77,7 +96,7 @@ export async function prepareConsumer({ root, run, example, files, expectPacked 
   }));
   // --engine-strict: every package, build-gates and its dependencies included,
   // must declare support for this Node, not only run on it.
-  run([npm, 'install', `./${packed[0].filename}`, ...packages, '--prefer-offline', '--ignore-scripts',
+  run([npm, 'install', `./${tarball}`, ...packages, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
   // The consumer resolves each host it installed at the selected version.
   const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));

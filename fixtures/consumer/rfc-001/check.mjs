@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
-import { buildPackage } from '../../../scripts/build-package.mjs';
+import { packageTarball } from '../support.mjs';
 import { bundlers } from './bundlers.mjs';
 import fixture from './transform.cjs';
 
@@ -52,19 +52,13 @@ function run(args, { diagnostic, env } = {}) {
 }
 
 async function prepareConsumer() {
-  const packageDir = join(root, 'package');
-  await buildPackage();
-  await cp(fixturePath('../../../packages/build-gates'), packageDir, { recursive: true });
-  await cp(fixturePath('../../../LICENSE'), join(packageDir, 'LICENSE'));
   const npm = process.env.npm_execpath;
   assert.ok(npm, 'Run this fixture using npm test');
-  const packed = JSON.parse(run([npm, 'pack', './package', '--ignore-scripts', '--json']));
-  assert.ok(packed[0].files.some(({ path }) => path === 'LICENSE'));
-  await rm(packageDir, { recursive: true });
+  const tarball = await packageTarball(root, (args, options) => ({ stdout: run(args, options) }));
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-rfc-001-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${packed[0].filename}`, '--prefer-offline', '--ignore-scripts',
+  run([npm, 'install', `./${tarball}`, '--prefer-offline', '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
   for (const name of ['flags.ts', 'index.tsx', 'flags.test.ts']) {
     await cp(fixturePath(name), join(root, name));

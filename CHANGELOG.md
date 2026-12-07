@@ -1,0 +1,25 @@
+# Changelog
+
+Each release of the `build-gates` npm package. Versions below 1.0 may break
+the API in a minor release; prereleases (`-alpha`, `-beta`, `-rc`) are
+published under their own npm dist-tags and are never installed by default.
+See [ADR 0011](docs/adr/0011-release-and-distribution.md).
+
+## Unreleased
+
+## 0.1.0-alpha.0
+
+The first published version: `npm install --save-dev build-gates@alpha`.
+
+- `env('NAME')` from `build-gates/compile-time`, compiled to `true` or `false`
+  for one target per build, with the compile-time import removed. Calls are
+  resolved by binding, and every unsupported use fails with a diagnostic.
+- Config in `build-gates.config.js`, `.mjs`, `.cjs`, or `package.json`,
+  discovered from the working directory, with one explicit target per build
+  from the CLI, the adapter option, or `BUILD_GATES_TARGET`.
+- Adapters for Webpack 5.101+, Rollup 4, Vite 8 and Vitest 5.1.2+, esbuild
+  0.28, and Jest 30.2+, each with source maps, watch and cache invalidation,
+  and a failure when the plugin is missing or misconfigured.
+- The `build-gates` command: `validate`, `test`, `doctor`, and `report`.
+- An optional build manifest, `build-gates.json`, that records the target.
+- Node `^22.18.0 || ^24.11.0`.

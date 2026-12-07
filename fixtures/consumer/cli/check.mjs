@@ -19,7 +19,6 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
-    expectPacked: ['cli.js'],
     packages: [spec('vite'), spec('vitest'), 'typescript@6.0.3'],
   });
   // The installed bin link, as npx and npm scripts run it.
@@ -39,7 +38,9 @@ const cli = (args, { target, fails, env = {} } = {}) =>
 const usageError = /Run build-gates --help for usage/;
 
 async function verifyValidate() {
-  assert.match(cli(['--version']), /^0\.0\.0/);
+  // The installed package's version, whichever package is under test.
+  const { version } = JSON.parse(await readFile(join(root, 'node_modules/build-gates/package.json'), 'utf8'));
+  assert.equal(cli(['--version']).trim(), version);
   assert.match(cli(['validate', '--all-targets']),
     /Targets: E0, E1, E2, E3\.\nThe 1 module that uses build-gates\/compile-time compiles for E0, E1, E2, E3\./);
   assert.match(cli(['validate'], { target: 'E3' }), /Targets: E3\./);

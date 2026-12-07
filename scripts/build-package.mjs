@@ -11,6 +11,10 @@ export async function buildPackage() {
   const core = await readJson('packages/core/package.json');
   const pkg = await readJson('packages/build-gates/package.json');
 
+  // The published version is build-gates's; the manifest reports core's.
+  assert.equal(core.version, pkg.version,
+    `packages/core is ${core.version} but packages/build-gates is ${pkg.version}: set both`);
+
   // The copied core resolves its dependencies through build-gates.
   for (const [name, version] of Object.entries(core.dependencies ?? {})) {
     assert.equal(pkg.dependencies?.[name], version,
