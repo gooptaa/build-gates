@@ -420,5 +420,5 @@ directory that does not exist yet, to the same integrity. With `BUILD_GATES_PACK
 whole suite and the browser checks pass against it; a tarball with an added
 `.env` fails with `unexpected files: .env`, and an unpublished version fails
 with `E404`. The release workflow runs the CI matrix against the tarball it
-publishes, and `npm test` against the published version, which also requires
+stages for approval, and `npm test` against the published version, which also requires
 its integrity to match the registry's ([ADR 0011](adr/0011-release-and-distribution.md)).

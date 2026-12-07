@@ -33,11 +33,19 @@ A version number can be published only once, ever.
 
 4. The [release workflow](../.github/workflows/release.yml) checks the tag
    against the versions and the changelog, packs the tarball, runs the whole CI
-   matrix against it, publishes it under the version's dist-tag with
-   provenance, and then tests the version installed from the registry. If any
-   step before publishing fails, nothing is published: fix it, and release
-   with a new version or move the tag.
-5. Check the [npm page](https://www.npmjs.com/package/build-gates): the
+   matrix against it, and stages it under the version's dist-tag with
+   provenance. If any step before staging fails, nothing reaches npm: fix it,
+   and release with a new version or move the tag.
+5. Approve the staged version with two-factor authentication, which
+   publishes it: in the **Staged Packages** tab of the package on npmjs.com,
+   or with `npm stage list build-gates` and `npm stage approve <stage id>`.
+   `npm stage download <stage id>` fetches its tarball first, if you want to
+   compare it with the run's `build-gates-tarball` artifact. To discard it
+   instead, `npm stage reject <stage id>`; the version number is then used.
+6. The workflow's verify job waits up to two hours for the approval, then
+   tests the version installed from the registry. If you approve later,
+   re-run that job.
+7. Check the [npm page](https://www.npmjs.com/package/build-gates): the
    version, its dist-tag, and the provenance badge.
 
 ## Testing a release candidate locally
@@ -89,17 +97,19 @@ and tested:
    npm publish /tmp/build-gates-release/build-gates-0.1.0-alpha.0.tgz --tag alpha --access public
    ```
 
-4. Re-run the run's failed jobs. The publish step finds the version on the
-   registry with the same tarball and skips publishing, and the verify step
+4. Re-run the run's failed jobs. The stage step finds the version on the
+   registry with the same tarball and skips staging, and the verify step
    tests the published package.
 5. On npmjs.com, in the `build-gates` package settings, add a trusted
    publisher: GitHub Actions, repository `gooptaa/build-gates`, workflow
-   `release.yml`, environment `npm`. A new trusted publisher must publish
-   successfully within two days.
+   `release.yml`, environment `npm`. Leave **Allow npm publish** and **Allow
+   npm dist-tag** unchecked, so the workflow can only stage versions for your
+   approval. A new trusted publisher must publish successfully within two
+   days.
 6. In the repository settings, add protection rules to the `npm`
    environment, such as a required reviewer, so a pushed tag waits for
    approval before publishing.
-7. Release `0.1.0-alpha.1` through the workflow. Check that it has
-   provenance.
+7. Release `0.1.0-alpha.1` through the workflow, and approve it. Check that
+   it has provenance.
 8. In the package's publishing access settings, select "Require two-factor
    authentication and disallow tokens".

@@ -59,13 +59,16 @@ package (RELEASE-001).
    section agree, then packs the tarball once.
 2. **Test** runs the CI workflow, the whole Node and host matrix and the
    browser checks, against that tarball.
-3. **Publish** publishes that tarball with npm trusted publishing (OIDC, no
-   token) from the `npm` GitHub environment. npm adds provenance, since the
-   repository is public. The job installs nothing.
-4. **Verify** waits until the registry serves the same integrity hash, then
-   runs `npm test` against the published version.
+3. **Stage** stages that tarball with npm trusted publishing (OIDC, no
+   token) from the `npm` GitHub environment, with provenance, since the
+   repository is public. The job installs nothing. The trusted publisher may
+   only stage (`npm stage publish`), not publish or change dist-tags, so a
+   version becomes public only when a maintainer approves it with two-factor
+   authentication.
+4. **Verify** waits up to two hours until the registry serves the same
+   integrity hash, then runs `npm test` against the published version.
 
-The publish step is idempotent: a version already on the registry with the
+The stage step is idempotent: a version already on the registry with the
 same integrity is left alone and verified, and one with different bytes
 fails. The first version, `0.1.0-alpha.0`, uses this: a trusted publisher is
 configured on an existing package, so the workflow cannot publish it. The
@@ -83,6 +86,8 @@ including rollback.
 - `.env`, `.env.*`, and `.npmrc` are ignored, so a local token cannot be
   committed by accident.
 - The first release has no provenance; later ones do.
+- Every release needs a maintainer present to approve it. A compromised
+  workflow or repository can stage a version, but cannot publish one.
 
 ## Alternatives considered
 
