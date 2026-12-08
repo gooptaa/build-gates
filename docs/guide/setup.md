@@ -8,8 +8,12 @@ Supported versions: Node `^22.18.0 || ^24.11.0`, Webpack `^5.101.0`, Rollup
 `^4.0.0`, Vite `^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`, Jest `^30.2.0`.
 See [compatibility](../compatibility.md#supported-versions) for what is tested.
 
-> Build Gates is not yet published to npm. Until it is, build the package from
-> this repository as each example's README describes.
+```sh
+npm install --save-dev build-gates@alpha
+```
+
+Build Gates is in alpha: the API may change before 0.1.0. Pin the exact
+version you install.
 
 ## The config
 
@@ -39,6 +43,39 @@ Each build has exactly one target. The first of these that is set decides:
 
 There is no default. A build with no target fails with `BG001`, and a target
 the config does not list fails with `BG002`.
+
+## Monorepos and task-runner caches
+
+**One config per app.** The config search stops at the first directory with
+a config, so in a workspace with a config at its root, an app without one of
+its own uses the root's environments. Give each app its own config, or name
+it with the plugin's `config` option or the CLI's `--config`.
+
+**Cache by target.** Each plugin's own cache, such as Webpack's persistent
+cache, already depends on the target and the config. A task runner that
+replays a task's output from its own cache, such as Nx or Turborepo, knows
+only the inputs you declare. If the target is not one of them, the runner can
+restore an E2 build for an E3 job. Declare the target and the config file as
+inputs, and write each target to its own output directory. For a target set
+in `BUILD_GATES_TARGET`, in an Nx target:
+
+```jsonc
+"inputs": ["default", { "env": "BUILD_GATES_TARGET" }, "{projectRoot}/build-gates.config.js"],
+"outputs": ["{workspaceRoot}/dist/{projectRoot}"]
+```
+
+and in a Turborepo task:
+
+```jsonc
+"env": ["BUILD_GATES_TARGET"],
+"inputs": ["$TURBO_DEFAULT$", "build-gates.config.js"],
+"outputs": ["dist/**"]
+```
+
+Here the output directory has to include the target, such as
+`dist/<app>/E3`, set in the build. A target passed as a command-line argument
+is part of the command, which both runners hash. If the config imports other
+files, declare those too. Neither runner is tested by this project yet.
 
 ## Webpack
 

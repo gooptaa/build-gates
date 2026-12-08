@@ -3,7 +3,9 @@
 // removes its import; removing the unselected branch, unused modules, and
 // unreachable dynamic imports is the bundler's work. This check builds one
 // fixture with every host, records what each removes, and fails if the
-// behavior changes, or if a module's top-level side effect is lost.
+// behavior changes, or if a module's top-level side effect is lost. It also
+// records that source maps carry the original source, removed branches
+// included, unless each bundler's option to leave sources out is set.
 import assert from 'node:assert/strict';
 import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,6 +18,7 @@ import { build as viteBuild } from 'vite';
 import webpack from 'webpack';
 
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { installedVersion } from '../hosts.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = await createRoot('optimizer');
@@ -47,11 +50,13 @@ const entry = 'src/entry.js';
 
 // Each host builds the entry for Node into `outDir`, minified unless
 // `readable`, with each host's default code splitting, and returns the entry
-// file to run.
+// file to run. `maps` is 'full' for source maps with their sources, or
+// 'nosources' for maps without them; by default there are none.
 const hosts = {
-  async webpack({ target, outDir, readable }) {
+  async webpack({ target, outDir, readable, maps }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
+      devtool: { full: 'source-map', nosources: 'nosources-source-map' }[maps] ?? false,
       output: { path: outDir, filename: 'main.cjs', chunkFilename: '[id].chunk.cjs' },
       optimization: readable ? { minimize: false } : {},
       plugins: [new plugins.webpack({ target })],
@@ -63,32 +68,36 @@ const hosts = {
     return join(outDir, 'main.cjs');
   },
 
-  async rollup({ target, outDir, readable }) {
+  async rollup({ target, outDir, readable, maps }) {
     const bundle = await rollup({ input: join(root, entry), plugins: [plugins.rollup({ target })] });
     try {
-      await bundle.write({ dir: outDir, format: 'es', entryFileNames: 'main.js', compact: !readable });
+      await bundle.write({
+        dir: outDir, format: 'es', entryFileNames: 'main.js', compact: !readable,
+        sourcemap: Boolean(maps), sourcemapExcludeSources: maps === 'nosources',
+      });
     } finally {
       await bundle.close();
     }
     return join(outDir, 'main.js');
   },
 
-  async esbuild({ target, outDir, readable }) {
+  async esbuild({ target, outDir, readable, maps }) {
     await esbuild.build({
       absWorkingDir: root, entryPoints: { main: entry }, outdir: outDir, bundle: true, platform: 'node',
       format: 'esm', minify: !readable, logLevel: 'silent', plugins: [plugins.esbuild({ target })],
+      sourcemap: Boolean(maps), sourcesContent: maps !== 'nosources',
     });
     return join(outDir, 'main.js');
   },
 
-  async vite({ target, outDir, readable }) {
+  async vite({ target, outDir, readable, maps }) {
     process.env.BUILD_GATES_TARGET = target;
     try {
       await viteBuild({
         root, logLevel: 'silent', configFile: join(root, 'vite.config.js'),
         build: {
-          ssr: entry, outDir, emptyOutDir: true, minify: !readable,
-          rollupOptions: { output: { entryFileNames: 'main.js' } },
+          ssr: entry, outDir, emptyOutDir: true, minify: !readable, sourcemap: Boolean(maps),
+          rollupOptions: { output: { entryFileNames: 'main.js', sourcemapExcludeSources: maps === 'nosources' } },
         },
       });
     } finally {
@@ -136,6 +145,21 @@ const expected = Object.fromEntries(Object.keys(hosts).map(host => [host, {
   },
 }]));
 
+/**
+ * Build E2 with source maps and report whether the E3 branch's text, which
+ * the bundle no longer contains, is in the code and in the maps.
+ */
+async function observeMaps(host, maps) {
+  const outDir = join(root, 'out', `${outputs++}`);
+  await hosts[host]({ target: 'E2', outDir, maps });
+  const names = await readdir(outDir, { recursive: true });
+  const text = async pattern => (await Promise.all(names.filter(name => pattern.test(name))
+    .map(name => readFile(join(outDir, name), 'utf8')))).join('\n');
+  const mapText = await text(/\.map$/);
+  assert.ok(mapText.includes('"mappings"'), `${host} ${maps} wrote no source map`);
+  return { code: (await text(/\.[cm]?js$/)).includes(markers.unselected.E2), map: mapText.includes(markers.unselected.E2) };
+}
+
 const cwd = process.cwd();
 try {
   await prepare();
@@ -145,7 +169,16 @@ try {
     for (const [name, target, readable] of [['E2', 'E2', false], ['E3', 'E3', false], ['readableE2', 'E2', true]]) {
       assert.deepEqual(await observe(host, target, readable), expected[host][name], `${host} ${name}`);
     }
-    console.log(`optimizer: ${host} kept every side effect and removed what it was recorded to remove`);
+    // The E2 bundle has no E3 branch, but a map with sources has the whole
+    // original file. Leaving sources out of the map leaves the branch out.
+    assert.deepEqual(await observeMaps(host, 'full'), { code: false, map: true }, `${host} full maps`);
+    // Vite 8.0.0 and 8.0.1 bundle with a Rolldown that has no
+    // sourcemapExcludeSources (added in 1.0.0-rc.11, Vite 8.0.2): it warns
+    // that the key is invalid and keeps the sources.
+    const keepsSources = host === 'vite' && /^8\.0\.[01]$/.test(installedVersion('vite', here));
+    assert.deepEqual(await observeMaps(host, 'nosources'), { code: false, map: keepsSources },
+      `${host} maps without sources`);
+    console.log(`optimizer: ${host} kept every side effect and removed what it was recorded to remove; its maps carry removed source unless sources are excluded`);
   }
 } finally {
   process.chdir(cwd);
