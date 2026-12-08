@@ -155,7 +155,7 @@ real build. The [guide](guide) covers setup for each host and the CLI, the
 has run, which the semantics page reports, and fails if that behavior changes
 or a module's top-level side effect is lost.
 
-## Release outcome (in progress)
+## Release outcome
 
 `build-gates` is the one published package, unscoped; the `@build-gates`
 scope is held. Versions go `0.1.0-alpha.N` (dist-tag `alpha`), then
@@ -169,8 +169,19 @@ approve with 2FA, and tests it again from the registry. See [ADR 0011](adr/0011-
 
 `0.1.0-alpha.0` is published, byte for byte the tarball the matrix tested,
 and the release workflow's verify job passed against the registry copy.
-Remaining: the maintainer configures the stage-only trusted publisher, the
-workflow stages `0.1.0-alpha.1` for approval, and then the beta.
+`0.1.0-alpha.1` is the first version released end to end by the workflow:
+staged by the stage-only trusted publisher with provenance, approved with
+2FA, and verified from the registry. `npm audit signatures` verifies its
+registry signature and provenance attestation. Next: the beta.
+
+Since alpha.1, `env()` takes several names (issue #18) and
+`build-gates/eslint` adds an optional ESLint plugin (issue #20); both are
+unreleased. An external review of alpha.1 for multi-target deployments led to
+the source-map and monorepo guidance in the [setup](guide/setup.md) and
+[semantics](guide/semantics.md) guides, and to candidates for after the beta:
+a check of the published output for leftover compile-time imports (#23),
+named environment groups (#24), and pnpm and Module Federation consumer
+checks (#25).
 
 ## After the beta
 

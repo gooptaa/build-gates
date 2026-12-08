@@ -124,6 +124,30 @@ still part of the TypeScript program. `env()` is declared as
 `moduleResolution` set to `bundler`, `node16`, or `nodenext`;
 `build-gates doctor` checks this.
 
+## Source maps contain removed code
+
+A source map normally embeds each original file whole, in `sourcesContent`,
+and Build Gates' own map does too. The E2 bundle has no E3 branch, but its map
+has the entire original file, E3 branch included, in every supported bundler.
+Publishing the map publishes the code the build removed.
+
+If code must be absent from a deployment, do not publish maps with their
+sources. Keep maps private, upload them only to your error tracker, or leave
+the sources out:
+
+| Tool | Maps without sources |
+| --- | --- |
+| Webpack | `devtool: 'nosources-source-map'` |
+| Rollup | `output.sourcemapExcludeSources: true` |
+| Vite | `build.rollupOptions.output.sourcemapExcludeSources: true` |
+| esbuild | `sourcesContent: false` |
+
+A map without sources still maps the code it describes to file names, lines,
+and columns, so stack traces still resolve, but the removed branch is not in
+it. The same applies to anything else the build copies from source, such as
+assets a removed branch referred to: check the whole published output, not
+only the bundle.
+
 ## What Build Gates cannot do
 
 - **Gate imports, exports, or declarations.** `import` and `export` cannot
