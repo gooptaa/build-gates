@@ -18,6 +18,7 @@ import { build as viteBuild } from 'vite';
 import webpack from 'webpack';
 
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { installedVersion } from '../hosts.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = await createRoot('optimizer');
@@ -171,7 +172,12 @@ try {
     // The E2 bundle has no E3 branch, but a map with sources has the whole
     // original file. Leaving sources out of the map leaves the branch out.
     assert.deepEqual(await observeMaps(host, 'full'), { code: false, map: true }, `${host} full maps`);
-    assert.deepEqual(await observeMaps(host, 'nosources'), { code: false, map: false }, `${host} maps without sources`);
+    // Vite 8.0.0 and 8.0.1 bundle with a Rolldown that has no
+    // sourcemapExcludeSources (added in 1.0.0-rc.11, Vite 8.0.2): it warns
+    // that the key is invalid and keeps the sources.
+    const keepsSources = host === 'vite' && /^8\.0\.[01]$/.test(installedVersion('vite', here));
+    assert.deepEqual(await observeMaps(host, 'nosources'), { code: false, map: keepsSources },
+      `${host} maps without sources`);
     console.log(`optimizer: ${host} kept every side effect and removed what it was recorded to remove; its maps carry removed source unless sources are excluded`);
   }
 } finally {

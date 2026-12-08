@@ -139,8 +139,11 @@ the sources out:
 | --- | --- |
 | Webpack | `devtool: 'nosources-source-map'` |
 | Rollup | `output.sourcemapExcludeSources: true` |
-| Vite | `build.rollupOptions.output.sourcemapExcludeSources: true` |
+| Vite 8.0.2 and later | `build.rollupOptions.output.sourcemapExcludeSources: true` |
 | esbuild | `sourcesContent: false` |
+
+Vite 8.0.0 and 8.0.1 do not have that option: they warn that the key is
+invalid and keep the sources. Upgrade, or do not publish their maps.
 
 A map without sources still maps the code it describes to file names, lines,
 and columns, so stack traces still resolve, but the removed branch is not in

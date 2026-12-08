@@ -425,7 +425,7 @@ effect, and a lazily imported module only behind `env('E3')`.
 | Minified E2 | Every host removes the unselected branch, the unused pure module, the unused function of the side-effect module, and the module behind the false-branch `import()`. One output file. |
 | E3 | Every host keeps all three modules. Webpack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
 | Unminified E2 | Webpack keeps the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
-| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either. |
+| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
 
 These describe the bundlers, not Build Gates, which only replaces each
 `env()` call; the [guide](guide/semantics.md) reports them to users.
