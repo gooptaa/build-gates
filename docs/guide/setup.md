@@ -190,6 +190,19 @@ fails because it publishes the code the build removed (see
 [source maps](semantics.md#source-maps-contain-removed-code)); pass
 `--allow-map-sources` if you keep your maps private.
 
+Whether gated code itself is gone depends on the bundler and on how the code
+is written (see [how gated code is written](semantics.md#how-gated-code-is-written)).
+To check it, put text that only one target's code contains into that code,
+and forbid it in every other target's output:
+
+```sh
+BUILD_GATES_TARGET=E2 npm run build
+npx build-gates scan dist --forbid 'new checkout'
+```
+
+Each `--forbid` fails on that exact text in a script or HTML file, with its
+line and column, and in the sources a source map embeds.
+
 ## Recording the target in the output
 
 Pass `manifest: true` to any plugin to write `build-gates.json` into the output

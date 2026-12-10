@@ -160,6 +160,17 @@ async function verifyScan() {
   assert.match(cli(['scan', '--allow-map-sources', 'out/gated']),
     /Scanned \d+ files under out\/gated: no build-gates\/compile-time \(source maps not checked\)\./);
 
+  // --forbid names text that must not ship: the E3-only string is gone from
+  // the E2 code, but the map's sources still have it, and E2's own string is
+  // found where it is.
+  assert.match(cli(['scan', '--allow-map-sources', '--forbid', 'new checkout', 'out/gated']),
+    /no build-gates\/compile-time, and none of the forbidden text \("new checkout"\) \(source maps not checked\)\./);
+  output = cli(['scan', '--forbid', 'new checkout', 'out/gated'], { fails: /embeds forbidden text "new checkout" in the source of [^\n]*src\/checkout\.js/ });
+  output = cli(['scan', '--allow-map-sources', '--forbid', 'classic checkout', '--forbid', 'new checkout', 'out/gated'],
+    { fails: /out\/gated\/assets\/[^:]+\.js:\d+:\d+: contains forbidden text "classic checkout"/ });
+  assert.doesNotMatch(output, /"new checkout"/);
+  cli(['scan', '--forbid', '', 'out/gated'], { fails: usageError });
+
   // Marking the specifier external lets a build without the plugin succeed;
   // scan finds the import it leaves.
   await writeFile(join(root, 'vite.bypass.config.js'),

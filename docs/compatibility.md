@@ -398,7 +398,7 @@ and runs the installed `node_modules/.bin/build-gates` link
 | `test` | `--all-targets -- vitest run` runs and passes once per target. It still does with a Vite config that sets `buildGates({ target: 'E0' })`: the CLI target outranks it in Vitest. A command that fails for E1 fails the run, after every target ran, and the summary names it. A missing command fails. `BG001` and `BG002` stop the run before the command starts. With `--config`, Vitest uses that config, and fails with `BG102` on an environment it lacks. |
 | `doctor` | Reports the config, the target and its source, Vite in its tested range, `vite.config.js` using `build-gates/vite`, TypeScript resolving `build-gates/compile-time` with `moduleResolution: 'bundler'`, and the module that compiles. No target and a Vite config without the adapter are warnings. `moduleResolution: 'classic'`, an unknown target, and a missing config fail. |
 | `report` | Prints the manifest for `--target` or `BUILD_GATES_TARGET`; no target fails with `BG001`, `E9` with `BG002`. `--output` writes the same bytes into a new directory, with `--source-revision`. `--verify` passes for the config, and for the matching target; it fails for another target, another config, a file that is not a manifest, and a missing file. |
-| `scan` | A Vite build of E2 with the plugin and `sourcemap: true` emits no specifier; its map embeds `src/checkout.js`, so the scan fails, and passes with `--allow-map-sources`. A build without the plugin that marks the specifier external fails at the import's line and column, and its inline map fails too. An indexed map whose section embeds the module fails. Maps without sources, a module that names the specifier only in a comment, and files under `node_modules` pass. A missing path and a `package.json` argument exit with 2, and a directory with nothing to scan fails. |
+| `scan` | A Vite build of E2 with the plugin and `sourcemap: true` emits no specifier; its map embeds `src/checkout.js`, so the scan fails, and passes with `--allow-map-sources`. A build without the plugin that marks the specifier external fails at the import's line and column, and its inline map fails too. An indexed map whose section embeds the module fails. Maps without sources, a module that names the specifier only in a comment, and files under `node_modules` pass. `--forbid 'new checkout'` passes on the E2 code and fails on its map's sources; `--forbid 'classic checkout'` fails at its line and column. A missing path, a `package.json` argument, and an empty `--forbid` exit with 2, and a directory with nothing to scan fails. |
 | Usage errors | `--target` with `--all-targets`, a missing path, an unknown command, `--verify` with `--output`, and `scan` without a path or with a file it does not read exit with 2. |
 
 TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
@@ -445,6 +445,16 @@ effect, and a lazily imported module only behind `env('E3')`.
 | E3 | Every host keeps all three modules. Webpack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
 | Unminified E2 | Webpack keeps the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
 | Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
+
+The removal cases (issue #28) build [one module per way of writing gated
+code](../fixtures/consumer/optimizer/cases), 23 in all, with every host, for
+E2 and E3, minified and unminified. Every E3 build keeps and prints every
+case's E3-only text, and no E2 build prints any, on both host sets. Which
+text remains in each E2 build is recorded in
+[removal.json](../fixtures/consumer/optimizer/removal.json) for the newest
+and oldest hosts; the [guide](guide/semantics.md#how-gated-code-is-written)
+shows the newest, and the oldest where they differ, generated from that file
+by `npm run test:optimizer -- --update`. A changed result fails the check.
 
 These describe the bundlers, not Build Gates, which only replaces each
 `env()` call; the [guide](guide/semantics.md) reports them to users.

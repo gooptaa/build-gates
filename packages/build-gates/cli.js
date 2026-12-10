@@ -30,7 +30,9 @@ Commands:
                          against the config and the target.
   scan <paths...>        Check built output for a leftover ${COMPILE_TIME_SPECIFIER}
                          import, and for source maps that embed modules using it.
-                         --allow-map-sources skips the source map check.
+                         --allow-map-sources skips the source map check;
+                         --forbid <text> also fails on that text, such as a
+                         string only another target's code contains.
 
 Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
@@ -448,21 +450,29 @@ function positions(source, text) {
   return found;
 }
 
-/** The sources a source map, or each section of an indexed map, embeds that use the compile-time API. */
-function gatedSources(map) {
-  if (Array.isArray(map?.sections)) return map.sections.flatMap(section => gatedSources(section?.map));
+/** The sources a source map embeds, including in each section of an indexed map, as { name, content }. */
+function embeddedSources(map) {
+  if (Array.isArray(map?.sections)) return map.sections.flatMap(section => embeddedSources(section?.map));
   const { sources = [], sourcesContent = [] } = map ?? {};
   if (!Array.isArray(sources) || !Array.isArray(sourcesContent)) return [];
-  return sourcesContent.flatMap((content, index) => {
-    const name = String(sources[index] ?? `source ${index}`);
-    return typeof content === 'string' && referencesCompileTime(content, name.replace(/[?#].*$/, '')) ? [name] : [];
-  });
+  return sourcesContent.flatMap((content, index) => typeof content === 'string'
+    ? [{ name: String(sources[index] ?? `source ${index}`), content }]
+    : []);
 }
 
+/** The names of the sources a source map embeds that use the compile-time API. */
+const gatedSources = map => embeddedSources(map)
+  .filter(({ name, content }) => referencesCompileTime(content, name.replace(/[?#].*$/, '')))
+  .map(({ name }) => name);
+
 async function scan(args) {
-  const { values, positionals } = parse(args, { 'allow-map-sources': { type: 'boolean' } });
-  if (values.help) return help('scan [--allow-map-sources] <paths...>');
+  const { values, positionals } = parse(args, {
+    'allow-map-sources': { type: 'boolean' }, forbid: { type: 'string', multiple: true },
+  });
+  if (values.help) return help('scan [--allow-map-sources] [--forbid <text>]... <paths...>');
   if (positionals.length === 0) throw new UsageError('build-gates scan needs the built output to check, such as dist.');
+  const forbidden = values.forbid ?? [];
+  if (forbidden.some(text => text === '')) throw new UsageError('--forbid needs non-empty text.');
   for (const path of positionals) {
     if (existsSync(path) && statSync(path).isFile() && !isOutput(path)) {
       throw new UsageError(`${path} is not a .js, .mjs, .cjs, .html, .htm or .map file.`);
@@ -472,6 +482,17 @@ async function scan(args) {
   const checkMaps = !values['allow-map-sources'];
   const problems = [];
   const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
+  /** What is wrong with a parsed source map, each prefixed with `where`. */
+  const mapProblems = (map, where) => {
+    const found = [];
+    const sources = gatedSources(map);
+    if (sources.length > 0) found.push(`${where} ${embeds(sources)}`);
+    for (const text of forbidden) {
+      const names = embeddedSources(map).filter(({ content }) => content.includes(text)).map(({ name }) => name);
+      if (names.length > 0) found.push(`${where} embeds forbidden text ${JSON.stringify(text)} in the source of ${names.join(', ')}`);
+    }
+    return found;
+  };
   for (const file of files) {
     const text = await readFile(file, 'utf8');
     if (file.endsWith('.map')) {
@@ -483,12 +504,16 @@ async function scan(args) {
         if (text.includes(COMPILE_TIME_SPECIFIER)) problems.push(`${display(file)}: is not JSON and contains ${COMPILE_TIME_SPECIFIER}`);
         continue;
       }
-      const sources = gatedSources(map);
-      if (sources.length > 0) problems.push(`${display(file)}: ${embeds(sources)}`);
+      problems.push(...mapProblems(map, `${display(file)}:`));
       continue;
     }
     for (const at of positions(text, COMPILE_TIME_SPECIFIER)) {
       problems.push(`${display(file)}:${at}: contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`);
+    }
+    for (const forbiddenText of forbidden) {
+      for (const at of positions(text, forbiddenText)) {
+        problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(forbiddenText)}`);
+      }
     }
     if (!checkMaps) continue;
     for (const [, data] of text.matchAll(inlineMap)) {
@@ -498,8 +523,7 @@ async function scan(args) {
       } catch {
         continue;
       }
-      const sources = gatedSources(map);
-      if (sources.length > 0) problems.push(`${display(file)}: its inline source map ${embeds(sources)}`);
+      problems.push(...mapProblems(map, `${display(file)}: its inline source map`));
     }
   }
 
@@ -517,7 +541,8 @@ async function scan(args) {
     return 1;
   }
   const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';
-  console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.`);
+  const texts = forbidden.length === 0 ? '' : `, and none of the forbidden text (${forbidden.map(text => JSON.stringify(text)).join(', ')})`;
+  console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${texts}${maps}.`);
   return 0;
 }
 
