@@ -2,9 +2,9 @@
 // example outside the workspace.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/trace-mapping';
@@ -27,6 +27,17 @@ export function cleanEnv() {
   delete process.env.BUILD_GATES_TARGET;
   const env = { ...process.env };
   return env;
+}
+
+/**
+ * Replace a file's contents in one step: write a sibling and rename it over
+ * the file. A watcher that reads the file while writeFile has truncated it
+ * would otherwise see it empty and rebuild with that.
+ */
+export async function replaceFile(path, text) {
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  await writeFile(temporary, text);
+  await rename(temporary, path);
 }
 
 export async function createRoot(name) {

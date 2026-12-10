@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, replaceFile,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
@@ -221,16 +221,16 @@ async function verifyWatch() {
         assert.equal(errors, undefined);
         await verifyBundle(file, 'E3');
         await rm(file);
-        await writeFile(configFile, configSource(['E3']));
+        await replaceFile(configFile, configSource(['E3']));
       },
       async errors => {
         assert.match(errors ?? '', /\[BG102\]/);
         await assertMissing(file);
-        await writeFile(configFile, configSource(['E3', 'E3']));
+        await replaceFile(configFile, configSource(['E3', 'E3']));
       },
       async errors => {
         assert.match(errors ?? '', /\[BG003\]/);
-        await writeFile(configFile, configSource(allNames));
+        await replaceFile(configFile, configSource(allNames));
       },
       async errors => {
         assert.equal(errors, undefined);
@@ -241,12 +241,12 @@ async function verifyWatch() {
       async errors => {
         assert.match(errors ?? '', /\[BG004\]/);
         await assertMissing(file);
-        await writeFile(configFile, configSource(allNames));
+        await replaceFile(configFile, configSource(allNames));
       },
       async errors => {
         assert.equal(errors, undefined);
         await verifyBundle(file, 'E3');
-        await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+        await replaceFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
       },
       async errors => {
         assert.equal(errors, undefined);
@@ -254,8 +254,8 @@ async function verifyWatch() {
       },
     ]);
   } finally {
-    await writeFile(sourceFile, source);
-    await writeFile(configFile, configSource(allNames));
+    await replaceFile(sourceFile, source);
+    await replaceFile(configFile, configSource(allNames));
   }
 
   // A plain entry still watches the config: editing it fails the rebuild.
@@ -265,12 +265,12 @@ async function verifyWatch() {
     await watchSession({ target: 'E3' }, plain, [
       async errors => {
         assert.equal(errors, undefined);
-        await writeFile(configFile, configSource(['E3', 'E3']));
+        await replaceFile(configFile, configSource(['E3', 'E3']));
       },
       async errors => assert.match(errors ?? '', /\[BG003\]/),
     ], { entry: 'src/plain.js' });
   } finally {
-    await writeFile(configFile, configSource(allNames));
+    await replaceFile(configFile, configSource(allNames));
   }
   // Without a target the first watch build fails. esbuild has nothing to
   // watch yet, so recovery needs a restart (documented, not exercised).
