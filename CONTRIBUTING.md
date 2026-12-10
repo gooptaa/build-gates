@@ -61,4 +61,28 @@ changing the lockfile, then select it:
 `npm ci` restores the newest set. CI runs the suite on Node 22.18.0, 22.23.5,
 24.11.0, and 24.23.0 ([ADR 0010](docs/adr/0010-supported-versions.md)).
 
+## Dependencies with known vulnerabilities
+
+`npm run test:audit` fails on any `npm audit` advisory, of any severity, in
+the workspace lockfile (dev dependencies included) and in `build-gates` as a
+consumer installs it, and checks registry signatures. CI runs it on every
+pull request, on `main`, weekly, and in the release workflow against the
+tarball to be published, so a release cannot stage with a known
+vulnerability. It needs the network, so it is not part of `npm test`.
+
+When it fails, in order of preference:
+
+1. Update the dependency, or the lockfile (`npm audit fix`).
+2. If the package that depends on it cannot reach a fixed version, force one
+   with `overrides` in the root `package.json`, and run the whole suite. The
+   current overrides lift Jest 30.5.2's `glob` and `minimatch` to fixed
+   majors; remove them once Jest allows those versions.
+3. If no fixed version exists, accept the advisory in
+   `scripts/audit-allowlist.json` as `{ "advisory": "GHSA-…", "reason": "…" }`,
+   explaining why it does not affect Build Gates or its users. An entry that
+   no longer matches an advisory fails the check, so remove it once fixed.
+
+Overrides apply only to this workspace. A vulnerability in the published
+package's own dependencies needs a new release.
+
 Contributions are licensed under [Apache License 2.0](LICENSE).

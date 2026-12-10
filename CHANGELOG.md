@@ -24,6 +24,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   maps, separate or inline, that embed a module that uses it.
   `--allow-map-sources` skips the map check.
   ([#23](https://github.com/gooptaa/build-gates/issues/23))
+- CI and the release workflow fail on any known vulnerability in the
+  repository's dependencies or in the published package's. The package's own
+  dependencies had none.
+  ([#27](https://github.com/gooptaa/build-gates/issues/27))
 
 ## 0.1.0-alpha.1
 
