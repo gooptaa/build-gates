@@ -79,7 +79,7 @@ async function prepareConsumer() {
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'build-gates-webpack-consumer', private: true, type: 'module',
   }));
-  run([npm, 'install', `./${tarball}`, '--prefer-offline', '--ignore-scripts',
+  run([npm, 'install', `./${tarball}`, '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
 
   // The example config with the plugin removed, and a development build with

@@ -1,6 +1,6 @@
 # Compatibility
 
-RFC-001 tests a packed prototype installed (`--prefer-offline`) in a temporary
+RFC-001 tests a packed prototype installed in a temporary
 consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0;
 the [supported versions](#supported-versions) section lists the whole matrix.
 The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
@@ -106,7 +106,7 @@ Host-level source-map chaining for these harness profiles is not verified.
 
 ## Webpack adapter
 
-`npm run test:webpack` packs `build-gates`, installs it with `--prefer-offline` into a
+`npm run test:webpack` packs `build-gates`, installs it into a
 copy of [examples/webpack](../examples/webpack/README.md) outside the
 workspace, and runs the webpack CLI. Every build writes to a fresh output
 directory. The RFC-001 Webpack profile also uses the packed `BuildGatesPlugin`.
