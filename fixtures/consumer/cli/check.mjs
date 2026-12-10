@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { hosts, spec } from '../hosts.mjs';
+import { hosts, spec, toolSpec } from '../hosts.mjs';
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
@@ -20,7 +20,7 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
-    packages: [spec('vite'), spec('vitest'), 'typescript@6.0.3'],
+    packages: [spec('vite'), spec('vitest'), toolSpec('typescript')],
   });
   // The installed bin link, as npx and npm scripts run it.
   bin = join(root, 'node_modules/.bin/build-gates');
@@ -37,6 +37,7 @@ const cli = (args, { target, fails, env = {} } = {}) =>
   run([bin, ...args], { env: { ...(target && { BUILD_GATES_TARGET: target }), ...env }, fails }).output;
 
 const usageError = /Run build-gates --help for usage/;
+const typescript = toolSpec('typescript').split('@')[1].replaceAll('.', '\\.');
 
 async function verifyValidate() {
   // The installed package's version, whichever package is under test.
@@ -214,7 +215,7 @@ async function verifyDoctor() {
     /ok {4}vite adapter +vite\.config\.js uses build-gates\/vite/,
     new RegExp(`ok {4}vitest +vitest ${hosts.vitest.replaceAll('.', '\\.')}, in the tested range`),
     /ok {4}vitest adapter +vite\.config\.js uses build-gates\/vite/,
-    /ok {4}typescript +TypeScript 6\.0\.3 resolves build-gates\/compile-time/,
+    new RegExp(`ok {4}typescript +TypeScript ${typescript} resolves build-gates/compile-time`),
     /ok {4}sources +1 module uses build-gates\/compile-time and compiles/,
     /it is not a safeguard/,
   ]) assert.match(output, line);
@@ -229,7 +230,7 @@ async function verifyDoctor() {
   // unknown target, and a missing config.
   await writeFile(join(root, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'classic' } }));
-  output = cli(['doctor', '--target', 'E9'], { fails: /fail {2}typescript +TypeScript 6\.0\.3 cannot resolve/ });
+  output = cli(['doctor', '--target', 'E9'], { fails: new RegExp(`fail {2}typescript +TypeScript ${typescript} cannot resolve`) });
   assert.match(output, /fail {2}target +\[BG002\]/);
   await rm(join(root, 'build-gates.config.js'));
   output = cli(['doctor'], { fails: /fail {2}config +\[BG004\]/ });

@@ -26,7 +26,8 @@
     "test:optimizer": "node fixtures/consumer/optimizer/check.mjs",
     "test:eslint": "node fixtures/consumer/eslint/check.mjs",
     "test:release": "node scripts/check-workflows.mjs && node scripts/check-release.mjs",
-    "test:audit": "node scripts/check-audit.mjs"
+    "test:audit": "node scripts/check-audit.mjs",
+    "test:docs": "node scripts/check-docs-versions.mjs"
   },
   "devDependencies": {
     "@babel/core": "8.1.5",
