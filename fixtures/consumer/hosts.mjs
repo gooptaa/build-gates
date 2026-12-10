@@ -41,6 +41,17 @@ export const spec = name => {
   return `${name}@${hosts[name]}`;
 };
 
+/**
+ * An install spec for another tool the checks use, such as typescript@6.0.3,
+ * at its version in the root package.json, so one bump covers the workspace
+ * and every consumer.
+ */
+export const toolSpec = name => {
+  assert.ok(devDependencies[name], `${name} is not in the root devDependencies`);
+  assert.ok(!hostNames.includes(name), `${name} is a host: use spec()`);
+  return `${name}@${devDependencies[name]}`;
+};
+
 /** The version of a package installed where `dir` resolves it. */
 export function installedVersion(name, dir) {
   const paths = createRequire(join(dir, 'package.json')).resolve.paths(name) ?? [];

@@ -80,6 +80,9 @@ work for projects on npm 11, but are not tested.
 
 - A new host or Node release is supported once it is added to the matrix and
   passes, not when it is published. Raising a floor is a breaking change.
+  Dependabot proposes each new host release as a bump of the newest set
+  (issue #31); the table above records the versions as of this decision, and
+  the compatibility record has the current ones.
 - Host versions between the oldest and newest are assumed to work. A
   regression in between would surface only when reported or tested.
 - Keep the CI matrix, `engines`, `hosts.json`, and the peer ranges in step.

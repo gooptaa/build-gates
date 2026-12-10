@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
-import { installedVersion, spec } from '../hosts.mjs';
+import { installedVersion, spec, toolSpec } from '../hosts.mjs';
 
 const root = await createRoot('eslint');
 const run = runIn(root, cleanEnv());
@@ -72,7 +72,7 @@ try {
   await prepareConsumer({
     root, run, example: 'eslint',
     files: ['src', 'build-gates.config.js', 'eslint.config.js'],
-    packages: [spec('eslint'), '@typescript-eslint/parser@8.75.0', 'typescript@6.0.3'],
+    packages: [spec('eslint'), toolSpec('@typescript-eslint/parser'), toolSpec('typescript')],
   });
   const eslintVersion = installedVersion('eslint', root);
   const require = createRequire(join(root, 'package.json'));

@@ -1,0 +1,44 @@
+# Version updates (issue #31). The root package.json devDependencies are the
+# newest host versions every check runs against, so a green Dependabot PR
+# means Build Gates works with that release, and a red one is an
+# incompatibility to track. See CONTRIBUTING.md#keeping-up-with-host-releases.
+# Security updates are enabled in the repository settings and follow the
+# same rules.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Exact pins move to the new version; ranges that already allow it, such
+    # as the peer ranges in packages/build-gates, are left alone.
+    versioning-strategy: increase-if-necessary
+    # Skip releases younger than a few days: dependents can be published
+    # before what they depend on is visible everywhere.
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 10
+    # One PR per host, or per family released together.
+    groups:
+      webpack:
+        patterns: [webpack, webpack-cli]
+      rollup:
+        patterns: [rollup, '@rollup/*']
+      babel:
+        patterns: ['@babel/*']
+      swc:
+        patterns: ['@swc/*']
+      typescript:
+        patterns: [typescript, tslib, '@typescript-eslint/*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ['*']

@@ -61,6 +61,30 @@ changing the lockfile, then select it:
 `npm ci` restores the newest set. CI runs the suite on Node 22.18.0, 22.23.5,
 24.11.0, and 24.23.0 ([ADR 0010](docs/adr/0010-supported-versions.md)).
 
+## Keeping up with host releases
+
+The newest host versions every check runs against are the root
+`package.json` `devDependencies`, pinned exactly, and the checks read the
+other tools they install (TypeScript, Babel, SWC, typescript-eslint) from
+there too. [Dependabot](.github/dependabot.yml) proposes newer releases
+weekly, one PR per host or tool family, and GitHub Actions in one PR.
+
+- **`test` jobs pass:** Build Gates works with the release. The `docs` job
+  (`npm run test:docs`) fails until the tested versions in
+  [docs/compatibility.md](docs/compatibility.md#supported-versions) match:
+  push that edit to the Dependabot branch, then merge.
+- **`test` jobs fail:** an incompatibility. Open an issue linked from the PR,
+  then fix the adapter, or keep the pin and record the limit in the
+  compatibility record and the peer range.
+- **A new major** is outside the peer range in `packages/build-gates`.
+  Supporting it is a decision: widen the peer range, the docs, and
+  [ADR 0010](docs/adr/0010-supported-versions.md), and consider adding the
+  previous major's newest release to the tested set. Dependabot may also
+  rewrite that peer range to the new major alone: keep the old major in it.
+
+The oldest set, `fixtures/consumer/hosts.json`, changes only when a floor
+does, which is a breaking change.
+
 ## Dependencies with known vulnerabilities
 
 `npm run test:audit` fails on any `npm audit` advisory, of any severity, in
@@ -75,7 +99,7 @@ When it fails, in order of preference:
 1. Update the dependency, or the lockfile (`npm audit fix`).
 2. If the package that depends on it cannot reach a fixed version, force one
    with `overrides` in the root `package.json`, and run the whole suite. The
-   current overrides lift Jest 30.5.2's `glob` and `minimatch` to fixed
+   current overrides lift Jest 30's `glob` and `minimatch` to fixed
    majors; remove them once Jest allows those versions.
 3. If no fixed version exists, accept the advisory in
    `scripts/audit-allowlist.json` as `{ "advisory": "GHSA-…", "reason": "…" }`,

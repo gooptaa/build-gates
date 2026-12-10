@@ -4,19 +4,18 @@ RFC-001 tests a packed prototype installed in a temporary
 consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0;
 the [supported versions](#supported-versions) section lists the whole matrix.
 The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
-points. These are fixture results for pinned versions. Supported version ranges
-will come with production adapters.
+points, with the [tested versions](#supported-versions).
 
 | Profile | RFC-001 result |
 | --- | --- |
-| TypeScript 6.0.3, `bundler` and `nodenext` | `noEmit` accepts the TS and TSX files. ESM and CommonJS transpilation preserve a runtime-visible dependency. |
-| Node 24.23.0, ESM and CommonJS | Direct `import` and `require` exit nonzero with `ERR_PACKAGE_PATH_NOT_EXPORTED`. |
-| Webpack 5.113.0, production mode, Node target | Minified configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
-| esbuild 0.28.2, bundled/minified, Node platform | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
-| Rollup 4.69.3 + node-resolve 16.0.3, CommonJS output, fatal unresolved imports | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. A configured watch session rebuilds after a source edit. |
-| Rollup 4.69.3 + node-resolve 16.0.3, default warning policy | Omitted integration emits `UNRESOLVED_IMPORT` warnings and writes a bundle with a residual import. This profile fails the contract. |
-| Jest 30.5.2, CommonJS and ESM, cache disabled | Both targets pass with the fixture transformer. Omitting or skipping the Build Gates step fails resolution. Missing and invalid targets fail validation. |
-| Vite 8.4.1, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
+| TypeScript, `bundler` and `nodenext` | `noEmit` accepts the TS and TSX files. ESM and CommonJS transpilation preserve a runtime-visible dependency. |
+| Node, ESM and CommonJS | Direct `import` and `require` exit nonzero with `ERR_PACKAGE_PATH_NOT_EXPORTED`. |
+| Webpack, production mode, Node target | Minified configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
+| esbuild, bundled/minified, Node platform | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
+| Rollup + node-resolve, CommonJS output, fatal unresolved imports | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. A configured watch session rebuilds after a source edit. |
+| Rollup + node-resolve, default warning policy | Omitted integration emits `UNRESOLVED_IMPORT` warnings and writes a bundle with a residual import. This profile fails the contract. |
+| Jest, CommonJS and ESM, cache disabled | Both targets pass with the fixture transformer. Omitting or skipping the Build Gates step fails resolution. Missing and invalid targets fail validation. |
+| Vite, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
 | Vite production build, Rspack, CLI | Pending. |
 
 Positive bundler cases run the emitted artifact for E2 and E3, check the
@@ -37,8 +36,14 @@ The CI `test` matrix runs `npm test`, every check below except the browser
 checks, on each supported Node line's oldest and newest release with the
 newest hosts, and with the oldest hosts on Node 22.18.0 and 24.23.0
 ([ADR 0010](adr/0010-supported-versions.md)). Each job uses the npm that
-ships with its Node, and installs every consumer with `--engine-strict`. The sections below name the newest versions; every
-check passes on the whole matrix.
+ships with its Node, and installs every consumer with `--engine-strict`. Every
+check passes on the whole matrix. The other sections do not repeat these
+versions.
+
+The newest versions are the root `package.json` `devDependencies`, and the
+oldest are `fixtures/consumer/hosts.json`. Dependabot proposes newer releases
+([contributing](../CONTRIBUTING.md#keeping-up-with-host-releases)).
+`npm run test:docs` fails when these tables differ from those files.
 
 | | Supported | Tested |
 | --- | --- | --- |
@@ -50,6 +55,20 @@ check passes on the whole matrix.
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
 | ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.16.0 |
+
+The checks also use these tools, at one version each:
+
+| Tool | Tested |
+| --- | --- |
+| TypeScript | 6.0.3 |
+| tslib | 2.9.1 |
+| Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
+| `@swc/core` | 1.16.30 |
+| `@swc/jest` | 0.2.39 |
+| `ts-loader` | 9.6.2 |
+| `@rollup/plugin-typescript` | 12.3.1 |
+| `@typescript-eslint/parser` | 8.75.0 |
+| Playwright | 1.65.2 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -79,7 +98,7 @@ an empty environment, so the developer's shell cannot affect results.
 
 | Check | Result on Node 24.23.0 |
 | --- | --- |
-| `build-gates/config` in the packed consumer | Node ESM `import` and CommonJS `require` load `defineConfig`. TypeScript 6.0.3 type-checks the config with `checkJs` under `bundler` and `nodenext`. |
+| `build-gates/config` in the packed consumer | Node ESM `import` and CommonJS `require` load `defineConfig`. TypeScript type-checks the config with `checkJs` under `bundler` and `nodenext`. |
 | Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | E2 and E3 builds pass using the discovered config. A missing target fails with `BG001`, `E99` and `e3` fail with `BG002`, an explicit config with duplicate names fails with `BG003`, and a missing explicit config fails with `BG004`. No failed case writes an artifact. |
 | Core unit tests (`npm run test:core`) | Config validation, discovery from `.js`, `.mjs`, `.cjs`, and `package.json`, parent search, ambiguity, load failures, target precedence, and cache keys pass. |
 
@@ -99,7 +118,7 @@ both.
 | Check | Result on Node 24.23.0 |
 | --- | --- |
 | Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | All RFC-001 and RFC-002 cases still pass with compiler output. With a config that omits `E3`, the sources' `env('E3')` call fails each host with `BG102` and no artifact. Webpack and Rollup receive the compiler's source map. |
-| Vite 8.4.1 dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
+| Vite dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
 | Compiler unit tests (`npm run test:core`) | Binding resolution, aliases, shadowing, JSX and TSX, value contexts, every `BG101`–`BG104` form, and source-map positions after edits pass. |
 
 Host-level source-map chaining for these harness profiles is not verified.
@@ -111,7 +130,7 @@ copy of [examples/webpack](../examples/webpack/README.md) outside the
 workspace, and runs the webpack CLI. Every build writes to a fresh output
 directory. The RFC-001 Webpack profile also uses the packed `BuildGatesPlugin`.
 
-**Supported:** Webpack 5.113.0 with webpack-cli 7.3.1 on Node 24.23.0, production
+**Supported:** the [tested versions](#supported-versions), production
 mode or `optimization.emitOnErrors: false`, `target: 'node'`, JavaScript
 sources, and the filesystem or memory cache.
 
@@ -143,11 +162,11 @@ but uncached. The plugin now adds an entry of the same form as the others.
 ## Rollup adapter
 
 `npm run test:rollup` packs `build-gates`, installs it with
-`@rollup/plugin-node-resolve` 16.0.3 into a copy of
+`@rollup/plugin-node-resolve` into a copy of
 [examples/rollup](../examples/rollup/README.md), and runs the rollup CLI and
 API. Every build writes to a fresh output file.
 
-**Supported:** Rollup 4.70.0 on Node 24.23.0, with `buildGates()` before other
+**Supported:** the [tested versions](#supported-versions), with `buildGates()` before other
 plugins and `onwarn: failOnUnresolvedImport`.
 
 | Check | Result |
@@ -170,7 +189,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 server. Each build writes to a fresh directory, and the entry chunk runs in
 Node with a minimal `document`.
 
-**Supported:** Vite 8.4.1 (Rolldown 1.3.4) on Node 24.23.0, `vite build` and
+**Supported:** the [tested versions](#supported-versions), `vite build` and
 the dev server, JavaScript sources.
 
 | Check | Result |
@@ -193,12 +212,12 @@ exit status or host error, diagnostic, and artifact inspection.
 
 ## Vitest
 
-`npm run test:vitest` installs the packed package and Vitest 5.1.2 into a copy
+`npm run test:vitest` installs the packed package and Vitest into a copy
 of [examples/vite](../examples/vite/README.md) and runs the example's test
 with the Vitest CLI. Vitest runs the plugins from `vite.config.js`, so the
 code under test is compiled for the selected target.
 
-**Supported:** Vitest 5.1.2 with Vite 8.4.1 on Node 24.23.0, `vitest run` and
+**Supported:** the [tested versions](#supported-versions), `vitest run` and
 watch mode, in the default Node environment, JavaScript sources.
 
 | Check | Result |
@@ -243,9 +262,9 @@ sources, coverage, and other Vitest versions are not yet tested.
 [examples/jest](../examples/jest/README.md), with TypeScript sources, and runs
 the Jest CLI. Every run in a profile shares one Jest cache directory.
 
-**Supported:** Jest 30.5.2 on Node 24.23.0 with `build-gates/jest` before
-`babel-jest` 30.5.2 (Babel 8.1.5 with `@babel/preset-env` and
-`@babel/preset-typescript`) or `@swc/jest` 0.2.39 (`@swc/core` 1.16.30), in
+**Supported:** the [tested versions](#supported-versions), with `build-gates/jest` before
+`babel-jest` (Babel with `@babel/preset-env` and
+`@babel/preset-typescript`) or `@swc/jest`, in
 CommonJS mode and in ESM mode (`--experimental-vm-modules`), in the `node`
 test environment: four profiles.
 
@@ -271,11 +290,11 @@ Jest versions are not yet tested.
 
 ## esbuild adapter
 
-`npm run test:esbuild` packs `build-gates`, installs it with esbuild 0.28.2 into
+`npm run test:esbuild` packs `build-gates`, installs it with esbuild into
 a copy of [examples/esbuild](../examples/esbuild/README.md), and runs its build
 script and the esbuild API. Every build writes to a fresh output file.
 
-**Supported:** esbuild 0.28.2 on Node 24.23.0, `bundle: true`, with
+**Supported:** the [tested versions](#supported-versions), `bundle: true`, with
 `buildGates()` before plugins that load JavaScript or TypeScript files.
 
 | Check | Result |
@@ -318,7 +337,7 @@ false): every one fails the check.
 
 `npm run test:browser` installs the packed package into a copy of
 [examples/vite](../examples/vite/README.md) and checks the results in headless
-Chromium (Playwright 1.65.2). It runs in its own CI job.
+Chromium, through Playwright. It runs in its own CI job.
 
 | Check | Result |
 | --- | --- |
@@ -336,11 +355,10 @@ yet tested.
 `npm run test:contract` installs the packed package into a fresh consumer and
 runs every build profile through the same cases. A profile cannot skip a case.
 
-**Profiles:** Webpack 5.113.0 (`target: 'node'`, with `ts-loader` 9.6.2 for
-TypeScript and JSX), Rollup 4.69.3 (with `@rollup/plugin-typescript` 12.3.1),
-esbuild 0.28.2 (`platform: 'node'`), and Vite 8.4.1 (an SSR build that runs in
+**Profiles:** Webpack (`target: 'node'`, with `ts-loader` for
+TypeScript and JSX), Rollup (with `@rollup/plugin-typescript`),
+esbuild (`platform: 'node'`), and Vite (an SSR build that runs in
 Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 16 profiles.
-TypeScript is 6.0.3.
 
 | Case | Result for every profile |
 | --- | --- |
@@ -369,16 +387,16 @@ Findings from adding these profiles:
 
 ## CLI
 
-`npm run test:cli` installs the packed package, Vite 8.4.1, Vitest 5.1.2, and
-TypeScript 6.0.3 into a copy of [examples/vite](../examples/vite/README.md),
-and runs the installed `node_modules/.bin/build-gates` link on Node 24.23.0
+`npm run test:cli` installs the packed package, Vite, Vitest, and
+TypeScript into a copy of [examples/vite](../examples/vite/README.md),
+and runs the installed `node_modules/.bin/build-gates` link
 ([ADR 0008](adr/0008-cli.md)).
 
 | Command | Result |
 | --- | --- |
 | `validate` | `--all-targets`, `--target`, and `BUILD_GATES_TARGET` pass, and `--target` outranks the variable. No target fails with `BG001`; `E9` and `e3` with `BG002`. A module that only names the specifier in a comment, and a module under `node_modules`, are not checked. A TypeScript module with `env('E9')` fails with `BG102` at its file and line, once for all targets; a path that leaves it out passes. |
 | `test` | `--all-targets -- vitest run` runs and passes once per target. It still does with a Vite config that sets `buildGates({ target: 'E0' })`: the CLI target outranks it in Vitest. A command that fails for E1 fails the run, after every target ran, and the summary names it. A missing command fails. `BG001` and `BG002` stop the run before the command starts. With `--config`, Vitest uses that config, and fails with `BG102` on an environment it lacks. |
-| `doctor` | Reports the config, the target and its source, Vite 8.4.1 in its tested range, `vite.config.js` using `build-gates/vite`, TypeScript resolving `build-gates/compile-time` with `moduleResolution: 'bundler'`, and the module that compiles. No target and a Vite config without the adapter are warnings. `moduleResolution: 'classic'`, an unknown target, and a missing config fail. |
+| `doctor` | Reports the config, the target and its source, Vite in its tested range, `vite.config.js` using `build-gates/vite`, TypeScript resolving `build-gates/compile-time` with `moduleResolution: 'bundler'`, and the module that compiles. No target and a Vite config without the adapter are warnings. `moduleResolution: 'classic'`, an unknown target, and a missing config fail. |
 | `report` | Prints the manifest for `--target` or `BUILD_GATES_TARGET`; no target fails with `BG001`, `E9` with `BG002`. `--output` writes the same bytes into a new directory, with `--source-revision`. `--verify` passes for the config, and for the matching target; it fails for another target, another config, a file that is not a manifest, and a missing file. |
 | `scan` | A Vite build of E2 with the plugin and `sourcemap: true` emits no specifier; its map embeds `src/checkout.js`, so the scan fails, and passes with `--allow-map-sources`. A build without the plugin that marks the specifier external fails at the import's line and column, and its inline map fails too. An indexed map whose section embeds the module fails. Maps without sources, a module that names the specifier only in a comment, and files under `node_modules` pass. A missing path and a `package.json` argument exit with 2, and a directory with nothing to scan fails. |
 | Usage errors | `--target` with `--all-targets`, a missing path, an unknown command, `--verify` with `--output`, and `scan` without a path or with a file it does not read exit with 2. |
