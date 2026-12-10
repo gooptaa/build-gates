@@ -435,8 +435,7 @@ async function report(args) {
 const outputExtensions = ['.js', '.mjs', '.cjs', '.html', '.htm'];
 const inlineMap = /sourceMappingURL=data:application\/json;(?:charset=[^;,]+;)?base64,([A-Za-z0-9+/=]+)/g;
 
-/** Built files under the given paths: scripts, HTML and source maps. */
-const findOutput = paths => findFiles(paths, path => outputExtensions.includes(extname(path)) || path.endsWith('.map'));
+const isOutput = path => outputExtensions.includes(extname(path)) || path.endsWith('.map');
 
 /** The 1-based line and column of each occurrence of `text` in `source`. */
 function positions(source, text) {
@@ -449,10 +448,11 @@ function positions(source, text) {
   return found;
 }
 
-/** The sources a source map embeds that use the compile-time API. */
+/** The sources a source map, or each section of an indexed map, embeds that use the compile-time API. */
 function gatedSources(map) {
+  if (Array.isArray(map?.sections)) return map.sections.flatMap(section => gatedSources(section?.map));
   const { sources = [], sourcesContent = [] } = map ?? {};
-  if (!Array.isArray(sourcesContent)) return [];
+  if (!Array.isArray(sources) || !Array.isArray(sourcesContent)) return [];
   return sourcesContent.flatMap((content, index) => {
     const name = String(sources[index] ?? `source ${index}`);
     return typeof content === 'string' && referencesCompileTime(content, name.replace(/[?#].*$/, '')) ? [name] : [];
@@ -463,7 +463,12 @@ async function scan(args) {
   const { values, positionals } = parse(args, { 'allow-map-sources': { type: 'boolean' } });
   if (values.help) return help('scan [--allow-map-sources] <paths...>');
   if (positionals.length === 0) throw new UsageError('build-gates scan needs the built output to check, such as dist.');
-  const files = await findOutput(positionals);
+  for (const path of positionals) {
+    if (existsSync(path) && statSync(path).isFile() && !isOutput(path)) {
+      throw new UsageError(`${path} is not a .js, .mjs, .cjs, .html, .htm or .map file.`);
+    }
+  }
+  const files = await findFiles(positionals, isOutput);
   const checkMaps = !values['allow-map-sources'];
   const problems = [];
   const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
@@ -508,7 +513,7 @@ async function scan(args) {
     return 1;
   }
   if (files.length === 0) {
-    console.error(`No .js, .mjs, .cjs, .html or .map file under ${positionals.join(', ')}: nothing to scan.`);
+    console.error(`No .js, .mjs, .cjs, .html, .htm or .map file under ${positionals.join(', ')}: nothing to scan.`);
     return 1;
   }
   const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';

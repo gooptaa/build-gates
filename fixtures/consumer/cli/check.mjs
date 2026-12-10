@@ -181,7 +181,20 @@ async function verifyScan() {
   await writeFile(join(root, 'out/nosources/node_modules/build-gates/compile-time.js'), "export * from 'build-gates/compile-time';\n");
   assert.match(cli(['scan', 'out/nosources']), /Scanned 2 files under out\/nosources: no build-gates\/compile-time, and no source map/);
 
+  // An indexed map's sections are checked like separate maps.
+  await mkdir(join(root, 'out/indexed'));
+  await writeFile(join(root, 'out/indexed/app.js.map'), JSON.stringify({
+    version: 3,
+    sections: [{ offset: { line: 0, column: 0 }, map: {
+      version: 3, sources: ['../src/checkout.js'], mappings: 'AAAA',
+      sourcesContent: [await readFile(join(root, 'src/checkout.js'), 'utf8')],
+    } }],
+  }));
+  cli(['scan', 'out/indexed'], { fails: /out\/indexed\/app\.js\.map: embeds the source of \.\.\/src\/checkout\.js/ });
+
   cli(['scan'], { fails: usageError });
+  cli(['scan', 'vite.config.js.bak'], { fails: /vite\.config\.js\.bak does not exist/ });
+  cli(['scan', 'package.json'], { fails: /package\.json is not a \.js, \.mjs, \.cjs, \.html, \.htm or \.map file/ });
   cli(['scan', 'out/missing'], { fails: /out\/missing does not exist/ });
   await mkdir(join(root, 'out/empty'));
   cli(['scan', 'out/empty'], { fails: /nothing to scan/ });
