@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, so a newly published advisory or a registry change shows up
+  # without a commit.
+  schedule:
+    - cron: '17 6 * * 1'
   # The release workflow runs these jobs against the tarball it will publish.
   workflow_call:
     inputs:
@@ -87,3 +91,26 @@ jobs:
       - if: inputs.package-artifact
         run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
       - run: npm run test:browser
+
+  # Known vulnerabilities in the workspace lockfile and in build-gates as a
+  # consumer installs it (issue #27, scripts/check-audit.mjs).
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - if: inputs.package-artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.package-artifact }}
+          path: ${{ runner.temp }}/package
+      - if: inputs.package-artifact
+        run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
+      - run: npm run test:audit

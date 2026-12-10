@@ -41,7 +41,7 @@ placeholder version, `0.0.0-stage`.
 
 4. The [release workflow](../.github/workflows/release.yml) checks the tag
    against the versions and the changelog, packs the tarball, runs the whole CI
-   matrix against it, and stages it under the version's dist-tag with
+   matrix and the dependency audit against it, and stages it under the version's dist-tag with
    provenance. If any step before staging fails, nothing reaches npm: fix it,
    and release with a new version or move the tag.
 5. Approve the staged version with two-factor authentication, which

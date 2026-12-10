@@ -25,7 +25,8 @@
     "test:cli": "node fixtures/consumer/cli/check.mjs",
     "test:optimizer": "node fixtures/consumer/optimizer/check.mjs",
     "test:eslint": "node fixtures/consumer/eslint/check.mjs",
-    "test:release": "node scripts/check-workflows.mjs && node scripts/check-release.mjs"
+    "test:release": "node scripts/check-workflows.mjs && node scripts/check-release.mjs",
+    "test:audit": "node scripts/check-audit.mjs"
   },
   "devDependencies": {
     "@babel/core": "8.1.5",
@@ -49,5 +50,9 @@
     "vitest": "5.1.2",
     "webpack": "5.113.0",
     "webpack-cli": "7.3.1"
+  },
+  "overrides": {
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.12"
   }
 }
