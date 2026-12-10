@@ -18,6 +18,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   `no-redundant-gate` report `env()` calls that the gates around them make
   always false or always true.
   ([#20](https://github.com/gooptaa/build-gates/issues/20))
+- `build-gates scan <paths...>` checks built output before it is published:
+  it fails on any `build-gates/compile-time` left in a script or HTML file,
+  which a build that marked the specifier external leaves, and on source
+  maps, separate or inline, that embed a module that uses it.
+  `--allow-map-sources` skips the map check.
+  ([#23](https://github.com/gooptaa/build-gates/issues/23))
 
 ## 0.1.0-alpha.1
 

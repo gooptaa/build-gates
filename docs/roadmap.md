@@ -181,7 +181,7 @@ the source-map and monorepo guidance in the [setup](guide/setup.md) and
 [semantics](guide/semantics.md) guides, and to candidates for after the beta:
 a check of the published output for leftover compile-time imports (#23),
 named environment groups (#24), and pnpm and Module Federation consumer
-checks (#25).
+checks (#25). The first is now `build-gates scan`, also unreleased.
 
 ## After the beta
 

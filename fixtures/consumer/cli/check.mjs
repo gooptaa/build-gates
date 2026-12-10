@@ -1,6 +1,7 @@
 // Production evidence for the build-gates command (DX-001). Installs the
 // packed package into a copy of examples/vite and runs the installed bin:
-// validate, test across targets with Vitest as the host, report, and doctor.
+// validate, test across targets with Vitest as the host, report, doctor, and
+// scan of Vite builds with and without Build Gates.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -144,6 +145,51 @@ async function verifyReport() {
   console.log('cli: report prints and writes the manifest, and --verify checks one against the config and target');
 }
 
+async function verifyScan() {
+  const viteBin = join(root, 'node_modules/vite/bin/vite.js');
+  const build = (config, outDir) => run([viteBin, 'build', '--config', config, '--outDir', outDir, '--emptyOutDir'],
+    { env: { BUILD_GATES_TARGET: 'E2' } });
+
+  // A build with the plugin emits no compile-time import, but its maps embed
+  // the original module, E3 branch included.
+  build('vite.config.js', 'out/gated');
+  let output = cli(['scan', 'out/gated'], { fails: /embeds the source of [^\n]*src\/checkout\.js, which uses build-gates\/compile-time/ });
+  assert.doesNotMatch(output, /contains build-gates\/compile-time/);
+  assert.match(output, /pass --allow-map-sources/);
+  assert.match(cli(['scan', '--allow-map-sources', 'out/gated']),
+    /Scanned \d+ files under out\/gated: no build-gates\/compile-time \(source maps not checked\)\./);
+
+  // Marking the specifier external lets a build without the plugin succeed;
+  // scan finds the import it leaves.
+  await writeFile(join(root, 'vite.bypass.config.js'),
+    "export default { build: { sourcemap: 'inline', rollupOptions: { external: ['build-gates/compile-time'] } } };\n");
+  build('vite.bypass.config.js', 'out/bypass');
+  output = cli(['scan', '--allow-map-sources', 'out/bypass'], { fails: /1 problem in \d+ files under out\/bypass/ });
+  assert.match(output, /out\/bypass\/assets\/[^:]+\.js:\d+:\d+: contains build-gates\/compile-time/);
+  assert.doesNotMatch(output, /inline source map/);
+  // Inline maps are checked too.
+  assert.match(cli(['scan', 'out/bypass'], { fails: /2 problems/ }), /its inline source map embeds the source of/);
+
+  // Maps without sources, a module that mentions the specifier only in a
+  // comment, and installed dependencies pass.
+  await mkdir(join(root, 'out/nosources/node_modules/build-gates'), { recursive: true });
+  await writeFile(join(root, 'out/nosources/app.js'), 'console.log("E2");\n//# sourceMappingURL=app.js.map\n');
+  await writeFile(join(root, 'out/nosources/app.js.map'), JSON.stringify({
+    version: 3, sources: ['../src/checkout.js', '../src/notes.js'],
+    sourcesContent: [null, await readFile(join(root, 'src/notes.js'), 'utf8')], mappings: 'AAAA',
+  }));
+  await writeFile(join(root, 'out/nosources/node_modules/build-gates/compile-time.js'), "export * from 'build-gates/compile-time';\n");
+  assert.match(cli(['scan', 'out/nosources']), /Scanned 2 files under out\/nosources: no build-gates\/compile-time, and no source map/);
+
+  cli(['scan'], { fails: usageError });
+  cli(['scan', 'out/missing'], { fails: /out\/missing does not exist/ });
+  await mkdir(join(root, 'out/empty'));
+  cli(['scan', 'out/empty'], { fails: /nothing to scan/ });
+  // The bypassed output imports the specifier, so doctor would count it as a module.
+  await rm(join(root, 'out'), { recursive: true });
+  console.log('cli: scan finds a compile-time import a bypassed build leaves, and maps that embed gated modules');
+}
+
 async function verifyDoctor() {
   await writeFile(join(root, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true } }));
@@ -183,6 +229,7 @@ try {
   await verifyValidate();
   await verifyTest();
   await verifyReport();
+  await verifyScan();
   await verifyDoctor();
 } finally {
   await rm(root, { recursive: true, force: true });

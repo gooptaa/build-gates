@@ -179,6 +179,16 @@ The `build-gates` command ships with the package.
 | `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
 | `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, and sources. |
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
+| `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, and on source maps that embed modules that use it. |
+
+`scan` needs no config or target, and reads only the output, so it works
+whichever tool built it. It checks `.js`, `.mjs`, `.cjs`, `.html`, and `.map`
+files, and inline source maps, skipping `node_modules` and dot directories. A
+build with Build Gates never emits the specifier, so `scan` reports every
+occurrence, including one in a comment or string. A source map with sources
+fails because it publishes the code the build removed (see
+[source maps](semantics.md#source-maps-contain-removed-code)); pass
+`--allow-map-sources` if you keep your maps private.
 
 ## Recording the target in the output
 
