@@ -28,6 +28,9 @@ Commands:
   report                 Print the build manifest for the target, or write it with
                          --output. --verify <file> checks a build's manifest
                          against the config and the target.
+  scan <paths...>        Check built output for a leftover ${COMPILE_TIME_SPECIFIER}
+                         import, and for source maps that embed modules using it.
+                         --allow-map-sources skips the source map check.
 
 Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
@@ -82,15 +85,15 @@ function resolveTargets({ target, 'all-targets': allTargets, config }) {
 
 const isDeclaration = file => /\.d\.[cm]?ts$/.test(file);
 
-/** Source files under the given paths, skipping node_modules and dot directories. */
-async function findSources(paths) {
+/** Files under the given paths that `accept` takes, skipping node_modules and dot directories. */
+async function findFiles(paths, accept) {
   const files = [];
   async function walk(dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile() && supportedExtensions.includes(extname(path)) && !isDeclaration(path)) files.push(path);
+      else if (entry.isFile() && accept(path)) files.push(path);
     }
   }
   for (const path of paths.map(item => resolve(item))) {
@@ -105,6 +108,9 @@ async function findSources(paths) {
   }
   return [...new Set(files)].sort();
 }
+
+/** Source files under the given paths. */
+const findSources = paths => findFiles(paths, path => supportedExtensions.includes(extname(path)) && !isDeclaration(path));
 
 /**
  * Compile every module that refers to the compile-time API for each
@@ -426,7 +432,96 @@ async function report(args) {
   return 0;
 }
 
-const commands = { validate, test, doctor, report };
+const outputExtensions = ['.js', '.mjs', '.cjs', '.html', '.htm'];
+const inlineMap = /sourceMappingURL=data:application\/json;(?:charset=[^;,]+;)?base64,([A-Za-z0-9+/=]+)/g;
+
+const isOutput = path => outputExtensions.includes(extname(path)) || path.endsWith('.map');
+
+/** The 1-based line and column of each occurrence of `text` in `source`. */
+function positions(source, text) {
+  const found = [];
+  for (let index = source.indexOf(text); index >= 0; index = source.indexOf(text, index + text.length)) {
+    const before = source.slice(0, index);
+    const lineStart = before.lastIndexOf('\n') + 1;
+    found.push(`${before.split('\n').length}:${index - lineStart + 1}`);
+  }
+  return found;
+}
+
+/** The sources a source map, or each section of an indexed map, embeds that use the compile-time API. */
+function gatedSources(map) {
+  if (Array.isArray(map?.sections)) return map.sections.flatMap(section => gatedSources(section?.map));
+  const { sources = [], sourcesContent = [] } = map ?? {};
+  if (!Array.isArray(sources) || !Array.isArray(sourcesContent)) return [];
+  return sourcesContent.flatMap((content, index) => {
+    const name = String(sources[index] ?? `source ${index}`);
+    return typeof content === 'string' && referencesCompileTime(content, name.replace(/[?#].*$/, '')) ? [name] : [];
+  });
+}
+
+async function scan(args) {
+  const { values, positionals } = parse(args, { 'allow-map-sources': { type: 'boolean' } });
+  if (values.help) return help('scan [--allow-map-sources] <paths...>');
+  if (positionals.length === 0) throw new UsageError('build-gates scan needs the built output to check, such as dist.');
+  for (const path of positionals) {
+    if (existsSync(path) && statSync(path).isFile() && !isOutput(path)) {
+      throw new UsageError(`${path} is not a .js, .mjs, .cjs, .html, .htm or .map file.`);
+    }
+  }
+  const files = await findFiles(positionals, isOutput);
+  const checkMaps = !values['allow-map-sources'];
+  const problems = [];
+  const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    if (file.endsWith('.map')) {
+      if (!checkMaps) continue;
+      let map;
+      try {
+        map = JSON.parse(text);
+      } catch {
+        if (text.includes(COMPILE_TIME_SPECIFIER)) problems.push(`${display(file)}: is not JSON and contains ${COMPILE_TIME_SPECIFIER}`);
+        continue;
+      }
+      const sources = gatedSources(map);
+      if (sources.length > 0) problems.push(`${display(file)}: ${embeds(sources)}`);
+      continue;
+    }
+    for (const at of positions(text, COMPILE_TIME_SPECIFIER)) {
+      problems.push(`${display(file)}:${at}: contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`);
+    }
+    if (!checkMaps) continue;
+    for (const [, data] of text.matchAll(inlineMap)) {
+      let map;
+      try {
+        map = JSON.parse(Buffer.from(data, 'base64').toString('utf8'));
+      } catch {
+        continue;
+      }
+      const sources = gatedSources(map);
+      if (sources.length > 0) problems.push(`${display(file)}: its inline source map ${embeds(sources)}`);
+    }
+  }
+
+  const scanned = `${plural(files.length, 'file', 'files')} under ${positionals.join(', ')}`;
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(problem);
+    console.error(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.`);
+    if (checkMaps && problems.some(problem => problem.includes('embeds the source'))) {
+      console.error('A map with sources publishes code the build removed: leave the sources out, keep the maps private, or pass --allow-map-sources.');
+    }
+    return 1;
+  }
+  if (files.length === 0) {
+    console.error(`No .js, .mjs, .cjs, .html, .htm or .map file under ${positionals.join(', ')}: nothing to scan.`);
+    return 1;
+  }
+  const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';
+  console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.`);
+  return 0;
+}
+
+const commands = { validate, test, doctor, report, scan };
 
 async function main([command, ...args]) {
   if (command === undefined || command === '-h' || command === '--help') return help();

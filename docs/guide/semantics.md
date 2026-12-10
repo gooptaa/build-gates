@@ -147,7 +147,8 @@ invalid and keep the sources. Upgrade, or do not publish their maps.
 
 A map without sources still maps the code it describes to file names, lines,
 and columns, so stack traces still resolve, but the removed branch is not in
-it. The same applies to anything else the build copies from source, such as
+it. `build-gates scan dist` fails on a map, separate or inline, that embeds a
+module that uses `env()`. The same applies to anything else the build copies from source, such as
 assets a removed branch referred to: check the whole published output, not
 only the bundle.
 
@@ -162,4 +163,6 @@ only the bundle.
   yet.
 - **Survive deliberate bypasses.** Marking `build-gates/compile-time` as
   external, aliasing it to a runtime module, or mocking it in tests makes the
-  build succeed without Build Gates. Do not do that.
+  build succeed without Build Gates. Do not do that. `build-gates scan dist`
+  finds the import an external specifier leaves in the output. It cannot find
+  an alias, which replaces the specifier with your module.
