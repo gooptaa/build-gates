@@ -95,8 +95,9 @@ export async function prepareConsumer({ root, run, example, files, packages = []
     name: `build-gates-${example}-consumer`, private: true, type: 'module',
   }));
   // --engine-strict: every package, build-gates and its dependencies included,
-  // must declare support for this Node, not only run on it.
-  run([npm, 'install', `./${tarball}`, ...packages, '--prefer-offline', '--ignore-scripts',
+  // must declare support for this Node, not only run on it. No --prefer-offline:
+  // a stale cached packument misses versions that a newer dependency requires.
+  run([npm, 'install', `./${tarball}`, ...packages, '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
   // The consumer resolves each host it installed at the selected version.
   const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));
