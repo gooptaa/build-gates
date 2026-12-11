@@ -4,12 +4,14 @@
 // build's manifest names its target, and records what a host built for one
 // target runs when it loads a remote built for another.
 import assert from 'node:assert/strict';
-import { readFile, readdir, rm } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { spec } from '../hosts.mjs';
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import {
+  assertMissing, cleanEnv, createRoot, prepareConsumer, resolutionError, runIn,
+} from '../support.mjs';
 
 const root = await createRoot('federation');
 const run = runIn(root, cleanEnv());
@@ -20,10 +22,10 @@ const other = { E2: 'E3', E3: 'E2' };
 const marker = (part, target) => `${part}-${target}-only`;
 
 /** Build one side into out/<dir>/<name>; a host loads the remote in out/<remote>/remote. */
-function build(name, target, { dir = target, remote = target } = {}) {
+function build(name, target, { dir = target, remote = target, config = 'webpack.config.js', fails } = {}) {
   const out = join(root, 'out', dir, name);
-  run([cli, '--config-name', name, '--env', `target=${target}`, '--env', `out=${out}`,
-    '--env', `remote=${join(root, 'out', remote, 'remote')}`]);
+  run([cli, '--config', config, '--config-name', name, ...(target ? ['--env', `target=${target}`] : []),
+    '--env', `out=${out}`, '--env', `remote=${join(root, 'out', remote, 'remote')}`], { fails });
   return out;
 }
 
@@ -78,6 +80,23 @@ async function verifyMixed() {
     { fails: /its target is E2, not E3/ });
 }
 
+async function verifyControls() {
+  // Each side on its own, with the rest of its federation config, fails
+  // without the plugin or without a target and writes nothing. The host
+  // control loads the gated E3 remote.
+  await writeFile(join(root, 'webpack.no-plugin.config.js'), [
+    "import config from './webpack.config.js';",
+    'export default env => config(env).map(options => ({',
+    "  ...options, plugins: options.plugins.filter(plugin => plugin.constructor.name !== 'BuildGatesPlugin'),",
+    '}));',
+  ].join('\n'));
+  for (const name of ['remote', 'host']) {
+    await assertMissing(build(name, 'E3', { dir: 'no-plugin', remote: 'E3',
+      config: 'webpack.no-plugin.config.js', fails: resolutionError }));
+    await assertMissing(build(name, undefined, { dir: 'no-target', remote: 'E3', fails: /\[BG001\]/ }));
+  }
+}
+
 try {
   await prepareConsumer({
     root, run, example: 'federation',
@@ -89,6 +108,8 @@ try {
   console.log('module federation: each target\'s remote entry, chunks, and host held only that target\'s code; each manifest named its target');
   await verifyMixed();
   console.log('module federation: an E3 host loading an E2 remote ran the E2 remote and the E2 copy of a shared module; report --verify rejected the remote\'s manifest for E3');
+  await verifyControls();
+  console.log('module federation: the remote and the host each failed without output with the plugin removed or no target');
 } finally {
   await rm(root, { recursive: true, force: true });
 }

@@ -9,7 +9,8 @@ import { dirname, join } from 'node:path';
 
 import { assertHostVersions, spec } from '../hosts.mjs';
 import {
-  cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo, runIn, verifySource,
+  assertMissing, cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo,
+  resolutionError, runIn, verifySource,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -26,11 +27,20 @@ const apps = {
     example: 'webpack',
     files: ['src', 'build-gates.config.js', 'webpack.config.js'],
     hosts: ['webpack', 'webpack-cli'],
+    // The example config with the plugin removed.
+    control: ['webpack.no-plugin.config.js', [
+      "import config from './webpack.config.js';",
+      'export default env => ({ ...config(env), plugins: [] });',
+    ]],
   },
   site: {
     example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
     hosts: ['vite'],
+    control: ['vite.no-plugin.config.js', [
+      "import config from './vite.config.js';",
+      'export default { ...config, plugins: [] };',
+    ]],
   },
 };
 
@@ -52,12 +62,13 @@ async function prepare() {
   ].join('\n'));
   // Would reject every app's E0, E1, and E2 calls if the search reached it.
   await writeFile(join(root, 'build-gates.config.js'), configSource(['E3']));
-  for (const [name, { example, files, hosts }] of Object.entries(apps)) {
+  for (const [name, { example, files, hosts, control: [controlFile, controlSource] }] of Object.entries(apps)) {
     const dir = join(root, 'apps', name);
     await mkdir(dir, { recursive: true });
     for (const file of files) {
       await cp(join(repo, 'examples', example, file), join(dir, file), { recursive: true });
     }
+    await writeFile(join(dir, controlFile), controlSource.join('\n'));
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       name, private: true, type: 'module',
       devDependencies: {
@@ -83,7 +94,13 @@ async function verifyWeb() {
     await verifySource(await readFile(bundle, 'utf8'), target);
     assert.equal(run([bundle]).stdout, expectedOutput(target));
   }
-  console.log('pnpm: the Webpack app built E2 and E3 with its own config');
+  // Controls: without the plugin, or without a target, nothing is written.
+  const none = join(root, 'apps/web/out-none');
+  pnpmIn('web', ['exec', 'webpack', '--config', 'webpack.no-plugin.config.js', '--env', 'target=E3',
+    '--output-path', none], { fails: resolutionError });
+  pnpmIn('web', ['exec', 'webpack', '--output-path', none], { fails: /\[BG001\]/ });
+  await assertMissing(none);
+  console.log('pnpm: the Webpack app built E2 and E3 with its own config; without the plugin or a target it failed without output');
 }
 
 async function verifySite() {
@@ -95,7 +112,12 @@ async function verifySite() {
     await verifySource(code, target);
     assert.ok(code.includes(target === 'E3' ? 'new checkout' : 'classic checkout'));
   }
-  console.log('pnpm: the Vite app built E2 and E3 with its own config');
+  const none = join(root, 'apps/site/out-none');
+  pnpmIn('site', ['exec', 'vite', 'build', '--config', 'vite.no-plugin.config.js', '--outDir', none,
+    '--logLevel', 'warn'], { env: { BUILD_GATES_TARGET: 'E3' }, fails: resolutionError });
+  pnpmIn('site', ['exec', 'vite', 'build', '--outDir', none, '--logLevel', 'warn'], { fails: /\[BG001\]/ });
+  await assertMissing(none);
+  console.log('pnpm: the Vite app built E2 and E3 with its own config; without the plugin or a target it failed without output');
 }
 
 function verifyCli() {

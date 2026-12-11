@@ -471,6 +471,7 @@ root config that lists only `E3`.
 | --- | --- |
 | Install | Nothing is hoisted to the workspace root or into pnpm's virtual store. Each app resolves its hosts at the tested version. |
 | Builds | Each app builds E2 and E3 with its own config, not the root's. Each bundle holds the selected branch only. |
+| Plugin removed, missing target | Each app fails resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
 | CLI | `pnpm exec build-gates` runs `validate --all-targets`, `doctor`, which finds the config and the host at its version, and `scan --forbid` in each app. |
 
 ## Module Federation
@@ -484,6 +485,7 @@ workspace package that uses `env()`, as a singleton.
 | --- | --- |
 | E2 and E3 | For each target, the remote entry, its chunks, and the host contain only that target's text, and `scan --forbid` finds no text from the other target. Each manifest passes `report --verify` for its target. The host prints every part for its target. |
 | E3 host, E2 remote | The host's output holds only E3 code. At run time it prints the E2 remote, and the E2 copy of the shared module from its own code too: with equal versions, Webpack's share scope picks the copy from the container with the greater `uniqueName`. `report --verify` rejects the remote's manifest for E3. |
+| Plugin removed, missing target | The remote and the host, each built on its own with the rest of its federation config, fail resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
 
 ## Nx
 
