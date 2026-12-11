@@ -32,6 +32,17 @@ updates:
       typescript:
         patterns: [typescript, tslib, '@typescript-eslint/*']
 
+  # The TypeScript 7 consumer check's version, until the workspace moves to
+  # TypeScript 7 (issue #38).
+  - package-ecosystem: npm
+    directory: /fixtures/consumer/typescript7
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

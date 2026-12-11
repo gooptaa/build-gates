@@ -11,7 +11,7 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 
 import { checkPackedFiles, packPackage } from '../../scripts/pack-package.mjs';
 
-import { assertHostVersions, hostNames } from './hosts.mjs';
+import { assertHostVersions, hostNames, releaseAgeArg } from './hosts.mjs';
 
 export const repo = fileURLToPath(new URL('../../', import.meta.url));
 export const allNames = ['E0', 'E1', 'E2', 'E3'];
@@ -111,8 +111,9 @@ export async function prepareConsumer({
   // --engine-strict: every package, build-gates and its dependencies included,
   // must declare support for this Node, not only run on it. No --prefer-offline:
   // a stale cached packument misses versions that a newer dependency requires.
+  // releaseAgeArg skips versions too new to be installable everywhere yet.
   run([npm, 'install', `./${tarball}`, ...packages, '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict', releaseAgeArg]);
   // The consumer resolves each host it installed at the selected version.
   const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));
   assertHostVersions(installed.filter(name => hostNames.includes(name)), root);

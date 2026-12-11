@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/trace-mapping';
 import webpack from 'webpack';
 
+import { releaseAgeArg } from '../hosts.mjs';
 import { packageTarball } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -80,7 +81,7 @@ async function prepareConsumer() {
     name: 'build-gates-webpack-consumer', private: true, type: 'module',
   }));
   run([npm, 'install', `./${tarball}`, '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict', releaseAgeArg]);
 
   // The example config with the plugin removed, and a development build with
   // a config that rejects the example's E0, E1, and E2 calls.

@@ -7,7 +7,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
-import { assertHostVersions, spec } from '../hosts.mjs';
+import { assertHostVersions, minimumReleaseAgeDays, spec } from '../hosts.mjs';
 import {
   assertMissing, cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo,
   resolutionError, runIn, verifySource,
@@ -54,8 +54,8 @@ async function prepare() {
     // Off, so a package resolves only what it declares.
     'hoist: false',
     'engineStrict: true',
-    // The newest hosts may be younger than pnpm's default minimum release age.
-    'minimumReleaseAge: 0',
+    // Skip versions too new to be installable everywhere yet, as the npm installs do.
+    `minimumReleaseAge: ${minimumReleaseAgeDays * 24 * 60}`,
     'storeDir: .pnpm-store',
     'cacheDir: .pnpm-cache',
     '',

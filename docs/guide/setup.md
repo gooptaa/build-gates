@@ -193,7 +193,14 @@ same way.
 ## TypeScript
 
 `build-gates/compile-time` ships its own types. Use `moduleResolution`
-`bundler`, `node16`, or `nodenext` so TypeScript can resolve it.
+`bundler`, `node16`, or `nodenext` so TypeScript can resolve it. TypeScript 6
+and 7 are tested.
+
+`build-gates doctor` checks the resolution with your project's TypeScript. On
+TypeScript 7, which has no JavaScript API, it runs your `tsc` instead. If a
+source already imports `build-gates/compile-time`, the check is as strong as
+on TypeScript 6. If not, doctor can only read `moduleResolution` from the
+config, and says so.
 
 ## The CLI
 

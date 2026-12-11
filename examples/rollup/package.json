@@ -10,6 +10,6 @@
   "devDependencies": {
     "@rollup/plugin-node-resolve": "16.0.3",
     "build-gates": "file:../../packages/build-gates",
-    "rollup": "4.69.3"
+    "rollup": "4.70.0"
   }
 }
