@@ -48,6 +48,8 @@ const tools = {
   '`@rollup/plugin-typescript`': ['@rollup/plugin-typescript'],
   '`@typescript-eslint/parser`': ['@typescript-eslint/parser'],
   Playwright: ['playwright'],
+  pnpm: ['pnpm'],
+  Nx: ['nx'],
 };
 
 const problems = [];

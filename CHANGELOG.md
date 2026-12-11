@@ -34,6 +34,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   writing gated code, which each supported bundler removes, with rules for
   keeping code out of a target's build.
   ([#28](https://github.com/gooptaa/build-gates/issues/28))
+- CI installs the package with pnpm, builds a Webpack Module Federation host
+  and remote, and checks the Nx cache guidance. The setup guide now covers
+  Module Federation: a shared module that uses `env()` can run another
+  target's copy when a host and a remote are built for different targets.
+  ([#25](https://github.com/gooptaa/build-gates/issues/25))
 
 ## 0.1.0-alpha.1
 

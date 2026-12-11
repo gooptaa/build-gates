@@ -75,7 +75,33 @@ and in a Turborepo task:
 Here the output directory has to include the target, such as
 `dist/<app>/E3`, set in the build. A target passed as a command-line argument
 is part of the command, which both runners hash. If the config imports other
-files, declare those too. Neither runner is tested by this project yet.
+files, declare those too. The Nx form above is tested: an E3 run after an E2
+run rebuilds, and without the `env` input Nx restores the E2 build. The
+Turborepo form is not tested yet.
+
+The packages work under pnpm's isolated layout, with hoisting off, in a
+workspace where each app has its own config.
+
+## Module Federation
+
+A Webpack Module Federation host and each of its remotes are separate builds,
+each with its own target. Each build holds only its own target's code: the
+remote entry, its chunks, and the host. Build and deploy them all for the
+same target. Nothing at run time checks that a host and its remotes match.
+
+A module in `shared` that uses `env()` runs one copy at run time. The copy
+comes from whichever container wins the share scope, so a host built for E3
+that loads a remote built for E2 can run the E2 copy. Scanning the host's own
+output does not show this. Pass `manifest: true` to every build and verify
+each one where you deploy it:
+
+```sh
+npx build-gates report --verify remote/build-gates.json --target E3
+```
+
+By default the Webpack plugin skips `node_modules`, so a published package in
+`shared` is not compiled. A workspace package that the package manager links
+from outside `node_modules` is compiled.
 
 ## Webpack
 

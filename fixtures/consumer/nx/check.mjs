@@ -1,0 +1,99 @@
+// The task-runner cache guidance in docs/guide/setup.md, under Nx (issue
+// #25). Two copies of the Webpack example: `web` declares the target and the
+// config as inputs, as the guide says; `naive` declares only its files. A
+// build for another target must rerun `web`, and does restore a stale build
+// of `naive`, which shows the cache is in use.
+import assert from 'node:assert/strict';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { spec, toolSpec } from '../hosts.mjs';
+import { cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, runIn } from '../support.mjs';
+
+const root = await createRoot('nx');
+const run = runIn(root, {
+  ...cleanEnv(), NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false', NX_INTERACTIVE: 'false',
+  NX_CACHE_DIRECTORY: join(root, '.nx/cache'), NX_WORKSPACE_DATA_DIRECTORY: join(root, '.nx/workspace-data'),
+});
+const nx = join(root, 'node_modules/nx/dist/bin/nx.js');
+const runs = join(root, 'runs.log');
+
+// The guide's inputs and outputs, and a project that leaves the target out.
+const projects = {
+  web: ['default', { env: 'BUILD_GATES_TARGET' }, '{projectRoot}/build-gates.config.js'],
+  naive: ['default'],
+};
+
+async function prepare() {
+  await prepareConsumer({
+    root, run, example: 'webpack', files: [],
+    packages: [spec('webpack'), spec('webpack-cli'), toolSpec('nx')],
+  });
+  await writeFile(join(root, 'nx.json'), JSON.stringify({ namedInputs: { default: ['{projectRoot}/**/*'] } }));
+  // Counts the builds that ran, as opposed to those restored from the cache.
+  await writeFile(join(root, 'record.mjs'), [
+    "import { appendFileSync } from 'node:fs';",
+    "appendFileSync(process.argv[2], `${process.argv[3]} ${process.env.BUILD_GATES_TARGET}\\n`);",
+  ].join('\n'));
+  for (const [name, inputs] of Object.entries(projects)) {
+    const dir = join(root, 'apps', name);
+    await mkdir(dir, { recursive: true });
+    for (const file of ['src', 'build-gates.config.js', 'webpack.config.js']) {
+      await cp(join(repo, 'examples/webpack', file), join(dir, file), { recursive: true });
+    }
+    await writeFile(join(dir, 'project.json'), JSON.stringify({
+      name,
+      targets: {
+        build: {
+          executor: 'nx:run-commands',
+          cache: true,
+          inputs,
+          outputs: ['{workspaceRoot}/dist/{projectRoot}'],
+          options: {
+            cwd: `apps/${name}`,
+            command: `node ../../record.mjs ${runs} ${name} && node ../../node_modules/webpack-cli/bin/cli.js --output-path ../../dist/apps/${name} --no-cache`,
+          },
+        },
+      },
+    }));
+  }
+}
+
+const ran = async () => (await readFile(runs, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
+
+/** Run the project's build for `target` and return what its output prints. */
+async function build(name, target) {
+  run([nx, 'run', `${name}:build`, '--outputStyle=static'], { env: { BUILD_GATES_TARGET: target } });
+  return run([join(root, 'dist/apps', name, 'main.cjs')]).stdout;
+}
+
+async function verifyGuided() {
+  assert.equal(await build('web', 'E2'), expectedOutput('E2'));
+  assert.equal(await build('web', 'E3'), expectedOutput('E3'));
+  assert.deepEqual(await ran(), ['web E2', 'web E3']);
+  // The same inputs restore from the cache.
+  assert.equal(await build('web', 'E2'), expectedOutput('E2'));
+  assert.deepEqual(await ran(), ['web E2', 'web E3']);
+  // A config edit is an input change, so it rebuilds.
+  await writeFile(join(root, 'apps/web/build-gates.config.js'),
+    `${configSource(['E0', 'E1', 'E2', 'E3'])}\n// edited\n`);
+  assert.equal(await build('web', 'E2'), expectedOutput('E2'));
+  assert.deepEqual(await ran(), ['web E2', 'web E3', 'web E2']);
+  console.log('nx: with the target and config as inputs, another target or a config edit rebuilt; the same inputs restored from the cache');
+}
+
+async function verifyNaive() {
+  assert.equal(await build('naive', 'E2'), expectedOutput('E2'));
+  // Without the target as an input, Nx restores the E2 build for E3.
+  assert.equal(await build('naive', 'E3'), expectedOutput('E2'));
+  assert.deepEqual((await ran()).filter(line => line.startsWith('naive')), ['naive E2']);
+  console.log('nx: without the target as an input, an E3 run restored the E2 build');
+}
+
+try {
+  await prepare();
+  await verifyGuided();
+  await verifyNaive();
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

@@ -181,7 +181,9 @@ the source-map and monorepo guidance in the [setup](guide/setup.md) and
 [semantics](guide/semantics.md) guides, and to candidates for after the beta:
 a check of the published output for leftover compile-time imports (#23),
 named environment groups (#24), and pnpm and Module Federation consumer
-checks (#25). The first is now `build-gates scan`, also unreleased.
+checks (#25). The first is now `build-gates scan`, also unreleased. The
+pnpm, Webpack Module Federation, and Nx checks now run in CI; Rspack Module
+Federation and Turborepo remain (#40).
 
 ## After the beta
 

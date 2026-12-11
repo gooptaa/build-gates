@@ -69,6 +69,8 @@ The checks also use these tools, at one version each:
 | `@rollup/plugin-typescript` | 12.3.1 |
 | `@typescript-eslint/parser` | 8.75.0 |
 | Playwright | 1.65.2 |
+| pnpm | 12.29.0 |
+| Nx | 24.1.1 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -458,6 +460,45 @@ by `npm run test:optimizer -- --update`. A changed result fails the check.
 
 These describe the bundlers, not Build Gates, which only replaces each
 `env()` call; the [guide](guide/semantics.md) reports them to users.
+
+## pnpm
+
+`npm run test:pnpm` installs the packed package with pnpm into a workspace of
+two apps, copies of the Webpack and Vite examples, with hoisting off and a
+root config that lists only `E3`.
+
+| Check | Result |
+| --- | --- |
+| Install | Nothing is hoisted to the workspace root or into pnpm's virtual store. Each app resolves its hosts at the tested version. |
+| Builds | Each app builds E2 and E3 with its own config, not the root's. Each bundle holds the selected branch only. |
+| Plugin removed, missing target | Each app fails resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
+| CLI | `pnpm exec build-gates` runs `validate --all-targets`, `doctor`, which finds the config and the host at its version, and `scan --forbid` in each app. |
+
+## Module Federation
+
+`npm run test:federation` builds a Webpack host and a remote for Node from
+[a fixture](../fixtures/consumer/federation), each with `manifest: true`. The
+remote exposes a module that loads a second chunk. Host and remote share a
+workspace package that uses `env()`, as a singleton.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 | For each target, the remote entry, its chunks, and the host contain only that target's text, and `scan --forbid` finds no text from the other target. Each manifest passes `report --verify` for its target. The host prints every part for its target. |
+| E3 host, E2 remote | The host's output holds only E3 code. At run time it prints the E2 remote, and the E2 copy of the shared module from its own code too: with equal versions, Webpack's share scope picks the copy from the container with the greater `uniqueName`. `report --verify` rejects the remote's manifest for E3. |
+| Plugin removed, missing target | The remote and the host, each built on its own with the rest of its federation config, fail resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
+
+## Nx
+
+`npm run test:nx` puts two copies of the Webpack example in an Nx workspace.
+The `nx:run-commands` build target of one declares the inputs and outputs in
+the [setup guide](guide/setup.md#monorepos-and-task-runner-caches); the other
+declares only its files. A file outside the outputs counts the builds that
+ran.
+
+| Check | Result |
+| --- | --- |
+| With the guide's inputs | E2 then E3 both run. E2 again is restored from the cache. A config edit runs the build again. |
+| With only the project's files | E3 after E2 restores the E2 build, which prints `E2: classic checkout`. |
 
 ## Package
 
