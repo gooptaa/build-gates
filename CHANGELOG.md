@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+## 0.1.0-beta.0
+
+The first beta: the package is ready for trial use. The API may still change
+before 0.1.0.
+
 - `env()` takes several names: `env('DEV', 'QA')` is true in a DEV or a QA
   build, the same as `env('DEV') || env('QA')`. Each name must be a configured
   environment, and naming one twice fails with `BG101`.
