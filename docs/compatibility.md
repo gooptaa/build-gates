@@ -425,7 +425,7 @@ version in `fixtures/consumer/typescript7/package.json`.
 | Check | Result |
 | --- | --- |
 | Types | The RFC-001 TypeScript and TSX sources and a `defineConfig` config with `checkJs` type-check under `bundler`, `node16`, and `nodenext`. `env()` with no name fails with `TS2555`. |
-| `doctor` | With a source that imports `build-gates/compile-time`, `tsc --listFilesOnly` resolves it, and doctor reports `ok`. With none, it reads `moduleResolution` from `tsc --showConfig` and says so. `moduleResolution: 'classic'` (`TS5108`, removed in 7) and a config that extends a missing file (`TS5083`) fail with tsc's error. |
+| `doctor` | With a source that imports `build-gates/compile-time`, `tsc --listFilesOnly` resolves it, and doctor reports `ok`. With an import tsc cannot resolve (`moduleSuffixes: ['.native']`, which tsc reports as `TS2307`), it fails and names the importing file, since `--listFilesOnly` reports no error for it. With no import, it reads `moduleResolution` from `tsc --showConfig` and says so. `moduleResolution: 'classic'` (`TS5108`, removed in 7) and a config that extends a missing file (`TS5083`) fail with tsc's error. |
 
 Before this check, `doctor` crashed with a `TypeError` in a project with
 TypeScript 7.

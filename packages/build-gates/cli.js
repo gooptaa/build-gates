@@ -289,10 +289,19 @@ function checkTypeScript() {
  * The TypeScript 7 check, which has no JavaScript compiler API, through the
  * project's own tsc. `--listFilesOnly` loads the config, reporting its errors,
  * and lists the files the project's imports resolve to, without type-checking.
- * If no source imports build-gates/compile-time yet, the check can only read
- * the effective moduleResolution: every mode TypeScript 7 accepts resolves
- * package exports.
+ * It reports no error for an import it cannot resolve, so a listed source that
+ * imports build-gates/compile-time without its declarations in the list
+ * fails. If no source imports it yet, the check can only read the effective
+ * moduleResolution: every mode TypeScript 7 accepts resolves package exports.
  */
+function referencesFile(file) {
+  try {
+    return referencesCompileTime(readFileSync(file, 'utf8'), file);
+  } catch {
+    return false;
+  }
+}
+
 function checkTypeScriptCli(tsconfig, version) {
   const label = `TypeScript ${version}`;
   let tsc;
@@ -310,8 +319,18 @@ function checkTypeScriptCli(tsconfig, version) {
   const [configError] = output.match(/error TS\d+:.*/) ?? [];
   if (configError) return { status: 'fail', detail: `${label}: ${configError}` };
   if (files.status !== 0) return { status: 'skip', detail: `${label}: tsc --listFilesOnly exited with ${files.status}` };
-  if (/[\\/]build-gates[\\/]compile-time\.d\.ts$/m.test(files.stdout)) {
+  const listed = files.stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (listed.some(file => /[\\/]build-gates[\\/]compile-time\.d\.ts$/.test(file))) {
     return { status: 'ok', detail: `${label} resolves ${COMPILE_TIME_SPECIFIER} (from tsc --listFilesOnly)` };
+  }
+  const importer = listed.find(file => !/[\\/]node_modules[\\/]/.test(file) && !isDeclaration(file)
+    && supportedExtensions.includes(extname(file)) && referencesFile(file));
+  if (importer) {
+    return {
+      status: 'fail',
+      detail: `${label} cannot resolve ${COMPILE_TIME_SPECIFIER}, which ${display(importer)} imports, ` +
+        'with tsconfig.json; check moduleResolution, paths, and moduleSuffixes',
+    };
   }
 
   const config = run(['--showConfig']);

@@ -65,6 +65,14 @@ async function verifyDoctor() {
   await writeFile(join(root, 'tsconfig.json'), tsconfig({ module: 'esnext', moduleResolution: 'bundler' }));
   assert.match(doctor(), new RegExp(`^ok +typescript +${label} resolves build-gates/compile-time \\(from tsc --listFilesOnly\\)$`, 'm'));
 
+  // An import tsc cannot resolve, which --listFilesOnly does not report: no
+  // empty suffix, so the shipped compile-time.d.ts is never tried.
+  await writeFile(join(root, 'tsconfig.json'),
+    tsconfig({ module: 'esnext', moduleResolution: 'bundler', moduleSuffixes: ['.native'] }));
+  run([tsc, '-p', '.'], { fails: /error TS2307: Cannot find module 'build-gates\/compile-time'/ });
+  assert.match(doctor(root, { fails: /cannot resolve/ }),
+    new RegExp(`^fail +typescript +${label} cannot resolve build-gates/compile-time, which (index\\.tsx|flags\\.ts) imports`, 'm'));
+
   // Modes TypeScript 7 removed, and a broken config, fail with tsc's error.
   await writeFile(join(root, 'tsconfig.json'), tsconfig({ moduleResolution: 'classic' }));
   assert.match(doctor(root, { fails: /error TS5108/ }), new RegExp(`^fail +typescript +${label}: error TS5108: `, 'm'));
@@ -77,7 +85,7 @@ async function verifyDoctor() {
   await writeFile(join(plain, 'index.ts'), 'export const plain = 1;\n');
   await writeFile(join(plain, 'tsconfig.json'), JSON.stringify({ compilerOptions: { module: 'nodenext' } }));
   assert.match(doctor(plain), new RegExp(`^ok +typescript +${label} uses moduleResolution nodenext, which resolves build-gates/compile-time; no source imports it yet`, 'm'));
-  console.log(`typescript ${version}: doctor resolved the import through tsc, read the config when nothing imports it, and failed on removed modes and broken configs`);
+  console.log(`typescript ${version}: doctor resolved the import through tsc, read the config when nothing imports it, and failed on an unresolved import, removed modes and broken configs`);
 }
 
 try {
