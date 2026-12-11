@@ -6,8 +6,8 @@ Write ordinary Boolean conditions, compile them for one target per build, and
 let your bundler remove code that cannot run. If the plugin is missing, the
 build fails instead of quietly shipping code that decides at run time.
 
-> **Alpha.** The API may change before 0.1.0. Install it with
-> `npm install --save-dev build-gates@alpha`.
+> **Beta.** The API may change before 0.1.0. Install it with
+> `npm install --save-dev build-gates@beta`.
 
 ```js
 // build-gates.config.js

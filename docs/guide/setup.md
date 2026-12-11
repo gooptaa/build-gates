@@ -9,10 +9,10 @@ Supported versions: Node `^22.18.0 || ^24.11.0`, Webpack `^5.101.0`, Rollup
 See [compatibility](../compatibility.md#supported-versions) for what is tested.
 
 ```sh
-npm install --save-dev build-gates@alpha
+npm install --save-dev build-gates@beta
 ```
 
-Build Gates is in alpha: the API may change before 0.1.0. Pin the exact
+Build Gates is in beta: the API may change before 0.1.0. Pin the exact
 version you install.
 
 ## The config

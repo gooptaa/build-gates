@@ -1,6 +1,6 @@
 {
   "name": "build-gates",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-beta.0",
   "description": "Compile-time environment gates for JavaScript and TypeScript: env() becomes true or false for one target per build, and a build without the plugin fails.",
   "keywords": [
     "build-time",

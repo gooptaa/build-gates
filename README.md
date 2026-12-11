@@ -7,7 +7,7 @@ your bundler remove code that cannot run. Build Gates makes the build
 integration part of the contract: if the plugin is missing, the build fails
 instead of quietly shipping code that decides at run time.
 
-**Status:** alpha. Install it with `npm install --save-dev build-gates@alpha`;
+**Status:** beta. Install it with `npm install --save-dev build-gates@beta`;
 the API may change before 0.1.0. See the [changelog](CHANGELOG.md).
 
 ## Quick start
