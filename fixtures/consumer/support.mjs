@@ -93,14 +93,17 @@ export async function packageTarball(root, run) {
 /**
  * Pack build-gates, copy the example's files into `root`, and install the
  * tarball there with a fresh package.json, plus any `packages` the example's
- * config imports.
+ * config imports. `from` is the directory to copy from, by default the
+ * example's.
  */
-export async function prepareConsumer({ root, run, example, files, packages = [] }) {
+export async function prepareConsumer({
+  root, run, example, files, packages = [], from = join(repo, 'examples', example),
+}) {
   const npm = process.env.npm_execpath;
   const tarball = await packageTarball(root, run);
 
   for (const name of files) {
-    await cp(join(repo, 'examples', example, name), join(root, name), { recursive: true });
+    await cp(join(from, name), join(root, name), { recursive: true });
   }
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: `build-gates-${example}-consumer`, private: true, type: 'module',
