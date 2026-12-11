@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
+import { releaseAgeArg } from '../hosts.mjs';
 import { packageTarball } from '../support.mjs';
 import { bundlers } from './bundlers.mjs';
 import fixture from './transform.cjs';
@@ -59,7 +60,7 @@ async function prepareConsumer() {
     name: 'build-gates-rfc-001-consumer', private: true, type: 'module',
   }));
   run([npm, 'install', `./${tarball}`, '--ignore-scripts',
-    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict']);
+    '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict', releaseAgeArg]);
   for (const name of ['flags.ts', 'index.tsx', 'flags.test.ts']) {
     await cp(fixturePath(name), join(root, name));
   }

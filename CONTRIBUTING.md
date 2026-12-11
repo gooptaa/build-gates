@@ -39,7 +39,8 @@ checks (`npm run test:webpack`, `npm run test:rollup`, `npm run test:vite`,
 `npm run test:esbuild`), the contract checks (`npm run test:contract`),
 which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
-(`npm run test:cli`), the pnpm, Module Federation, and Nx checks
+(`npm run test:cli`), the TypeScript 7 check (`npm run test:typescript7`),
+the pnpm, Module Federation, and Nx checks
 (`npm run test:pnpm`, `npm run test:federation`, `npm run test:nx`), and the
 optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
@@ -77,8 +78,9 @@ weekly, one PR per host or tool family, and GitHub Actions in one PR.
 
 - **`test` jobs pass:** Build Gates works with the release. The `docs` job
   (`npm run test:docs`) fails until the tested versions in
-  [docs/compatibility.md](docs/compatibility.md#supported-versions) match:
-  push that edit to the Dependabot branch, then merge.
+  [docs/compatibility.md](docs/compatibility.md#supported-versions), and the
+  pins in `examples/*/package.json`, match: push that edit to the Dependabot
+  branch, then merge.
 - **`test` jobs fail:** an incompatibility. Open an issue linked from the PR,
   then fix the adapter, or keep the pin and record the limit in the
   compatibility record and the peer range.
@@ -89,7 +91,13 @@ weekly, one PR per host or tool family, and GitHub Actions in one PR.
   rewrite that peer range to the new major alone: keep the old major in it.
 
 The oldest set, `fixtures/consumer/hosts.json`, changes only when a floor
-does, which is a breaking change.
+does, which is a breaking change. TypeScript 7 is pinned in
+`fixtures/consumer/typescript7/package.json`, which Dependabot also updates,
+until the workspace can move to it (#38).
+
+The checks install nothing published less than a day earlier
+(`minimumReleaseAgeDays` in `fixtures/consumer/hosts.mjs`). If you pin a
+release by hand sooner than that, installs fail with `ETARGET`.
 
 ## Dependencies with known vulnerabilities
 

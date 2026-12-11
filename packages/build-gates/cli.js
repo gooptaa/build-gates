@@ -2,7 +2,7 @@
 // The build-gates command: check that sources compile for each target, run a
 // command once per target, and check a project's setup. None of these replace
 // the adapters: a build that skips its adapter still fails on its own.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -269,6 +269,8 @@ function checkTypeScript() {
   } catch {
     return { status: 'skip', detail: 'typescript is not installed' };
   }
+  // TypeScript 7 has no JavaScript compiler API.
+  if (typeof ts.readConfigFile !== 'function') return checkTypeScriptCli(tsconfig, ts.version);
   const { config, error } = ts.readConfigFile(tsconfig, ts.sys.readFile);
   if (error) return { status: 'fail', detail: ts.flattenDiagnosticMessageText(error.messageText, ' ') };
   const { options } = ts.parseJsonConfigFileContent(config, ts.sys, dirname(tsconfig));
@@ -280,6 +282,52 @@ function checkTypeScript() {
     status: 'fail',
     detail: `TypeScript ${ts.version} cannot resolve ${COMPILE_TIME_SPECIFIER} with tsconfig.json; ` +
       'set moduleResolution to bundler, node16 or nodenext',
+  };
+}
+
+/**
+ * The TypeScript 7 check, which has no JavaScript compiler API, through the
+ * project's own tsc. `--listFilesOnly` loads the config, reporting its errors,
+ * and lists the files the project's imports resolve to, without type-checking.
+ * If no source imports build-gates/compile-time yet, the check can only read
+ * the effective moduleResolution: every mode TypeScript 7 accepts resolves
+ * package exports.
+ */
+function checkTypeScriptCli(tsconfig, version) {
+  const label = `TypeScript ${version}`;
+  let tsc;
+  try {
+    tsc = join(dirname(createRequire(tsconfig).resolve('typescript/package.json')), 'bin/tsc');
+  } catch (error) {
+    return { status: 'skip', detail: `${label}: cannot find tsc (${error.message})` };
+  }
+  const run = args => spawnSync(process.execPath, [tsc, ...args, '-p', tsconfig],
+    { cwd: dirname(tsconfig), encoding: 'utf8', timeout: 60_000, maxBuffer: 256 * 1024 * 1024 });
+
+  const files = run(['--listFilesOnly']);
+  if (files.error) return { status: 'skip', detail: `${label}: tsc failed: ${files.error.message}` };
+  const output = `${files.stdout}${files.stderr}`;
+  const [configError] = output.match(/error TS\d+:.*/) ?? [];
+  if (configError) return { status: 'fail', detail: `${label}: ${configError}` };
+  if (files.status !== 0) return { status: 'skip', detail: `${label}: tsc --listFilesOnly exited with ${files.status}` };
+  if (/[\\/]build-gates[\\/]compile-time\.d\.ts$/m.test(files.stdout)) {
+    return { status: 'ok', detail: `${label} resolves ${COMPILE_TIME_SPECIFIER} (from tsc --listFilesOnly)` };
+  }
+
+  const config = run(['--showConfig']);
+  let options;
+  try {
+    if (config.error) throw config.error;
+    if (config.status !== 0) throw new Error(`exited with ${config.status}`);
+    options = JSON.parse(config.stdout).compilerOptions ?? {};
+  } catch (error) {
+    return { status: 'skip', detail: `${label}: tsc --showConfig failed: ${error.message}` };
+  }
+  const mode = String(options.moduleResolution ?? 'bundler').toLowerCase();
+  return {
+    status: 'ok',
+    detail: `${label} uses moduleResolution ${mode}, which resolves ${COMPILE_TIME_SPECIFIER}; ` +
+      'no source imports it yet, so this is read from the config, not resolved',
   };
 }
 

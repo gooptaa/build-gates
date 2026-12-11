@@ -1,16 +1,19 @@
 // Fail when the tested versions in docs/compatibility.md differ from the
 // versions the checks install: the root package.json devDependencies (the
-// newest hosts and every other tool) and fixtures/consumer/hosts.json (the
-// oldest hosts). A Dependabot bump fails this, and only this, until the
-// table is updated (issue #31).
+// newest hosts and every other tool), fixtures/consumer/hosts.json (the
+// oldest hosts), and the TypeScript 7 check's own package.json. Also fail
+// when an example's package.json pins a version other than the root's, so
+// the examples users copy name what was tested. A Dependabot bump fails
+// this, and only this, until the docs and examples are updated (issue #31).
 //
 //   npm run test:docs
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const read = async path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const { devDependencies: newest } = JSON.parse(await read('package.json'));
 const { oldest } = JSON.parse(await read('fixtures/consumer/hosts.json'));
+const { devDependencies: typescript7 } = JSON.parse(await read('fixtures/consumer/typescript7/package.json'));
 const doc = await read('docs/compatibility.md');
 
 /** The rows of the Markdown table whose header row starts with `header`, keyed by first cell. */
@@ -40,6 +43,7 @@ const hosts = {
 };
 const tools = {
   TypeScript: ['typescript'],
+  'TypeScript 7, in its own consumer check': ['typescript7'],
   tslib: ['tslib'],
   'Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`)': ['@babel/core', '@babel/preset-env', '@babel/preset-typescript'],
   '`@swc/core`': ['@swc/core'],
@@ -52,6 +56,7 @@ const tools = {
   Nx: ['nx'],
 };
 
+newest.typescript7 = typescript7.typescript;
 const problems = [];
 const hostRows = table('| | Supported | Tested |');
 for (const [name, expected] of Object.entries(hosts)) {
@@ -68,5 +73,14 @@ for (const [label, names] of Object.entries(tools)) {
 for (const label of toolRows.keys()) {
   if (!Object.hasOwn(tools, label)) problems.push(`${label}: not a tool this check knows; add it to scripts/check-docs-versions.mjs`);
 }
-assert.deepEqual(problems, [], `docs/compatibility.md is out of date:\n${problems.join('\n')}`);
-console.log(`docs: docs/compatibility.md names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools`);
+for (const example of await readdir(new URL('../examples/', import.meta.url))) {
+  const pkg = JSON.parse(await read(`examples/${example}/package.json`).catch(() => '{}'));
+  for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) {
+    if (version.startsWith('file:')) continue;
+    if (version !== newest[name]) {
+      problems.push(`examples/${example}/package.json: ${name} is ${version}, the checks install ${newest[name] ?? 'nothing'}`);
+    }
+  }
+}
+assert.deepEqual(problems, [], `docs/compatibility.md or an example is out of date:\n${problems.join('\n')}`);
+console.log(`docs: docs/compatibility.md names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools; the examples pin them`);

@@ -1,0 +1,8 @@
+{
+  "name": "build-gates-typescript7-check",
+  "private": true,
+  "description": "The TypeScript 7 version the typescript7 consumer check installs. The workspace stays on TypeScript 6 until its tools support 7 (issue #38); Dependabot updates this file.",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

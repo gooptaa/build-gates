@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `build-gates doctor` no longer crashes in a project with TypeScript 7,
+  which has no JavaScript compiler API. It checks the resolution with the
+  project's own `tsc`. TypeScript 7 is now tested for consumers.
+  ([#38](https://github.com/gooptaa/build-gates/issues/38))
+
 ## 0.1.0-beta.0
 
 The first beta: the package is ready for trial use. The API may still change

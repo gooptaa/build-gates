@@ -41,9 +41,13 @@ check passes on the whole matrix. The other sections do not repeat these
 versions.
 
 The newest versions are the root `package.json` `devDependencies`, and the
-oldest are `fixtures/consumer/hosts.json`. Dependabot proposes newer releases
+oldest are `fixtures/consumer/hosts.json`. The examples pin the newest
+versions too. Every install a check makes skips versions published less
+than a day before (npm's `--before`, pnpm's `minimumReleaseAge`): the registry
+can list a new version before it serves its tarball. The pinned versions are
+older, since Dependabot waits three days. Dependabot proposes newer releases
 ([contributing](../CONTRIBUTING.md#keeping-up-with-host-releases)).
-`npm run test:docs` fails when these tables differ from those files.
+`npm run test:docs` fails when these tables, or an example's pins, differ from those files.
 
 | | Supported | Tested |
 | --- | --- | --- |
@@ -61,6 +65,7 @@ The checks also use these tools, at one version each:
 | Tool | Tested |
 | --- | --- |
 | TypeScript | 6.0.3 |
+| TypeScript 7, in its own consumer check | 7.0.2 |
 | tslib | 2.9.1 |
 | Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
 | `@swc/core` | 1.16.30 |
@@ -406,8 +411,24 @@ and runs the installed `node_modules/.bin/build-gates` link
 TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
 'node10'` too, through the package's file layout rather than its exports.
 
-Windows, other package managers' bin links, and `doctor` with Webpack, Rollup,
-esbuild, and Jest configs are not yet tested.
+Windows, Yarn's bin links, and `doctor` with Webpack, Rollup, esbuild, and
+Jest configs are not yet tested.
+
+### TypeScript 7
+
+TypeScript 7, the native compiler, has no JavaScript compiler API. The
+workspace stays on TypeScript 6 until the tools its checks use support 7
+([#38](https://github.com/gooptaa/build-gates/issues/38)), so
+`npm run test:typescript7` installs TypeScript 7 into its own consumer, at the
+version in `fixtures/consumer/typescript7/package.json`.
+
+| Check | Result |
+| --- | --- |
+| Types | The RFC-001 TypeScript and TSX sources and a `defineConfig` config with `checkJs` type-check under `bundler`, `node16`, and `nodenext`. `env()` with no name fails with `TS2555`. |
+| `doctor` | With a source that imports `build-gates/compile-time`, `tsc --listFilesOnly` resolves it, and doctor reports `ok`. With none, it reads `moduleResolution` from `tsc --showConfig` and says so. `moduleResolution: 'classic'` (`TS5108`, removed in 7) and a config that extends a missing file (`TS5083`) fail with tsc's error. |
+
+Before this check, `doctor` crashed with a `TypeError` in a project with
+TypeScript 7.
 
 ## Build manifest
 

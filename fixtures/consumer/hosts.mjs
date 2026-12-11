@@ -52,6 +52,20 @@ export const toolSpec = name => {
   return `${name}@${devDependencies[name]}`;
 };
 
+/**
+ * The minimum age, in days, of any version a check installs. A version
+ * published moments earlier can be listed before the registry serves its
+ * tarball, so an install that picks it fails with E404. Pinned hosts and
+ * tools are older: Dependabot waits three days before proposing a release.
+ */
+export const minimumReleaseAgeDays = 1;
+
+/**
+ * npm's `--before` for that age. npm 11.21 has `--min-release-age`, but the
+ * npm of the older supported Node releases has only `--before`.
+ */
+export const releaseAgeArg = `--before=${new Date(Date.now() - minimumReleaseAgeDays * 86_400_000).toISOString()}`;
+
 /** The version of a package installed where `dir` resolves it. */
 export function installedVersion(name, dir) {
   const paths = createRequire(join(dir, 'package.json')).resolve.paths(name) ?? [];
