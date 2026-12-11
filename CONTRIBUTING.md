@@ -41,7 +41,11 @@ which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
 (`npm run test:cli`), and the optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
-reports: update both together.
+reports: update both together. The removal table in that guide is generated
+from `fixtures/consumer/optimizer/removal.json`: when a bundler change makes
+the check fail, review the difference, then run
+`npm run test:optimizer -- --update` with the host set that changed
+(`BUILD_GATES_HOSTS=oldest` for the oldest, after installing it).
 `npm run test:release` runs the release workflow's packing and version
 checks, and syntax-checks every workflow's shell scripts, which otherwise
 run only when a version tag is pushed.

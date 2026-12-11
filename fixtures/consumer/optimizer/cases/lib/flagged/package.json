@@ -1,0 +1,6 @@
+{
+  "name": "flagged",
+  "private": true,
+  "type": "module",
+  "sideEffects": false
+}

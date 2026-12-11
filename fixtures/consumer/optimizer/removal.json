@@ -1,0 +1,287 @@
+{
+  "newest": {
+    "webpack": {
+      "minified": {
+        "kept": [
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter",
+          "side-effect-import"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "rollup": {
+      "minified": {
+        "kept": [
+          "switch",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "side-effects-false: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "side-effects-false: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "esbuild": {
+      "minified": {
+        "kept": [
+          "local-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "if",
+          "ternary",
+          "negated-else",
+          "several-names",
+          "early-return",
+          "callback",
+          "switch",
+          "local-const",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "vite": {
+      "minified": {
+        "kept": [
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    }
+  },
+  "oldest": {
+    "webpack": {
+      "minified": {
+        "kept": [
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "local-const",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter",
+          "side-effect-import"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "rollup": {
+      "minified": {
+        "kept": [
+          "switch",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "side-effects-false: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "side-effects-false: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "esbuild": {
+      "minified": {
+        "kept": [
+          "local-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "if",
+          "ternary",
+          "negated-else",
+          "several-names",
+          "early-return",
+          "callback",
+          "switch",
+          "local-const",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "vite": {
+      "minified": {
+        "kept": [
+          "switch",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "function-wrapper",
+          "object-property",
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    }
+  }
+}

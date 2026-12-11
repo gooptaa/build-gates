@@ -28,6 +28,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   repository's dependencies or in the published package's. The package's own
   dependencies had none.
   ([#27](https://github.com/gooptaa/build-gates/issues/27))
+- `build-gates scan --forbid <text>` fails on text that must not ship, such
+  as a string only another target's code contains, in scripts, HTML, and the
+  sources a source map embeds. The semantics guide now shows, for 23 ways of
+  writing gated code, which each supported bundler removes, with rules for
+  keeping code out of a target's build.
+  ([#28](https://github.com/gooptaa/build-gates/issues/28))
 
 ## 0.1.0-alpha.1
 
