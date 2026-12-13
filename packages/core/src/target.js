@@ -48,6 +48,12 @@ export function resolveTarget(config, inputs = {}) {
       `${describe[source]} must be a non-empty string; received ${JSON.stringify(target) ?? String(target)}.`,
       { hint });
   }
+  if (config.groups && Object.hasOwn(config.groups, target)) {
+    throw new BuildGatesError(codes.UNKNOWN_TARGET,
+      `target ${JSON.stringify(target)} from ${describe[source]} is a group, not an environment: ` +
+      `a build has one target. Its environments: ${config.groups[target].map(name => JSON.stringify(name)).join(', ')}.`,
+      { hint: 'Choose one of its environments. build-gates test --all-targets runs a command for each environment.' });
+  }
   if (!config.environments.includes(target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
       `target ${JSON.stringify(target)} from ${describe[source]} is not a configured environment. ` +

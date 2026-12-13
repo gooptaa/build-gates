@@ -1,17 +1,58 @@
 import { createPlugin } from './plugin-core.js';
 
 /**
+ * Vite's watcher drops a change to a file within 50 ms of the previous one,
+ * so a config saved twice in quick succession, as format-on-save can, would
+ * leave modules compiled for the first save. After each config event, check
+ * again once that window has passed.
+ */
+const RECHECK_MS = 100;
+
+/**
  * Vite integration for Build Gates. Runs before Vite's own transforms in dev
  * and build, and reloads the config when it changes in the dev server.
  *
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} [options]
  */
 export function buildGates(options = {}) {
-  const { plugin, context, refresh, compiled, getState, cacheKeyFor } = createPlugin(options, { name: 'build-gates' });
+  const { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor } =
+    createPlugin(options, { name: 'build-gates' });
   /** The Vitest instance, when the plugin runs in Vitest. */
   let vitest;
   /** The dev server's file watcher, when there is one. */
   let watcher;
+
+  /**
+   * Run `reload` again, after the watcher's throttle window, if the config's
+   * contents changed since they were last read: a change event was dropped.
+   */
+  function recheck(reload) {
+    setTimeout(() => {
+      if (!isCurrent()) reload();
+    }, RECHECK_MS).unref();
+  }
+
+  /**
+   * In Vitest: re-resolve, then report every compiled module as changed, so
+   * Vitest invalidates it and reruns its tests.
+   */
+  async function rerunCompiled() {
+    await refresh();
+    for (const id of compiled) watcher.emit('change', id.split('?', 1)[0]);
+    recheck(rerunCompiled);
+  }
+
+  /** In the dev server: re-resolve, invalidate the modules that use Build Gates, and reload the page. */
+  async function reloadConfig(environment) {
+    await refresh();
+    const { moduleGraph } = environment;
+    for (const id of compiled) {
+      const module = moduleGraph.getModuleById(id);
+      if (module) moduleGraph.invalidateModule(module);
+    }
+    environment.hot.send({ type: 'full-reload' });
+    recheck(() => reloadConfig(environment).catch(() => {}));
+  }
   return {
     ...plugin,
     enforce: 'pre',
@@ -59,22 +100,14 @@ export function buildGates(options = {}) {
         // On Linux the watcher drops a deleted file outside the watched root.
         // Adding the missing path again watches for it to be recreated.
         if (event === 'unlink') watcher.add(file);
-        if (!vitest) return;
-        for (const id of compiled) watcher.emit('change', id.split('?', 1)[0]);
+        if (vitest) void rerunCompiled();
       });
     },
 
-    // A config edit changes every compiled module: re-resolve, invalidate the
-    // modules that use Build Gates, and reload the page.
+    // A config edit changes every compiled module.
     async hotUpdate({ file }) {
       if (file !== getState().configFile) return;
-      await refresh();
-      const { moduleGraph } = this.environment;
-      for (const id of compiled) {
-        const module = moduleGraph.getModuleById(id);
-        if (module) moduleGraph.invalidateModule(module);
-      }
-      this.environment.hot.send({ type: 'full-reload' });
+      await reloadConfig(this.environment);
       return [];
     },
   };

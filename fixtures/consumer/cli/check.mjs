@@ -7,7 +7,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { allNames, cleanEnv, configSource, createRoot, prepareConsumer, runIn } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
 delete baseEnv.FORCE_COLOR;
@@ -215,6 +215,39 @@ async function verifyScan() {
   console.log('cli: scan finds a compile-time import a bypassed build leaves, and maps that embed gated modules');
 }
 
+/**
+ * Groups (ADR 0013): targets stay environments, a group is never one, and a
+ * manifest records the groups, so a membership change fails --verify.
+ */
+async function verifyGroups() {
+  const configFile = join(root, 'build-gates.config.js');
+  const original = await readFile(configFile, 'utf8');
+  await writeFile(configFile, configSource(allNames, { EARLY: ['E0', 'E1'] }));
+  await writeFile(join(root, 'src/early.js'),
+    "import { env } from 'build-gates/compile-time';\nexport const early = env('EARLY', 'E2');\n");
+  try {
+    assert.match(cli(['validate', '--all-targets']),
+      /Targets: E0, E1, E2, E3\.\nAll 2 modules that use build-gates\/compile-time compile for E0, E1, E2, E3\./);
+    cli(['validate', '--target', 'EARLY'], { fails: /\[BG002\][^\n]*"EARLY"[^\n]*is a group, not an environment/ });
+    const output = cli(['test', '--target', 'EARLY', '--', process.execPath, '-e', "console.log('RAN')"],
+      { fails: /\[BG002\][^\n]*is a group/ });
+    assert.doesNotMatch(output, /RAN/);
+
+    cli(['report', '--target', 'E1', '--output', 'dist/meta/groups.json']);
+    const written = JSON.parse(await readFile(join(root, 'dist/meta/groups.json'), 'utf8'));
+    assert.deepEqual(Object.keys(written),
+      ['tool', 'schemaVersion', 'target', 'environments', 'groups', 'configDigest', 'compilerVersion']);
+    assert.deepEqual(written.groups, { EARLY: ['E0', 'E1'] });
+    assert.match(cli(['report', '--verify', 'dist/meta/groups.json', '--target', 'E1']), /matches the config and target E1/);
+    await writeFile(configFile, configSource(allNames, { EARLY: ['E0'] }));
+    cli(['report', '--verify', 'dist/meta/groups.json', '--target', 'E1'], { fails: /built with a different config/ });
+  } finally {
+    await rm(join(root, 'src/early.js'));
+    await writeFile(configFile, original);
+  }
+  console.log('cli: with groups, validate and test run environments only, a group is not a target, and --verify catches a membership change');
+}
+
 async function verifyDoctor() {
   await writeFile(join(root, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true } }));
@@ -230,6 +263,17 @@ async function verifyDoctor() {
     /ok {4}sources +1 module uses build-gates\/compile-time and compiles/,
     /it is not a safeguard/,
   ]) assert.match(output, line);
+
+  // The config line lists the groups (ADR 0013).
+  const configFile = join(root, 'build-gates.config.js');
+  const original = await readFile(configFile, 'utf8');
+  await writeFile(configFile, configSource(allNames, { EARLY: ['E0', 'E1'], LATE: ['E3'] }));
+  try {
+    assert.match(cli(['doctor'], { target: 'E3' }),
+      /ok {4}config +build-gates\.config\.js: E0, E1, E2, E3; groups EARLY \(E0, E1\), LATE \(E3\)\n/);
+  } finally {
+    await writeFile(configFile, original);
+  }
 
   // Warnings: no target in this shell, and a Vite config without the adapter.
   await writeFile(join(root, 'vite.config.js'), 'export default {};\n');
@@ -254,6 +298,7 @@ try {
   await verifyValidate();
   await verifyTest();
   await verifyReport();
+  await verifyGroups();
   await verifyScan();
   await verifyDoctor();
 } finally {

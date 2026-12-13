@@ -9,9 +9,11 @@ export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
 /**
  * Build metadata that names the target an artifact was compiled for. It is
  * provenance, not an attestation: nothing signs it. It holds no timestamps, so
- * the same inputs give the same bytes.
+ * the same inputs give the same bytes. `groups` appears only when the config
+ * has groups, so other manifests are unchanged (ADR 0013).
  *
- * @param {{ target: string, config: { environments: readonly string[] }, configDigest: string }} resolution
+ * @param {{ target: string, config: { environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> },
+ *   configDigest: string }} resolution
  * @param {{ sourceRevision?: string }} [details]
  */
 export function createManifest(resolution, { sourceRevision } = {}) {
@@ -23,6 +25,9 @@ export function createManifest(resolution, { sourceRevision } = {}) {
     schemaVersion: 1,
     target: resolution.target,
     environments: [...resolution.config.environments],
+    ...(resolution.config.groups && {
+      groups: Object.fromEntries(Object.entries(resolution.config.groups).map(([name, members]) => [name, [...members]])),
+    }),
     configDigest: resolution.configDigest,
     compilerVersion: version,
     ...(sourceRevision !== undefined && { sourceRevision }),

@@ -34,3 +34,5 @@ and security boundaries are in the [architecture](../architecture.md).
   workflow.
 - [ADR 0012](0012-eslint-plugin.md) records the optional ESLint plugin, its
   rules, and the nesting analysis.
+- [ADR 0013](0013-environment-groups.md) records environment groups in the
+  config: validation, no nesting, the digest, the manifest, and the types.

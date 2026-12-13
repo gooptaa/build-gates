@@ -4,6 +4,7 @@ import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
 import MagicString from 'magic-string';
 
+import { environmentsOf } from './config.js';
 import { BuildGatesError, codes } from './diagnostics.js';
 
 const traverse = traverseModule.default ?? traverseModule;
@@ -147,7 +148,8 @@ export function referencesCompileTime(source, filename) {
  * @returns {{ code: string, map: object | null } | null}
  */
 export function transform(source, { filename, resolution, sourceMap = true }) {
-  const { config: { environments }, target } = resolution;
+  const { config, target } = resolution;
+  const { environments } = config;
   if (!environments.includes(target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
       `target ${JSON.stringify(target)} is not a configured environment.`, { file: filename });
@@ -226,6 +228,7 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
             continue;
           }
           // env('A') is true in an A build; env('A', 'B') in an A or a B build.
+          // A group stands for its environments (ADR 0013).
           const args = call.node.arguments;
           const literal = argument => argument.type === 'StringLiteral'
             || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
@@ -242,15 +245,16 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
               `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call.node)}\`.`);
             continue;
           }
-          const unknown = args.filter((_, index) => !environments.includes(values[index]));
+          const expanded = values.map(value => environmentsOf(config, value));
+          const unknown = args.filter((_, index) => expanded[index] === undefined);
           for (const argument of unknown) {
             const value = values[args.indexOf(argument)];
-            report(codes.UNKNOWN_ENVIRONMENT, argument,
-              `${JSON.stringify(value)} is not a configured environment. Configured: ${
-                environments.map(env => JSON.stringify(env)).join(', ')}.`);
+            report(codes.UNKNOWN_ENVIRONMENT, argument, `${JSON.stringify(value)} is not a configured ${
+              config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
           }
           if (unknown.length > 0) continue;
-          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, values.includes(target)));
+          const value = expanded.some(names => names.includes(target));
+          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value));
         }
       }
     },
@@ -276,6 +280,12 @@ const moduleSyntax = new Set([
   'ImportDeclaration', 'ExportNamedDeclaration', 'ExportDefaultDeclaration', 'ExportAllDeclaration',
   'TSExportAssignment', 'TSImportEqualsDeclaration',
 ]);
+
+/** The configured names, for a diagnostic. */
+function configured({ environments, groups }) {
+  const list = names => names.map(name => JSON.stringify(name)).join(', ');
+  return `Configured: ${list(environments)}.${groups ? ` Groups: ${list(Object.keys(groups))}.` : ''}`;
+}
 
 /** Internal invariant: a transformed module never imports the compile-time specifier. */
 function assertNoResidualImport(code, filename) {

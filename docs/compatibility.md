@@ -210,7 +210,7 @@ the dev server, JavaScript sources.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
-| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. |
+| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
 
@@ -238,7 +238,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
-| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, and a source edit reruns it. |
+| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, a group membership change and the second of two config saves within 50 ms rerun it, and a source edit reruns it. |
 
 Findings from adding Vitest:
 
@@ -376,6 +376,7 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 16 profiles.
 | Adapter removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | No target, `E9`, `e3` | Fail with `BG001`, `BG002`, and `BG002`. No output is written. |
 | Compiler diagnostic | A config without E2 fails with `BG102` at the entry's file and the line of the `env('E2')` call. No output is written. |
+| Group | With the entry's `env('E0', 'E1')` written as `env('EARLY')` and `EARLY: ['E0', 'E1']` in the config, E1 and E2 builds run with the same results, and their manifests record the group and pass `report --verify`. The group as the target fails with `BG002`, without output. |
 | Source map | The selected branch shares a line with the replaced call, and maps to its original line and column, with the original source content. |
 
 Findings from adding these profiles:
@@ -455,6 +456,37 @@ option without `outdir` or `outfile` fails with `BG301`. The result has no
 `npm run test:rollup` writes one bundle to an ES and a CommonJS output
 directory, and each gets a manifest for the target. Watch-mode manifests are
 not tested.
+
+## Environment groups
+
+[ADR 0013](adr/0013-environment-groups.md). Besides the
+[contract checks'](#contract-checks) group case, every host that keeps
+compiled modules between builds is checked with a group membership change:
+the examples' `env('E3')` is written as `env('NEW')`, an E3 build with
+`NEW: ['E3']` has the new checkout, and after the config changes to
+`NEW: ['E2']`, the next E3 build or test run must not.
+
+| Host | Check |
+| --- | --- |
+| Webpack | The filesystem cache, reused for the first config, and a watch session. |
+| Rollup | The `cache` option, and a watch session. |
+| esbuild | `context().rebuild()`. |
+| Vite | The dev server serves the new result. |
+| Vitest | `vitest run` with its module cache, which outlives the process, and watch mode. |
+| Jest | The shared cache, with Babel and SWC, in CommonJS and ESM. |
+
+With the config digest made to ignore groups, the Rollup, Vitest, and Jest
+checks fail: those caches are keyed by the digest. Webpack also tracks the
+config file as a build dependency, so it rebuilt regardless.
+
+`npm run test:cli` checks that `validate --all-targets` and `test` run
+environments only, that a group as `--target` fails with `BG002` before
+anything runs, that `doctor` lists the groups, and that `report --verify`
+rejects a manifest after a membership change. `npm run test:eslint` checks
+both nesting rules with groups. `npm run test:consumer` (TypeScript 6) and
+`npm run test:typescript7` check that a config with groups type-checks with
+`defineConfig`, and that a member that is not an environment, a group in a
+group, and a group named like an environment are type errors.
 
 ## Optimizer
 

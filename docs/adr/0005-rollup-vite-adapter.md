@@ -77,6 +77,13 @@ the target and config for every module Build Gates compiles, and returns
 is edited, deleted, or recreated the plugin reports each compiled or cached module to the watcher
 as changed; Vitest then invalidates it and reruns its tests.
 
+Vite's watcher drops a change to a file within 50 ms of the previous one. A
+config saved twice in quick succession, as format-on-save can, then produced
+one event, for the first save, and the modules stayed compiled for it until
+another file changed. After every config event, in the dev server and in
+Vitest, the plugin checks the config's contents again 100 ms later, and
+reloads again if they changed since it last read them.
+
 ## Alternatives considered
 
 - **Strict warnings inside the plugin.** Would not hold when the plugin is

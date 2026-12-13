@@ -10,7 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { rollup, watch } from 'rollup';
 
 import {
-  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  prepareConsumer,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
@@ -132,6 +133,23 @@ async function verifyCache() {
     await writeFile(configFile, configSource(allNames));
   }
 
+  // A group's membership changes a cached module's result with the same
+  // target (ADR 0013), so it is recompiled.
+  const checkoutFile = join(root, 'src/checkout.js');
+  const checkout = await readFile(checkoutFile, 'utf8');
+  await writeFile(checkoutFile, groupedCheckout(checkout));
+  try {
+    for (const [members, expected] of [[['E3'], 'E3: new checkout'], [['E2'], 'E3: classic checkout']]) {
+      await writeFile(configFile, groupConfig(members));
+      const file = join(root, 'out', `cache-${outputs++}`, 'main.js');
+      cache = await bundleTo({ ...await loadConfig({ configTarget: 'E3' }), cache }, file);
+      assert.equal(run([file]).stdout, expected, `a cached module with the group ${JSON.stringify(members)}`);
+    }
+  } finally {
+    await writeFile(checkoutFile, checkout);
+    await writeFile(configFile, configSource(allNames));
+  }
+
   // Build Gates runs first; a later plugin must still be able to request
   // recompilation of a cached module that does not use Build Gates. The
   // first build reuses index.js from the cache; only the second asks again.
@@ -154,7 +172,7 @@ async function verifyCache() {
   await assert.rejects(bundleTo({ ...await loadConfig({}), input: join(root, 'src/plain.js') }, plain),
     /\[BG001\]/);
   await assertMissing(plain);
-  console.log('rollup cache: reused modules were recompiled for each target and config; later plugins can request recompilation; BG001 without Build Gates modules');
+  console.log('rollup cache: reused modules were recompiled for each target, config, and group membership; later plugins can request recompilation; BG001 without Build Gates modules');
 }
 
 // One bundle written to two outputs gets a manifest in each.
@@ -213,6 +231,19 @@ async function verifyWatch() {
     },
     async () => {
       await verifyBundle(file, 'E3');
+      await writeFile(configFile, groupConfig(['E3']));
+    },
+    // A group membership change rebuilds with the new result (ADR 0013).
+    async () => {
+      await verifyBundle(file, 'E3');
+      await writeFile(sourceFile, groupedCheckout(source));
+    },
+    async () => {
+      assert.equal(run([file]).stdout, 'E3: new checkout');
+      await writeFile(configFile, groupConfig(['E2']));
+    },
+    async () => {
+      assert.equal(run([file]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     },
     async () => {
@@ -249,7 +280,7 @@ async function verifyWatch() {
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('rollup watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered');
+  console.log('rollup watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
 }
 
 const cwd = process.cwd();

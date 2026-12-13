@@ -9,6 +9,21 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Environment groups: a config's optional `groups` names lists of
+  environments, and `env()` accepts a group name in place of its
+  environments, so `groups: { E3: ['E3-A', 'E3-B'] }` makes `env('E3')` true
+  in both builds. Groups cannot nest, and a group is not a target. The build
+  manifest records them, and the config digest includes them, so caches and
+  `report --verify` see a membership change. `defineConfig` flags a member
+  that is not an environment as a type error. A config without groups, its
+  digest, and its manifest are unchanged; earlier versions reject `groups`.
+  ([ADR 0013](docs/adr/0013-environment-groups.md),
+  [#24](https://github.com/gooptaa/build-gates/issues/24))
+- The Vite dev server and Vitest watch mode no longer keep code compiled for
+  an earlier config when the config is saved twice within 50 ms, as
+  format-on-save can: Vite's watcher drops the second change, so the plugin
+  now checks the config again after each change.
+
 - `build-gates doctor` no longer crashes in a project with TypeScript 7,
   which has no JavaScript compiler API. It checks the resolution with the
   project's own `tsc`. TypeScript 7 is now tested for consumers.

@@ -1,13 +1,15 @@
 // Production evidence for build-gates/jest (TEST-001). Installs the packed
 // package into a copy of examples/jest and runs the Jest CLI with Babel and
 // with SWC after Build Gates, in CommonJS and ESM modes. Every run shares one
-// Jest cache, so a stale cache entry would show up as a wrong result.
+// Jest cache, so a stale cache entry, after a target, config, or group
+// change, would show up as a wrong result.
 import assert from 'node:assert/strict';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
+  allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
+  runIn,
 } from '../support.mjs';
 import { spec, toolSpec } from '../hosts.mjs';
 
@@ -108,6 +110,23 @@ async function verifyProfile(profile) {
     const output = jestRun(profile, { target: 'E3', fails: /\[BG102\]/ });
     assert.match(output, new RegExp(`src/checkout\\.ts:${line}:\\d+`));
   } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+
+  // A group's membership changes the module's result with the same target
+  // (ADR 0013): the shared cache must not return the earlier compile. The
+  // test expects the new checkout for E3, so it fails once the group no
+  // longer includes E3.
+  const source = await readFile(sourceFile, 'utf8');
+  await writeFile(sourceFile, groupedCheckout(source));
+  try {
+    await writeFile(configFile, groupConfig(['E3']));
+    for (let run = 0; run < 2; run += 1) assert.match(jestRun(profile, { target: 'E3' }), bothPassed, 'group with E3');
+    await writeFile(configFile, groupConfig(['E2']));
+    assert.match(jestRun(profile, { target: 'E3', fails: /Tests:\s+1 failed/ }),
+      /Expected: "new checkout"\s+Received: "classic checkout"/, 'a cached module ignored a group change');
+  } finally {
+    await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
   }
 

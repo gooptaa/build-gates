@@ -8,6 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { verifyConfigTypes } from '../config-types.mjs';
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -54,6 +55,7 @@ async function verifyTypes() {
     '--moduleResolution', 'bundler', 'no-name.ts'], { fails: /no-name\.ts\(2,18\): error TS2555/ });
   await rm(join(root, 'no-name.ts'));
   console.log(`typescript ${version}: env() and the config type-check under bundler, node16 and nodenext; env() without a name fails with TS2555`);
+  console.log(`typescript ${version}: ${await verifyConfigTypes(root, tsc)}`);
 }
 
 function doctor(cwd = root, options) {

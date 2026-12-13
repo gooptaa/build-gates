@@ -1,8 +1,8 @@
 // Evidence for build-gates/eslint (ADR 0012). Installs the packed package and
 // ESLint into a copy of examples/eslint, lints it with the eslint command, and
 // lints cases through ESLint's API: compiler diagnostics in JavaScript and
-// TypeScript, gates that nesting makes always false or always true, config
-// discovery and the config setting.
+// TypeScript, gates that nesting makes always false or always true, with and
+// without groups, config discovery and the config setting.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -64,6 +64,21 @@ export function flow(admin: boolean): string {
 }
 `;
 
+// Linted with groups.config.mjs, which groups the environments (ADR 0013).
+const groupCases = `import { env } from 'build-gates/compile-time';
+
+if (env('E3')) {
+  if (env('DEV')) console.log('never in an E3 build');
+  if (env('E3-A', 'E3-B')) console.log('always in an E3 build');
+  if (env('E3-A')) console.log('in one of them');
+}
+if (env('TEST')) {
+  env('E3');
+}
+export const unknown = env('E4');
+export const all = env('TEST', 'E3');
+`;
+
 const clean = `// Mentions build-gates/compile-time without importing it.
 export const gate = (name) => name === 'DEV';
 `;
@@ -90,6 +105,9 @@ export default [
   await writeFile(join(root, 'cases/gates.js'), jsCases);
   await writeFile(join(root, 'cases/gates.ts'), tsCases);
   await writeFile(join(root, 'cases/clean.js'), clean);
+  await writeFile(join(root, 'cases/groups.js'), groupCases);
+  await writeFile(join(root, 'groups.config.mjs'), "export default { environments: ['DEV', 'QA', 'E3-A', 'E3-B'], " +
+    "groups: { E3: ['E3-A', 'E3-B'], TEST: ['DEV', 'QA'] } };");
 
   // The eslint command fails on the cases.
   run([eslintBin, 'cases'], { fails: /build-gates\/no-unreachable-gate/ });
@@ -136,6 +154,21 @@ export default [
   ]);
   assert.deepEqual(await lint('cases/clean.js'), []);
 
+  // The rules expand a group to its environments.
+  const grouped = { overrideConfig: { settings: { 'build-gates': { config: 'groups.config.mjs' } } } };
+  assert.deepEqual(await lint('cases/groups.js', grouped), [
+    expect(groupCases, 'build-gates/no-unreachable-gate', "env('DEV')",
+      "env('DEV') is always false here: this code is built for only \"E3-A\", \"E3-B\"."),
+    expect(groupCases, 'build-gates/no-redundant-gate', "env('E3-A', 'E3-B')",
+      "env('E3-A', 'E3-B') is always true here: this code is built for only \"E3-A\", \"E3-B\"."),
+    expect(groupCases, 'build-gates/no-unreachable-gate', "env('E3');",
+      "env('E3') is always false here: this code is built for only \"DEV\", \"QA\"."),
+    expect(groupCases, 'build-gates/valid-gates', "'E4'",
+      '[BG102] "E4" is not a configured environment or group. Configured: "DEV", "QA", "E3-A", "E3-B". Groups: "E3", "TEST".'),
+    expect(groupCases, 'build-gates/no-redundant-gate', "env('TEST', 'E3')",
+      "env('TEST', 'E3') is always true here: this code is built for every configured environment."),
+  ]);
+
   // The config setting selects another config; a fifth environment means
   // naming four is no longer always true.
   await writeFile(join(root, 'five.config.mjs'),
@@ -151,7 +184,7 @@ export default [
   assert.deepEqual(missing[0].slice(0, 3), ['build-gates/valid-gates', 1, 1]);
   assert.match(missing[0][3], /^\[BG004\] /);
 
-  console.log(`ESLint ${eslintVersion}: the example lints clean; compiler diagnostics, unreachable and redundant gates, and config selection reported as expected`);
+  console.log(`ESLint ${eslintVersion}: the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

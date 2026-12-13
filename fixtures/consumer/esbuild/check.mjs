@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, replaceFile,
-  resolutionError, runIn, verifyMapping, verifySource,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -154,6 +154,16 @@ async function verifyRebuild() {
     await writeFile(configFile, configSource(allNames));
     await rebuild();
     await verifyBundle(file, 'E3');
+    // A group membership change with the same target rebuilds with the new
+    // result, though the source did not change (ADR 0013).
+    await writeFile(sourceFile, groupedCheckout(source));
+    await writeFile(configFile, groupConfig(['E3']));
+    await rebuild();
+    assert.equal(run([file]).stdout, 'E3: new checkout');
+    await writeFile(configFile, groupConfig(['E2']));
+    await rebuild();
+    assert.equal(run([file]).stdout, 'E3: classic checkout', 'a rebuild ignored a group change');
+    await writeFile(configFile, configSource(allNames));
     await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     await rebuild();
     assert.equal(run([file]).stdout, 'E3: newer checkout');
@@ -181,7 +191,7 @@ async function verifyRebuild() {
   await assert.rejects(esbuild.build({ ...options(plain, {}), entryPoints: ['src/plain.js'] }),
     error => /\[BG001\]/.test(messages(error)));
   await assertMissing(plain);
-  console.log('esbuild rebuild: config edits (BG102, BG003), deletion (BG004), and a target change (BG301) failed without output; fixing recovered; BG001 without Build Gates modules');
+  console.log('esbuild rebuild: config edits (BG102, BG003), deletion (BG004), and a target change (BG301) failed without output; fixing recovered; a group membership change rebuilt; BG001 without Build Gates modules');
 }
 
 /** Run a watch session, calling one step per completed build. */

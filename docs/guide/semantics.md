@@ -24,8 +24,12 @@ if (env('E3')) startNewCheckout();
   is true in a DEV or a QA build, the same as `env('DEV') || env('QA')`.
   Environments have no order, so there is no "QA and below": list each one.
   Naming one twice fails with `BG101`.
-- The name must be a configured environment, matched exactly: `env('e3')` fails
-  with `BG102` when the config lists `E3`.
+- A name can also be one of the config's [groups](setup.md#groups), which
+  stands for its environments: with `E3: ['E3-A', 'E3-B']`, `env('E3')` is
+  `env('E3-A', 'E3-B')`. A group and one of its own environments can be named
+  together, as in `env('E3', 'E3-A')`.
+- The name must be a configured environment or group, matched exactly:
+  `env('e3')` fails with `BG102` when the config lists `E3`.
 - Use the result like any Boolean: `if`, `&&`, `||`, ternaries, and JSX
   conditions such as `{env('E3') && <NewPanel />}` all work.
 - Do not pass `env` around, call it through `?.`, `.call`, or `new`, re-export

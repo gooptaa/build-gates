@@ -1,7 +1,8 @@
 # ADR 0002 — Resolve configuration and targets in the shared core
 
 **Status:** Accepted for the compiler and first adapter. Implemented in
-`packages/core` and exercised by the packed-consumer fixture.
+`packages/core` and exercised by the packed-consumer fixture. The `groups` config key is added by
+[ADR 0013](0013-environment-groups.md).
 
 ## Context
 

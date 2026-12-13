@@ -13,7 +13,7 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 import webpack from 'webpack';
 
 import { releaseAgeArg } from '../hosts.mjs';
-import { packageTarball } from '../support.mjs';
+import { groupConfig, groupedCheckout, packageTarball } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -210,7 +210,25 @@ async function verifyPersistentCache() {
   await assertMissing(build({ args: ['--env', 'target=E3'], fails: /\[BG102\]/ }));
   await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
   await verifyBundle(build({ args: ['--env', 'target=E3'] }), 'E3');
-  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, and an edit to a file the config imports produced fresh results');
+
+  // A group's membership changes a module's result with the same target
+  // (ADR 0013), so a warm cache must not return the earlier result.
+  const checkoutFile = join(root, 'src/checkout.js');
+  const checkout = await readFile(checkoutFile, 'utf8');
+  await writeFile(checkoutFile, groupedCheckout(checkout));
+  try {
+    await writeFile(join(root, 'build-gates.config.js'), groupConfig(['E3']));
+    await verifyBundle(buildWithOutput(['--env', 'target=E3']).bundle, 'E3');
+    ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
+    assert.match(output, /\[cached\]/, 'the warm build with a group did not reuse the cache');
+    await writeFile(join(root, 'build-gates.config.js'), groupConfig(['E2']));
+    ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
+    assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'a cached module ignored a group change');
+  } finally {
+    await writeFile(checkoutFile, checkout);
+    await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
+  }
+  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, a group membership change, and an edit to a file the config imports produced fresh results');
 }
 
 // `build-gates test` passes its target to Webpack above the plugin's target
@@ -288,6 +306,22 @@ async function verifyWatch() {
     async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       await verifyBundle(bundle, 'E3');
+      await writeFile(configFile, groupConfig(['E3']));
+    },
+    // A group membership change rebuilds with the new result (ADR 0013).
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      await verifyBundle(bundle, 'E3');
+      await writeFile(sourceFile, groupedCheckout(source));
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      assert.equal(run([bundle]).stdout, 'E3: new checkout');
+      await writeFile(configFile, groupConfig(['E2']));
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     },
     async stats => {
@@ -311,8 +345,9 @@ async function verifyWatch() {
     clearTimeout(timeout);
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
   }
-  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered');
+  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
 }
 
 /** Run a watch session through `steps`, one per completed build, then close it. */

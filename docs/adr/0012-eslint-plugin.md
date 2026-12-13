@@ -1,7 +1,8 @@
 # ADR 0012 — ESLint plugin
 
 **Status:** Accepted. Proven by `npm run test:eslint` with ESLint 9.0.0 and
-10.16.0 (issue #20).
+10.16.0 (issue #20). [ADR 0013](0013-environment-groups.md) extends the
+nesting rules to groups.
 
 ## Context
 

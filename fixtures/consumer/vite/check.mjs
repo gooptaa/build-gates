@@ -10,8 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { build as viteBuild, createServer } from 'vite';
 
 import {
-  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
-  resolutionError, runIn, verifyMapping, verifySource,
+  allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  prepareConsumer, resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -140,6 +140,8 @@ async function withServer(target, check) {
 }
 
 async function verifyDevServer() {
+  const checkoutFile = join(root, 'src/checkout.js');
+  const checkout = await readFile(checkoutFile, 'utf8');
   await withServer('E3', async server => {
     await server.listen();
     const url = `http://127.0.0.1:${server.httpServer.address().port}/src/checkout.js`;
@@ -163,8 +165,29 @@ async function verifyDevServer() {
     await poll(url, fails('BG004'), 'deleted config');
     await writeFile(configFile, configSource(allNames));
     await poll(url, ok, 'restored config');
-  }).finally(() => writeFile(configFile, configSource(allNames)));
-  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered');
+
+    // A group membership change serves the new result (ADR 0013).
+    const off = ({ status, body }) => status === 200 && /if \(false\)/.test(body);
+    await writeFile(checkoutFile, groupedCheckout(checkout));
+    await writeFile(configFile, groupConfig(['E3']));
+    await poll(url, ok, 'group with E3');
+    await writeFile(configFile, groupConfig(['E2']));
+    await poll(url, off, 'group without E3');
+
+    // Two saves within Vite's 50 ms watcher throttle, as format-on-save can
+    // make: the watcher drops the second event, and only the second changes
+    // the result. The plugin checks the config again after the window.
+    await writeFile(configFile, groupConfig(['E1']));
+    await writeFile(configFile, groupConfig(['E3']));
+    await poll(url, ok, 'second of two quick saves');
+    await writeFile(configFile, groupConfig(['E1']));
+    await writeFile(configFile, groupConfig(['E2']));
+    await poll(url, off, 'second of two quick saves, again');
+  }).finally(async () => {
+    await writeFile(checkoutFile, checkout);
+    await writeFile(configFile, configSource(allNames));
+  });
+  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered; a group membership change, and the second of two quick saves, were served');
 
   // Without a target the server refuses to start or to serve the module.
   await withServer(undefined, async server => {

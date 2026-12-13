@@ -199,6 +199,58 @@ describe('transform: predicate replacement', () => {
   });
 });
 
+describe('transform: groups', () => {
+  const grouped = validateConfig({
+    environments: ['DEV', 'QA', 'E3-A', 'E3-B'],
+    groups: { E3: ['E3-A', 'E3-B'], TEST: ['DEV', 'QA'] },
+  });
+  const build = (source, target, filename = 'module.ts') =>
+    squash(transform(source, { filename, resolution: { config: grouped, target } }).code);
+  const fail = (source, target = 'DEV') => {
+    try {
+      transform(source, { filename: 'g.ts', resolution: { config: grouped, target } });
+    } catch (error) {
+      assert.ok(error instanceof BuildGatesError, error.stack);
+      return error;
+    }
+    return assert.fail('expected a BuildGatesError');
+  };
+
+  test('a group is true in a build of any of its environments', () => {
+    const source = `${IMPORT}export const v = [env('E3'), env('E3', 'DEV'), env('E3', 'E3-A'), env('TEST', 'E3'), env(\`TEST\`)];`;
+    assert.equal(build(source, 'E3-A'), 'export const v = [true, true, true, true, false];');
+    assert.equal(build(source, 'E3-B'), 'export const v = [true, true, true, true, false];');
+    assert.equal(build(source, 'DEV'), 'export const v = [false, true, false, true, true];');
+    assert.equal(build(source, 'QA'), 'export const v = [false, false, false, true, true];');
+  });
+
+  test('works through aliases, nesting, and TSX', () => {
+    const source = "import { env as is } from 'build-gates/compile-time';\n" +
+      "export const App = () => is('E3') ? <b>{is('E3-A') && 'a'}</b> : null;";
+    assert.equal(build(source, 'E3-B', 'app.tsx'), "export const App = () => true ? <b>{false && 'a'}</b> : null;");
+  });
+
+  test('rejects naming a group twice with BG101', () => {
+    assert.equal(fail(`${IMPORT}env('E3', 'DEV', 'E3');`).code, 'BG101');
+  });
+
+  test('lists environments and groups for an unknown name', () => {
+    const error = fail(`${IMPORT}env('E4', 'e3');`);
+    assert.deepEqual(error.diagnostics.map(({ code }) => code), ['BG102', 'BG102']);
+    assert.match(error.message,
+      /"E4" is not a configured environment or group\. Configured: "DEV", "QA", "E3-A", "E3-B"\. Groups: "E3", "TEST"\./);
+  });
+
+  test('keeps the message for a config without groups', () => {
+    assert.match(diagnostics(`${IMPORT}env('E99');`).message,
+      /"E99" is not a configured environment\. Configured: "E0", "E1", "E2", "E3", "prod-eu", "PROD"\. \(/);
+  });
+
+  test('rejects a group as the target', () => {
+    assert.equal(fail(`${IMPORT}env('E3');`, 'E3').code, 'BG002');
+  });
+});
+
 describe('transform: diagnostics', () => {
   const cases = [
     ['BG101', 'no argument', 'env()'],
