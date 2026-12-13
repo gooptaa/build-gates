@@ -1,8 +1,8 @@
 # Contributing
 
 Use the [roadmap](docs/roadmap.md) to pick a work package. Design feedback and
-reproducible fixture plans can be proposed in a GitHub issue. Include the seed
-section or ADR affected, the expected behavior, and how to verify it.
+reproducible fixture plans can be proposed in a GitHub issue. Include the ADR
+affected, the expected behavior, and how to verify it.
 
 For a pull request, include the commands run, tool versions, expected failure
 cases, and any unverified behavior. Preserve the original fixture and show
@@ -40,9 +40,9 @@ checks (`npm run test:webpack`, `npm run test:rollup`, `npm run test:vite`,
 which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
 (`npm run test:cli`), the TypeScript 7 check (`npm run test:typescript7`),
-the pnpm, Module Federation, and Nx checks
-(`npm run test:pnpm`, `npm run test:federation`, `npm run test:nx`), and the
-optimizer check (`npm run test:optimizer`),
+the ESLint plugin check (`npm run test:eslint`), the pnpm, Module Federation,
+and Nx checks (`npm run test:pnpm`, `npm run test:federation`,
+`npm run test:nx`), and the optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
 reports: update both together. The removal table in that guide is generated
 from `fixtures/consumer/optimizer/removal.json`: when a bundler change makes
@@ -76,11 +76,14 @@ other tools they install (TypeScript, Babel, SWC, typescript-eslint) from
 there too. [Dependabot](.github/dependabot.yml) proposes newer releases
 weekly, one PR per host or tool family, and GitHub Actions in one PR.
 
-- **`test` jobs pass:** Build Gates works with the release. The `docs` job
-  (`npm run test:docs`) fails until the tested versions in
-  [docs/compatibility.md](docs/compatibility.md#supported-versions), and the
-  pins in `examples/*/package.json`, match: push that edit to the Dependabot
-  branch, then merge.
+- **`test` jobs pass:** Build Gates works with the release. The
+  [Dependabot docs workflow](.github/workflows/dependabot-docs.yml) updates
+  the tested versions in
+  [docs/compatibility.md](docs/compatibility.md#supported-versions) and the
+  pins in `examples/*/package.json` on the Dependabot branch, then runs CI on
+  that commit, so the `docs` job passes too. After that commit, Dependabot no
+  longer rebases the branch; use **Update branch** instead. Run
+  `npm run test:docs -- --fix` to make the same update by hand.
 - **`test` jobs fail:** an incompatibility. Open an issue linked from the PR,
   then fix the adapter, or keep the pin and record the limit in the
   compatibility record and the peer range.

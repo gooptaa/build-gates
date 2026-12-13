@@ -3,29 +3,35 @@
 // newest hosts and every other tool), fixtures/consumer/hosts.json (the
 // oldest hosts), and the TypeScript 7 check's own package.json. Also fail
 // when an example's package.json pins a version other than the root's, so
-// the examples users copy name what was tested. A Dependabot bump fails
-// this, and only this, until the docs and examples are updated (issue #31).
+// the examples users copy name what was tested.
+//
+// With --fix, rewrite the tables and pins to match instead, and fail only on
+// what cannot be rewritten: a table row or example dependency this script
+// does not know. The Dependabot workflow (.github/workflows/dependabot-docs.yml)
+// runs it on every Dependabot pull request.
 //
 //   npm run test:docs
+//   npm run test:docs -- --fix
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 
-const read = async path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+const fix = process.argv.includes('--fix');
+const url = path => new URL(`../${path}`, import.meta.url);
+const read = async path => readFile(url(path), 'utf8');
 const { devDependencies: newest } = JSON.parse(await read('package.json'));
 const { oldest } = JSON.parse(await read('fixtures/consumer/hosts.json'));
 const { devDependencies: typescript7 } = JSON.parse(await read('fixtures/consumer/typescript7/package.json'));
-const doc = await read('docs/compatibility.md');
+const docPath = 'docs/compatibility.md';
+const lines = (await read(docPath)).split('\n');
 
-/** The rows of the Markdown table whose header row starts with `header`, keyed by first cell. */
+/** The rows of the Markdown table whose header row starts with `header`, as { label, tested, index }. */
 function table(header) {
-  const lines = doc.split('\n');
   const start = lines.findIndex(line => line.startsWith(header));
-  assert.ok(start >= 0, `docs/compatibility.md has no table starting with ${header}`);
+  assert.ok(start >= 0, `${docPath} has no table starting with ${header}`);
   const rows = new Map();
-  for (const line of lines.slice(start + 2)) {
-    if (!line.startsWith('|')) break;
-    const cells = line.slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim());
-    rows.set(cells[0], cells.at(-1));
+  for (let index = start + 2; index < lines.length && lines[index].startsWith('|'); index += 1) {
+    const cells = lines[index].slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim());
+    rows.set(cells[0], { tested: cells.at(-1), index });
   }
   return rows;
 }
@@ -55,32 +61,53 @@ const tools = {
   pnpm: ['pnpm'],
   Nx: ['nx'],
 };
-
 newest.typescript7 = typescript7.typescript;
+
 const problems = [];
-const hostRows = table('| | Supported | Tested |');
-for (const [name, expected] of Object.entries(hosts)) {
-  const actual = hostRows.get(name);
-  if (actual !== expected) problems.push(`${name}: the table says "${actual}", the checks install "${expected}"`);
+const fixed = [];
+/** Compare one table row with the expected version text, and rewrite its last cell under --fix. */
+function compare(rows, label, expected) {
+  const row = rows.get(label);
+  if (row?.tested === expected) return;
+  if (fix && row) {
+    lines[row.index] = lines[row.index].replace(/\|[^|]*\|$/, `| ${expected} |`);
+    fixed.push(`${label}: ${row.tested} -> ${expected}`);
+  } else {
+    problems.push(`${label}: the table says "${row?.tested}", the checks install "${expected}"`);
+  }
 }
+
+const hostRows = table('| | Supported | Tested |');
+for (const [name, expected] of Object.entries(hosts)) compare(hostRows, name, expected);
 const toolRows = table('| Tool | Tested |');
 for (const [label, names] of Object.entries(tools)) {
   const versions = [...new Set(names.map(name => newest[name]))];
-  assert.equal(versions.length, 1, `${names.join(', ')} should share one version: ${versions.join(', ')}`);
-  const actual = toolRows.get(label);
-  if (actual !== versions[0]) problems.push(`${label}: the table says "${actual}", the checks install "${versions[0]}"`);
+  if (versions.length === 1) compare(toolRows, label, versions[0]);
+  else problems.push(`${names.join(', ')} should share one version: ${versions.join(', ')}`);
 }
 for (const label of toolRows.keys()) {
   if (!Object.hasOwn(tools, label)) problems.push(`${label}: not a tool this check knows; add it to scripts/check-docs-versions.mjs`);
 }
-for (const example of await readdir(new URL('../examples/', import.meta.url))) {
-  const pkg = JSON.parse(await read(`examples/${example}/package.json`).catch(() => '{}'));
+if (fixed.length) await writeFile(url(docPath), lines.join('\n'));
+
+for (const example of await readdir(url('examples/'))) {
+  const path = `examples/${example}/package.json`;
+  const original = await read(path).catch(() => '{}');
+  const pkg = JSON.parse(original);
+  let text = original;
   for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) {
-    if (version.startsWith('file:')) continue;
-    if (version !== newest[name]) {
-      problems.push(`examples/${example}/package.json: ${name} is ${version}, the checks install ${newest[name] ?? 'nothing'}`);
+    if (version.startsWith('file:') || version === newest[name]) continue;
+    if (fix && newest[name]) {
+      text = text.replace(`"${name}": "${version}"`, `"${name}": "${newest[name]}"`);
+      fixed.push(`${path}: ${name} ${version} -> ${newest[name]}`);
+    } else {
+      problems.push(`${path}: ${name} is ${version}, the checks install ${newest[name] ?? 'nothing'}`);
     }
   }
+  if (text !== original) await writeFile(url(path), text);
 }
-assert.deepEqual(problems, [], `docs/compatibility.md or an example is out of date:\n${problems.join('\n')}`);
-console.log(`docs: docs/compatibility.md names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools; the examples pin them`);
+
+for (const line of fixed) console.log(`fixed ${line}`);
+assert.deepEqual(problems, [], `${docPath} or an example is out of date:\n${problems.join('\n')}` +
+  (fix ? '' : '\nRun `npm run test:docs -- --fix` to update them.'));
+console.log(`docs: ${docPath} names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools; the examples pin them`);

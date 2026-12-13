@@ -128,6 +128,6 @@ oldest and newest of each range; see the
   Use the Node version in `.nvmrc`, then `npm ci && npm test`.
 - [Architecture](docs/architecture.md) and the [decision records](docs/adr).
 - [Compatibility](docs/compatibility.md): what each check proves.
-- [Roadmap](docs/roadmap.md) and the [design seed](docs/design-seed.md).
+- [Roadmap](docs/roadmap.md): what the beta covers and what comes next.
 
 Build Gates is licensed under the [Apache License 2.0](LICENSE).
