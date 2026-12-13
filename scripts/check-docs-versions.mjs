@@ -60,6 +60,7 @@ const tools = {
   Playwright: ['playwright'],
   pnpm: ['pnpm'],
   Nx: ['nx'],
+  Turborepo: ['turbo'],
 };
 newest.typescript7 = typescript7.typescript;
 

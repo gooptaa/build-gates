@@ -41,8 +41,8 @@ which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
 (`npm run test:cli`), the TypeScript 7 check (`npm run test:typescript7`),
 the ESLint plugin check (`npm run test:eslint`), the pnpm, Module Federation,
-and Nx checks (`npm run test:pnpm`, `npm run test:federation`,
-`npm run test:nx`), and the optimizer check (`npm run test:optimizer`),
+Nx, and Turborepo checks (`npm run test:pnpm`, `npm run test:federation`,
+`npm run test:nx`, `npm run test:turborepo`), and the optimizer check (`npm run test:optimizer`),
 whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
 reports: update both together. The removal table in that guide is generated
 from `fixtures/consumer/optimizer/removal.json`: when a bundler change makes

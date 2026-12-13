@@ -96,11 +96,20 @@ and in a Turborepo task:
 ```
 
 Here the output directory has to include the target, such as
-`dist/<app>/E3`, set in the build. A target passed as a command-line argument
-is part of the command, which both runners hash. If the config imports other
-files, declare those too. The Nx form above is tested: an E3 run after an E2
-run rebuilds, and without the `env` input Nx restores the E2 build. The
-Turborepo form is not tested yet.
+`dist/E3`, set in the build: Turborepo restores a cached build over the
+directory without removing other files, so in one shared directory an E2
+restore leaves the E3 build's files beside it. A target passed as a
+command-line argument is part of the command, which both runners hash. If the
+config imports other files, declare those too.
+
+Both forms are tested. In each, an E3 run after an E2 run rebuilds, the same
+target again restores from the cache, and a config edit rebuilds. Without the
+`env` input, Nx restores the E2 build for an E3 run. Turborepo's default
+strict env mode keeps an undeclared variable from the task, so the build fails
+with `BG001`, but with the target in `passThroughEnv`, or with
+`--env-mode=loose`, it does not change the cache key, and Turborepo restores
+the E2 build. Outside a git repository, Turborepo still needs a `.gitignore`
+that lists the outputs, or each build's output is an input of the next.
 
 The packages work under pnpm's isolated layout, with hoisting off, in a
 workspace where each app has its own config.
