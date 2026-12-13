@@ -95,8 +95,8 @@
     "prepack": "node ../../scripts/build-package.mjs"
   },
   "dependencies": {
-    "@babel/parser": "8.1.5",
-    "@babel/traverse": "8.1.5",
+    "@babel/parser": "8.1.6",
+    "@babel/traverse": "8.1.6",
     "magic-string": "1.4.5"
   },
   "peerDependencies": {
