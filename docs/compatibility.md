@@ -210,7 +210,7 @@ the dev server, JavaScript sources.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
-| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. |
+| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
 
@@ -238,7 +238,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
-| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, and a source edit reruns it. |
+| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, a group membership change and the second of two config saves within 50 ms rerun it, and a source edit reruns it. |
 
 Findings from adding Vitest:
 

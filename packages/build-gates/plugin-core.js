@@ -239,5 +239,5 @@ export function createPlugin(options, { name }) {
     },
   };
 
-  return { plugin, context, refresh, compiled, getState, cacheKeyFor };
+  return { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor };
 }

@@ -19,6 +19,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   digest, and its manifest are unchanged; earlier versions reject `groups`.
   ([ADR 0013](docs/adr/0013-environment-groups.md),
   [#24](https://github.com/gooptaa/build-gates/issues/24))
+- The Vite dev server and Vitest watch mode no longer keep code compiled for
+  an earlier config when the config is saved twice within 50 ms, as
+  format-on-save can: Vite's watcher drops the second change, so the plugin
+  now checks the config again after each change.
 
 - `build-gates doctor` no longer crashes in a project with TypeScript 7,
   which has no JavaScript compiler API. It checks the resolution with the

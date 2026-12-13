@@ -148,21 +148,6 @@ async function verifyDevServer() {
     const ok = ({ status, body }) => status === 200 && /if \(true\)/.test(body)
       && !body.includes('build-gates/compile-time');
     const first = await poll(url, ok, 'initial E3 module');
-    // DEBUG (temporary): watcher events, and the group steps before deletion.
-    server.watcher.on('all', (event, file) => {
-      if (/build-gates\.config|checkout\.js/.test(file)) console.log(`DEBUG ${Date.now() % 100000} ${event} ${file}`);
-    });
-    console.log('DEBUG group before deletion');
-    await writeFile(checkoutFile, groupedCheckout(checkout));
-    await writeFile(configFile, groupConfig(['E3']));
-    await poll(url, ok, 'early group with E3');
-    await writeFile(configFile, groupConfig(['E2']));
-    await poll(url, ({ status, body }) => status === 200 && /if \(false\)/.test(body), 'early group without E3')
-      .then(() => console.log('DEBUG early group passed'), error => console.log(`DEBUG early group FAILED ${error.message.slice(0, 80)}`));
-    await writeFile(checkoutFile, checkout);
-    await writeFile(configFile, configSource(allNames));
-    await poll(url, ok, 'early restore');
-    console.log('DEBUG deletion steps');
     await verifyMapping({
       code: first.body, map: inlineMap(first.body), original: join(root, 'src/checkout.js'),
       pairs: [
@@ -181,18 +166,28 @@ async function verifyDevServer() {
     await writeFile(configFile, configSource(allNames));
     await poll(url, ok, 'restored config');
 
-    console.log('DEBUG group after deletion');
     // A group membership change serves the new result (ADR 0013).
+    const off = ({ status, body }) => status === 200 && /if \(false\)/.test(body);
     await writeFile(checkoutFile, groupedCheckout(checkout));
     await writeFile(configFile, groupConfig(['E3']));
     await poll(url, ok, 'group with E3');
     await writeFile(configFile, groupConfig(['E2']));
-    await poll(url, ({ status, body }) => status === 200 && /if \(false\)/.test(body), 'group without E3');
+    await poll(url, off, 'group without E3');
+
+    // Two saves within Vite's 50 ms watcher throttle, as format-on-save can
+    // make: the watcher drops the second event, and only the second changes
+    // the result. The plugin checks the config again after the window.
+    await writeFile(configFile, groupConfig(['E1']));
+    await writeFile(configFile, groupConfig(['E3']));
+    await poll(url, ok, 'second of two quick saves');
+    await writeFile(configFile, groupConfig(['E1']));
+    await writeFile(configFile, groupConfig(['E2']));
+    await poll(url, off, 'second of two quick saves, again');
   }).finally(async () => {
     await writeFile(checkoutFile, checkout);
     await writeFile(configFile, configSource(allNames));
   });
-  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered; a group membership change was served');
+  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered; a group membership change, and the second of two quick saves, were served');
 
   // Without a target the server refuses to start or to serve the module.
   await withServer(undefined, async server => {

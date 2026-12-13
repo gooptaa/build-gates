@@ -164,6 +164,12 @@ async function verifyWatch() {
     step = next(/expected 'classic checkout' to be 'new checkout'/, 'group without E3');
     await writeFile(configFile, groupConfig(['E2']));
     await step;
+    // Two saves within Vite's 50 ms watcher throttle: only the second, whose
+    // event the watcher drops, makes the test pass again.
+    step = next(passed, 'second of two quick saves');
+    await writeFile(configFile, groupConfig(['E1']));
+    await writeFile(configFile, groupConfig(['E3']));
+    await step;
     step = next(passed, 'source restored');
     await writeFile(sourceFile, source);
     await step;
@@ -175,7 +181,7 @@ async function verifyWatch() {
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change and a source edit reran');
+  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change, the second of two quick saves, and a source edit reran');
 }
 
 try {
