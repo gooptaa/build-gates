@@ -4,6 +4,11 @@ Use numbered files such as `0001-compile-time-entry-point.md`. Include status,
 context, decision, alternatives, consequences, and links to reproducible
 evidence. Mark superseded decisions and link to their replacements.
 
+Some ADRs cite sections of the design seed, the project's original design
+document. It was retired once its open decisions were recorded here; its last
+version is in the git history as `docs/design-seed.md`, and its principles
+and security boundaries are in the [architecture](../architecture.md).
+
 - [ADR 0001](0001-compile-time-entry-point.md) records the compile-time package
   entry decision and its tested limits.
 - [ADR 0002](0002-config-and-target-resolution.md) records config discovery,

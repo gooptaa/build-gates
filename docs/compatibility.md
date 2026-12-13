@@ -1,10 +1,13 @@
 # Compatibility
 
-RFC-001 tests a packed prototype installed in a temporary
-consumer outside the workspace. Run `npm ci` and `npm test` from the repository root on Node 24.23.0;
-the [supported versions](#supported-versions) section lists the whole matrix.
-The test runner uses real tool APIs and the TypeScript, Node, and Jest CLI entry
-points, with the [tested versions](#supported-versions).
+What each check proves. Every consumer check installs the packed package in a
+temporary consumer outside the workspace and runs real host commands. Run
+`npm ci` and `npm test` from the repository root; the
+[supported versions](#supported-versions) section lists the matrix CI runs.
+
+The first check, RFC-001, tested whether a declaration-only package entry
+makes a build without Build Gates fail
+([ADR 0001](adr/0001-compile-time-entry-point.md)):
 
 | Profile | RFC-001 result |
 | --- | --- |
@@ -16,7 +19,6 @@ points, with the [tested versions](#supported-versions).
 | Rollup + node-resolve, default warning policy | Omitted integration emits `UNRESOLVED_IMPORT` warnings and writes a bundle with a residual import. This profile fails the contract. |
 | Jest, CommonJS and ESM, cache disabled | Both targets pass with the fixture transformer. Omitting or skipping the Build Gates step fails resolution. Missing and invalid targets fail validation. |
 | Vite, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
-| Vite production build, Rspack, CLI | Pending. |
 
 Positive bundler cases run the emitted artifact for E2 and E3, check the
 observed marker, and inspect the bundle for a residual import or `env` call.
@@ -26,9 +28,10 @@ are in the [fixture runner](../fixtures/consumer/rfc-001/check.mjs) and
 [bundler profiles](../fixtures/consumer/rfc-001/bundlers.mjs).
 
 All three production bundlers can emit an artifact containing the unresolved
-import if that specifier is explicitly externalized. Aliasing, persistent cache
-isolation, watched configuration changes, browser bundle profiles, and
-third-party Jest transformer composition still require evidence.
+import if that specifier is explicitly externalized, which is outside the
+contract; aliasing it is not tested. The sections below cover the Vite production build, cache
+isolation, watched configuration changes, browser bundles, Jest transformer
+composition, and the CLI. Rspack is not tested.
 
 ## Supported versions
 
@@ -109,13 +112,13 @@ an empty environment, so the developer's shell cannot affect results.
 | Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | E2 and E3 builds pass using the discovered config. A missing target fails with `BG001`, `E99` and `e3` fail with `BG002`, an explicit config with duplicate names fails with `BG003`, and a missing explicit config fails with `BG004`. No failed case writes an artifact. |
 | Core unit tests (`npm run test:core`) | Config validation, discovery from `.js`, `.mjs`, `.cjs`, and `package.json`, parent search, ambiguity, load failures, target precedence, and cache keys pass. |
 
-Config reloading in watch mode and persistent cache isolation are not yet
-exercised in a host.
+The adapter sections below cover config reloading in watch mode and cache
+isolation.
 
 ## Compiler MVP
 
 Since the compiler MVP, every fixture host runs `transform` from
-`@build-gates/core` (Babel parser and traverse 8.1.5, magic-string 1.4.5)
+`@build-gates/core` (Babel's parser and traverse, and magic-string)
 instead of the RFC-001 text rewrite. Since the contract checks, the RFC-001
 bundler cases build with the packed Webpack, Rollup, and esbuild adapters; only
 the TypeScript transpiler and the Jest transformer remain fixtures. The RFC-001
@@ -128,7 +131,8 @@ both.
 | Vite dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
 | Compiler unit tests (`npm run test:core`) | Binding resolution, aliases, shadowing, JSX and TSX, value contexts, every `BG101`–`BG104` form, and source-map positions after edits pass. |
 
-Host-level source-map chaining for these harness profiles is not verified.
+The [contract](#contract-checks) and [browser](#browser-checks) checks verify
+each host's source maps.
 
 ## Webpack adapter
 
@@ -162,7 +166,7 @@ without a cache: Webpack 5.113 normalizes `cache.buildDependencies` entries to
 path, so storing the cache failed with only a warning. Builds were correct
 but uncached. The plugin now adds an entry of the same form as the others.
 
-`babel-loader`, Rspack, and other Webpack 5 versions are not yet tested. The
+`babel-loader` and Rspack are not tested. The
 [contract checks](#contract-checks) cover `ts-loader`, and the
 [browser checks](#browser-checks) cover `target: 'web'`.
 
@@ -210,8 +214,8 @@ the dev server, JavaScript sources.
 | Dev server without a target | Fails to start with `BG001`. |
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
 
-Framework plugins (React, Vue), SSR beyond the contract checks' Node build,
-and other Vite and Rollup versions are not yet tested. The
+Framework plugins (React, Vue) and SSR beyond the contract checks' Node build
+are not tested. The
 [contract checks](#contract-checks) cover TypeScript, TSX, and JSX sources.
 
 For future results, record the fixture, exact versions and options, commands,
@@ -261,7 +265,7 @@ Findings from adding Vitest:
   does not show it.
 
 Browser mode, other test environments (`jsdom`, `happy-dom`), TypeScript
-sources, coverage, and other Vitest versions are not yet tested.
+sources, and coverage are not tested.
 
 ## Jest
 
@@ -292,8 +296,8 @@ With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
 `babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
 plugins only enable parser syntax, and every profile above passes with them.
 
-Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, coverage, and other
-Jest versions are not yet tested.
+Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, and coverage are
+not tested.
 
 ## esbuild adapter
 
@@ -317,8 +321,7 @@ script and the esbuild API. Every build writes to a fresh output file.
 | No Build Gates module, no target | Fails with `BG001` and no output. |
 | Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output, and fixing recovers. An entry without Build Gates modules still rebuilds on a config edit. A first build without a target fails with `BG001`; recovering needs a restart. |
 
-Other `onLoad` plugins beyond the ordering check and other esbuild versions
-are not yet tested. The [contract checks](#contract-checks) cover TypeScript,
+Other `onLoad` plugins beyond the ordering check are not tested. The [contract checks](#contract-checks) cover TypeScript,
 TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 
 ## ESLint plugin
@@ -412,7 +415,7 @@ TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
 'node10'` too, through the package's file layout rather than its exports.
 
 Windows, Yarn's bin links, and `doctor` with Webpack, Rollup, esbuild, and
-Jest configs are not yet tested.
+Jest configs are not tested.
 
 ### TypeScript 7
 
@@ -451,7 +454,7 @@ option without `outdir` or `outfile` fails with `BG301`. The result has no
 
 `npm run test:rollup` writes one bundle to an ES and a CommonJS output
 directory, and each gets a manifest for the target. Watch-mode manifests are
-not yet tested.
+not tested.
 
 ## Optimizer
 

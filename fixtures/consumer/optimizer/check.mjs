@@ -1,7 +1,7 @@
-// What each bundler's optimizer removes once Build Gates has run (design
-// seed section 12). Build Gates replaces each env() call with a literal and
-// removes its import; removing the unselected branch, unused modules, and
-// unreachable dynamic imports is the bundler's work. This check builds one
+// What each bundler's optimizer removes once Build Gates has run
+// (docs/guide/semantics.md). Build Gates replaces each env() call with a
+// literal and removes its import; removing the unselected branch, unused
+// modules, and unreachable dynamic imports is the bundler's work. This check builds one
 // fixture with every host, records what each removes, and fails if the
 // behavior changes, or if a module's top-level side effect is lost. It also
 // records that source maps carry the original source, removed branches

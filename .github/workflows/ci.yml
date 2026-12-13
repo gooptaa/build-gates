@@ -8,6 +8,9 @@ on:
   # without a commit.
   schedule:
     - cron: '17 6 * * 1'
+  # The Dependabot docs workflow starts CI on the commit it pushes, which a
+  # push made with GITHUB_TOKEN would not.
+  workflow_dispatch:
   # The release workflow runs these jobs against the tarball it will publish.
   workflow_call:
     inputs:
@@ -92,9 +95,10 @@ jobs:
         run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
       - run: npm run test:browser
 
-  # The tested versions in docs/compatibility.md match what the checks install
-  # (issue #31). Separate from test, so a Dependabot bump that only needs the
-  # table updated still shows the hosts as compatible.
+  # The tested versions in docs/compatibility.md, and the examples' pins,
+  # match what the checks install (issue #31). Separate from test, so a
+  # Dependabot bump that only needs them updated still shows the hosts as
+  # compatible; the Dependabot docs workflow updates them.
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
