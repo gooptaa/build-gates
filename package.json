@@ -56,7 +56,7 @@
     "vite": "8.4.1",
     "vitest": "5.1.2",
     "webpack": "5.113.0",
-    "webpack-cli": "7.3.2"
+    "webpack-cli": "7.3.3"
   },
   "overrides": {
     "glob": "^15.0.3",
