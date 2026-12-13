@@ -26,7 +26,6 @@ What the beta covers:
 
 ## Open work
 
-- Named environment groups in the config ([#24](https://github.com/gooptaa/build-gates/issues/24)).
 - Rspack Module Federation and Turborepo consumer checks ([#40](https://github.com/gooptaa/build-gates/issues/40)).
 - Moving the workspace to TypeScript 7, once the tools its checks use
   support it ([#38](https://github.com/gooptaa/build-gates/issues/38)).

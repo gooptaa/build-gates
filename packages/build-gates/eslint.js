@@ -5,8 +5,8 @@ import { createRequire } from 'node:module';
 import { extname } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, findConfig, loadConfig, referencesCompileTime, supportedExtensions,
-  transform, validateConfig,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, environmentsOf, findConfig, loadConfig, referencesCompileTime,
+  supportedExtensions, transform, validateConfig,
 } from '#core';
 
 const { version } = createRequire(import.meta.url)('./package.json');
@@ -171,13 +171,18 @@ function nestingRule({ description, anchor, check, message }) {
           const { config } = resolveConfig(context);
           if (!config) return;
           const all = new Set(config.environments);
-          const calls = envCalls(context, program)
-            .filter(({ names }) => names.every(name => all.has(name)));
-          const gates = new Map(calls.map(({ node, names }) => [node, new Set(names)]));
-          for (const { node, names } of calls) {
+          // Each call as the environments it is true in: a group stands for
+          // its environments (ADR 0013). Calls with an unknown name are left
+          // to valid-gates.
+          const gates = new Map();
+          for (const { node, names } of envCalls(context, program)) {
+            const expanded = names.map(name => environmentsOf(config, name));
+            if (!expanded.includes(undefined)) gates.set(node, new Set(expanded.flat()));
+          }
+          for (const [node, environments] of gates) {
             const targets = reachable(node, gates, all);
             // Code that no target builds is reported where it became unreachable.
-            if (targets.size === 0 || !check(new Set(names), targets)) continue;
+            if (targets.size === 0 || !check(environments, targets)) continue;
             context.report({
               node,
               messageId: 'gate',

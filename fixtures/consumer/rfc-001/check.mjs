@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
+import { verifyConfigTypes } from '../config-types.mjs';
 import { releaseAgeArg } from '../hosts.mjs';
 import { packageTarball } from '../support.mjs';
 import { bundlers } from './bundlers.mjs';
@@ -163,6 +164,7 @@ try {
   run([tsc, '--ignoreConfig', '--noEmit', '--strict', '--target', 'ES2022', '--module', 'esnext', '--moduleResolution', 'bundler',
     'no-name.ts'], { diagnostic: /no-name\.ts\(2,18\): error TS2555/ });
   await rm(join(root, 'no-name.ts'));
+  console.log(`TypeScript: ${await verifyConfigTypes(root, tsc)}`);
   run(['--input-type=module', '-e', `import '${fixture.specifier}'`], { diagnostic: resolutionError });
   run(['--input-type=commonjs', '-e', `require('${fixture.specifier}')`], { diagnostic: resolutionError });
   const source = await readFile(join(root, 'flags.ts'), 'utf8');

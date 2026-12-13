@@ -22,7 +22,7 @@ export const configFileNames = Object.freeze([
   'build-gates.config.cjs',
 ]);
 
-const allowedKeys = new Set(['environments']);
+const allowedKeys = new Set(['environments', 'groups']);
 const loadModule = createRequire(import.meta.url);
 
 function isFile(path) {
@@ -196,17 +196,61 @@ export async function loadConfigFresh({ file, kind }) {
 
 function invalid(message, file) {
   return new BuildGatesError(codes.INVALID_CONFIG, message, {
-    file, hint: 'Expected { environments: [<one or more unique, non-empty names>] }.',
+    file,
+    hint: 'Expected { environments: [<one or more unique, non-empty names>], ' +
+      'groups?: { <name>: [<one or more of the environments>] } }.',
   });
+}
+
+const quote = name => JSON.stringify(name);
+const isPlainObject = value => value !== null && typeof value === 'object'
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/**
+ * Check the `groups` value against the environments (ADR 0013) and return a
+ * frozen copy, or undefined when there are none. Groups cannot contain groups.
+ */
+function validateGroups(value, environments, file) {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    throw invalid('"groups" must be an object that maps each group name to a list of environments.', file);
+  }
+  const names = Object.keys(value);
+  if (names.length === 0) return undefined;
+  const entries = names.map(name => {
+    const where = `"groups"[${quote(name)}]`;
+    if (name === '') throw invalid('group names must be non-empty.', file);
+    if (environments.includes(name)) {
+      throw invalid(`group ${quote(name)} has the name of an environment; group and environment names must differ.`, file);
+    }
+    const members = value[name];
+    if (!Array.isArray(members)) throw invalid(`${where} must be an array of environment names.`, file);
+    if (members.length === 0) throw invalid(`${where} must list at least one environment.`, file);
+    const list = Array.from(members);
+    list.forEach((member, index) => {
+      if (typeof member !== 'string' || member === '') throw invalid(`${where}[${index}] must be a non-empty string.`, file);
+      if (Object.hasOwn(value, member)) {
+        throw invalid(`${where} lists the group ${quote(member)}; groups cannot contain groups, so list its environments instead.`, file);
+      }
+      if (!environments.includes(member)) {
+        throw invalid(`${where} lists ${quote(member)}, which is not a configured environment. ` +
+          `Configured: ${environments.map(quote).join(', ')}.`, file);
+      }
+      if (list.indexOf(member) !== index) throw invalid(`${where} lists ${quote(member)} more than once.`, file);
+    });
+    return [name, Object.freeze(list)];
+  });
+  return Object.freeze(Object.fromEntries(entries));
 }
 
 /**
  * Check a config value and return a frozen, normalized copy. Names are
- * compared exactly: no trimming or case folding.
+ * compared exactly: no trimming or case folding. `groups` is present only
+ * when the config defines at least one group.
  *
  * @param {unknown} value
  * @param {string} [file] Reported in diagnostics.
- * @returns {Readonly<{ environments: readonly string[] }>}
+ * @returns {Readonly<{ environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> }>}
  */
 export function validateConfig(value, file) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -232,15 +276,34 @@ export function validateConfig(value, file) {
   if (duplicates.length > 0) {
     throw invalid(`duplicate environment names: ${duplicates.map(name => JSON.stringify(name)).join(', ')}.`, file);
   }
-  return Object.freeze({ environments: Object.freeze(names) });
+  const groups = validateGroups(value.groups, names, file);
+  return Object.freeze({ environments: Object.freeze(names), ...(groups && { groups }) });
+}
+
+/**
+ * The environments a name in an `env()` call stands for: itself if it is an
+ * environment, its members if it is a group, or undefined if it is neither.
+ *
+ * @param {{ environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> }} config
+ * @param {string} name
+ * @returns {readonly string[] | undefined}
+ */
+export function environmentsOf(config, name) {
+  if (config.environments.includes(name)) return [name];
+  if (config.groups && Object.hasOwn(config.groups, name)) return config.groups[name];
+  return undefined;
 }
 
 /**
  * A stable digest of a normalized config for cache keys and build reports.
+ * Groups are included, sorted, only when there are any, so a config without
+ * groups keeps the digest it had before groups existed (ADR 0013).
  *
- * @param {{ environments: readonly string[] }} config
+ * @param {{ environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> }} config
  */
 export function configDigest(config) {
-  const canonical = JSON.stringify({ schema: 1, environments: config.environments });
+  const groups = config.groups && Object.keys(config.groups).sort()
+    .map(name => [name, [...config.groups[name]].sort()]);
+  const canonical = JSON.stringify({ schema: 1, environments: config.environments, ...(groups && { groups }) });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }

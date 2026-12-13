@@ -221,6 +221,29 @@ async function verifyProfile(profile) {
     await writeFile(configFile, configSource(allNames));
   }
 
+  // A group stands for its environments (ADR 0013): with the entry's
+  // env('E0', 'E1') written as a group, each target builds what it did, and
+  // the manifest records the group. A group is not a target.
+  await writeFile(configFile, configSource(allNames, { EARLY: ['E0', 'E1'] }));
+  const grouped = source.replace("env('E0', 'E1')", "env('EARLY')");
+  assert.notEqual(grouped, source, `${profile.name}: no env('E0', 'E1') to group`);
+  await writeFile(sourceFile, grouped);
+  try {
+    for (const target of ['E1', 'E2']) {
+      const outDir = join(root, 'out', `${outputs++}`);
+      const file = await profile.build({ target, adapter: true, outDir, manifest });
+      assert.equal(run([file]).stdout, expectedOutput(target), `${profile.name} ${target} with a group`);
+      const manifestFile = join(outDir, manifest.fileName);
+      assert.deepEqual(JSON.parse(await readFile(manifestFile, 'utf8')).groups, { EARLY: ['E0', 'E1'] });
+      run([cli, 'report', '--verify', manifestFile, '--target', target]);
+    }
+    await expectFailure(profile, { target: 'EARLY', adapter: true, manifest },
+      /\[BG002\][^]*"EARLY"[^]*is a group, not an environment/, 'group as target');
+  } finally {
+    await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
+  }
+
   // The selected branch shares a line with the replaced call, so only a map
   // that includes Build Gates' edit puts it at its original column. Without
   // the manifest option, no manifest is written.

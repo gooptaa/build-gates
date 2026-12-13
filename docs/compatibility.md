@@ -376,6 +376,7 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 16 profiles.
 | Adapter removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | No target, `E9`, `e3` | Fail with `BG001`, `BG002`, and `BG002`. No output is written. |
 | Compiler diagnostic | A config without E2 fails with `BG102` at the entry's file and the line of the `env('E2')` call. No output is written. |
+| Group | With the entry's `env('E0', 'E1')` written as `env('EARLY')` and `EARLY: ['E0', 'E1']` in the config, E1 and E2 builds run with the same results, and their manifests record the group and pass `report --verify`. The group as the target fails with `BG002`, without output. |
 | Source map | The selected branch shares a line with the replaced call, and maps to its original line and column, with the original source content. |
 
 Findings from adding these profiles:
@@ -455,6 +456,37 @@ option without `outdir` or `outfile` fails with `BG301`. The result has no
 `npm run test:rollup` writes one bundle to an ES and a CommonJS output
 directory, and each gets a manifest for the target. Watch-mode manifests are
 not tested.
+
+## Environment groups
+
+[ADR 0013](adr/0013-environment-groups.md). Besides the
+[contract checks'](#contract-checks) group case, every host that keeps
+compiled modules between builds is checked with a group membership change:
+the examples' `env('E3')` is written as `env('NEW')`, an E3 build with
+`NEW: ['E3']` has the new checkout, and after the config changes to
+`NEW: ['E2']`, the next E3 build or test run must not.
+
+| Host | Check |
+| --- | --- |
+| Webpack | The filesystem cache, reused for the first config, and a watch session. |
+| Rollup | The `cache` option, and a watch session. |
+| esbuild | `context().rebuild()`. |
+| Vite | The dev server serves the new result. |
+| Vitest | `vitest run` with its module cache, which outlives the process, and watch mode. |
+| Jest | The shared cache, with Babel and SWC, in CommonJS and ESM. |
+
+With the config digest made to ignore groups, the Rollup, Vitest, and Jest
+checks fail: those caches are keyed by the digest. Webpack also tracks the
+config file as a build dependency, so it rebuilt regardless.
+
+`npm run test:cli` checks that `validate --all-targets` and `test` run
+environments only, that a group as `--target` fails with `BG002` before
+anything runs, that `doctor` lists the groups, and that `report --verify`
+rejects a manifest after a membership change. `npm run test:eslint` checks
+both nesting rules with groups. `npm run test:consumer` (TypeScript 6) and
+`npm run test:typescript7` check that a config with groups type-checks with
+`defineConfig`, and that a member that is not an environment, a group in a
+group, and a group named like an environment are type errors.
 
 ## Optimizer
 

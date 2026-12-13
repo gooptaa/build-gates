@@ -3,6 +3,7 @@
 **Status:** Accepted on Node 24.23.0 for the Webpack, Rollup, Vite, and
 esbuild adapters in the contract profiles. Implemented in
 `packages/core/src/manifest.js`, the adapters, and `build-gates report`.
+[ADR 0013](0013-environment-groups.md) adds an optional `groups` field.
 Proven by `npm run test:contract`, `test:vite`, `test:esbuild`, and
 `test:cli`.
 

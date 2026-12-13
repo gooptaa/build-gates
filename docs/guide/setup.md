@@ -33,6 +33,29 @@ the plugin, or `--config` to the CLI, to name the file instead.
 The config is code that runs during the build. It is loaded synchronously, so
 an ES module config cannot use top-level `await`.
 
+### Groups
+
+When related targets come in families, name each family once in `groups`
+instead of repeating its list in every `env()` call:
+
+```js
+export default defineConfig({
+  environments: ['DEV', 'QA', 'E3-A', 'E3-B'],
+  groups: { E3: ['E3-A', 'E3-B'], TEST: ['DEV', 'QA'] },
+});
+```
+
+`env('E3')` is then true in E3-A and E3-B builds, and `env('E3', 'DEV')` in
+those and DEV. Each group lists one or more environments; a group cannot list
+another group, and its name cannot also be an environment's. A group is not a
+target: a build is still for exactly one environment, and `--target E3` fails
+with `BG002`. With `defineConfig`, TypeScript flags a group member that is not
+in `environments` while you type.
+
+Editing a group changes what modules compile to without changing the target,
+so it invalidates the same caches as any config edit, and the
+[build manifest](#recording-the-target-in-the-output) records the groups.
+
 ## The target
 
 Each build has exactly one target. The first of these that is set decides:
@@ -239,8 +262,8 @@ line and column, and in the sources a source map embeds.
 ## Recording the target in the output
 
 Pass `manifest: true` to any plugin to write `build-gates.json` into the output
-directory. It names the target, the environments, a digest of the config, and
-the Build Gates compiler version, plus a source revision if you pass one
+directory. It names the target, the environments, the groups if the config has
+any, a digest of the config, and the Build Gates compiler version, plus a source revision if you pass one
 (`manifest: { sourceRevision }`), so a deployment can check what it received with
 `build-gates report --verify dist/build-gates.json --target E3`. Always name the
 target you expect: without `--target` or `BUILD_GATES_TARGET`, `--verify`

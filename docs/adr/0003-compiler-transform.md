@@ -2,6 +2,7 @@
 
 **Status:** Accepted for the compiler MVP (CORE-001 to CORE-003). Implemented in
 `packages/core/src/compile.js` and exercised by the packed-consumer fixture.
+[ADR 0013](0013-environment-groups.md) adds group names to `env()`.
 
 ## Context
 

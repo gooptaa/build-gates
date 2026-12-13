@@ -17,9 +17,9 @@ export const repo = fileURLToPath(new URL('../../', import.meta.url));
 export const allNames = ['E0', 'E1', 'E2', 'E3'];
 export const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing|external))/i;
 
-export const configSource = names => [
+export const configSource = (names, groups) => [
   "import { defineConfig } from 'build-gates/config';",
-  `export default defineConfig({ environments: ${JSON.stringify(names)} });`,
+  `export default defineConfig({ environments: ${JSON.stringify(names)}${groups ? `, groups: ${JSON.stringify(groups)}` : ''} });`,
 ].join('\n');
 
 /** The developer's shell must not choose targets for the checks. */
@@ -131,6 +131,19 @@ export async function verifySource(code, target) {
   assert.ok(!code.includes(target === 'E3' ? 'classic checkout' : 'new checkout'),
     'the optimizer kept the unselected branch');
 }
+
+/**
+ * The group cache case (ADR 0013): the examples' checkout.js gated on a group
+ * `NEW` instead of `E3`. With `groupConfig(['E3'])` an E3 build has the new
+ * checkout; after `groupConfig(['E2'])`, the same target must not. A cache
+ * that ignored group membership would return the first result.
+ */
+export const groupedCheckout = source => {
+  const grouped = source.replace("env('E3')", "env('NEW')");
+  assert.notEqual(grouped, source, "checkout.js has no env('E3') to group");
+  return grouped;
+};
+export const groupConfig = members => configSource(allNames, { NEW: members });
 
 export const expectedOutput = target =>
   `${target}: ${target === 'E3' ? 'new checkout' : 'classic checkout'}`;

@@ -6,7 +6,8 @@ import { CLI_CONFIG_ENV_VAR, resolveTarget } from './target.js';
 
 export { BuildGatesError, codes } from './diagnostics.js';
 export {
-  PACKAGE_KEY, configDigest, configFileNames, findConfig, loadConfig, loadConfigFresh, validateConfig,
+  PACKAGE_KEY, configDigest, configFileNames, environmentsOf, findConfig, loadConfig, loadConfigFresh,
+  validateConfig,
 } from './config.js';
 export {
   CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, TARGET_ENV_VAR, resolveTarget, selectTarget, targetSources,

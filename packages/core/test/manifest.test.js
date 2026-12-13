@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -23,6 +23,35 @@ describe('createManifest', () => {
     assert.match(resolution.configDigest, /^sha256:[0-9a-f]{64}$/);
     assert.equal(createManifest(resolution, { sourceRevision: 'abc123' }).sourceRevision, 'abc123');
     assert.throws(() => createManifest(resolution, { sourceRevision: '' }), TypeError);
+  });
+
+  test('is byte for byte unchanged for a config without groups', () => {
+    assert.equal(serializeManifest(createManifest(resolution)), `{
+  "tool": "build-gates",
+  "schemaVersion": 1,
+  "target": "E3",
+  "environments": [
+    "E0",
+    "E3"
+  ],
+  "configDigest": "sha256:ddeae8d87e13f43fca9371f644fc201ac0cbfb36e609d599a77dd6f088624ff6",
+  "compilerVersion": "${coreVersion}"
+}
+`);
+  });
+
+  test('adds groups after the environments when the config has them', () => {
+    const dir = join(root, 'grouped');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'build-gates.config.cjs'),
+      "module.exports = { environments: ['DEV', 'E3-A', 'E3-B'], groups: { E3: ['E3-B', 'E3-A'] } };");
+    const grouped = resolveBuildGates({ cwd: dir, env: {}, options: { target: 'E3-A' } });
+    const manifest = createManifest(grouped);
+    assert.deepEqual(Object.keys(manifest),
+      ['tool', 'schemaVersion', 'target', 'environments', 'groups', 'configDigest', 'compilerVersion']);
+    assert.deepEqual(manifest.groups, { E3: ['E3-B', 'E3-A'] });
+    assert.ok(!Object.isFrozen(manifest.groups.E3));
+    assert.notEqual(manifest.configDigest, resolution.configDigest);
   });
 
   test('serializes to the same bytes for the same inputs', () => {

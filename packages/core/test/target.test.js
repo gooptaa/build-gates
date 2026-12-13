@@ -75,6 +75,17 @@ describe('resolveTarget', () => {
     assert.throws(() => resolveTarget(config, { cli: 'E99', option: 'E2', env: {} }),
       { code: 'BG002', message: /"E99" from the build-gates --target flag.*Configured: "E0", "E1", "E2", "E3"/ });
   });
+
+  test('rejects a group as the target with BG002, from every source, naming its environments', () => {
+    const grouped = validateConfig({ environments: ['DEV', 'E3-A', 'E3-B'], groups: { E3: ['E3-A', 'E3-B'] } });
+    for (const inputs of [{ cli: 'E3', env: {} }, { option: 'E3', env: {} }, { env: env('E3') }]) {
+      assert.throws(() => resolveTarget(grouped, inputs), {
+        code: 'BG002',
+        message: /target "E3" from .* is a group, not an environment: a build has one target\. Its environments: "E3-A", "E3-B"\.\nChoose one of its environments/,
+      });
+    }
+    assert.equal(resolveTarget(grouped, { option: 'E3-B', env: {} }).target, 'E3-B');
+  });
 });
 
 describe('resolveBuildGates', () => {

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, configDigest, findConfig, loadConfig, resolveBuildGates, resolveBuildGatesFresh,
-  validateConfig,
+  BuildGatesError, configDigest, environmentsOf, findConfig, loadConfig, resolveBuildGates,
+  resolveBuildGatesFresh, validateConfig,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-core-config-')));
@@ -65,7 +65,92 @@ describe('validateConfig', () => {
   });
 });
 
+describe('groups', () => {
+  const environments = ['DEV', 'QA', 'E3-A', 'E3-B'];
+
+  test('accepts groups of environments and returns a frozen copy', () => {
+    const input = { environments, groups: { E3: ['E3-A', 'E3-B'], TEST: ['QA', 'DEV'], ALL_E3_A: ['E3-A'] } };
+    const config = validateConfig(input);
+    assert.deepEqual(config, input);
+    assert.notEqual(config.groups, input.groups);
+    assert.ok(Object.isFrozen(config.groups) && Object.isFrozen(config.groups.E3));
+  });
+
+  test('leaves out groups when there are none', () => {
+    for (const groups of [undefined, {}]) {
+      const config = validateConfig({ environments, groups });
+      assert.deepEqual(Object.keys(config), ['environments']);
+    }
+  });
+
+  test('accepts an object without a prototype and a "__proto__" group from JSON', () => {
+    const bare = Object.assign(Object.create(null), { E3: ['E3-A'] });
+    assert.deepEqual({ ...validateConfig({ environments, groups: bare }).groups }, { E3: ['E3-A'] });
+    const config = validateConfig(JSON.parse('{"environments":["A","B"],"groups":{"__proto__":["A"]}}'));
+    assert.deepEqual(Object.keys(config.groups), ['__proto__']);
+    assert.deepEqual(environmentsOf(config, '__proto__'), ['A']);
+    assert.equal(environmentsOf(config, 'constructor'), undefined);
+  });
+
+  for (const [label, groups, message] of [
+    ['an array', [['E3-A']], /"groups" must be an object/],
+    ['null', null, /"groups" must be an object/],
+    ['a string', 'E3', /"groups" must be an object/],
+    ['a class instance', new Map([['E3', ['E3-A']]]), /"groups" must be an object/],
+    ['a prototype set by __proto__', { __proto__: ['E3-A'] }, /"groups" must be an object/],
+    ['an empty group name', { '': ['E3-A'] }, /group names must be non-empty/],
+    ['a group named like an environment', { QA: ['DEV'] }, /group "QA" has the name of an environment/],
+    ['non-array members', { E3: 'E3-A' }, /"groups"\["E3"\] must be an array/],
+    ['an empty group', { E3: [] }, /"groups"\["E3"\] must list at least one environment/],
+    ['an empty member', { E3: ['E3-A', ''] }, /"groups"\["E3"\]\[1\] must be a non-empty string/],
+    ['a non-string member', { E3: [3] }, /"groups"\["E3"\]\[0\] must be a non-empty string/],
+    ['an unknown member', { E3: ['E3-A', 'E3-C'] }, /lists "E3-C", which is not a configured environment/],
+    ['a miscased member', { E3: ['e3-a'] }, /lists "e3-a", which is not a configured environment/],
+    ['a duplicate member', { E3: ['E3-A', 'E3-B', 'E3-A'] }, /lists "E3-A" more than once/],
+    ['a group in a group', { E3: ['E3-A', 'E3-B'], ALL: ['DEV', 'E3'] },
+      /"groups"\["ALL"\] lists the group "E3"; groups cannot contain groups/],
+    ['a group that lists itself', { E3: ['E3'] }, /lists the group "E3"; groups cannot contain groups/],
+  ]) {
+    test(`rejects ${label} with BG003`, () => {
+      assert.throws(() => validateConfig({ environments, groups }, '/p/c.js'),
+        error => fails('BG003')(error) && message.test(error.message) && error.message.includes('(/p/c.js)'));
+    });
+  }
+
+  test('environmentsOf expands a group and passes an environment through', () => {
+    const config = validateConfig({ environments, groups: { E3: ['E3-A', 'E3-B'] } });
+    assert.deepEqual(environmentsOf(config, 'E3'), ['E3-A', 'E3-B']);
+    assert.deepEqual(environmentsOf(config, 'DEV'), ['DEV']);
+    assert.equal(environmentsOf(config, 'E4'), undefined);
+    assert.equal(environmentsOf(validateConfig({ environments }), 'E3'), undefined);
+  });
+
+  test('loads groups from the package.json key', () => {
+    const groups = { E3: ['E3-A', 'E3-B'] };
+    const dir = project({ 'package.json': { name: 'app', 'build-gates': { environments, groups } } });
+    const resolution = resolveBuildGates({ cwd: dir, env: {}, options: { target: 'E3-B' } });
+    assert.deepEqual(resolution.config.groups, groups);
+  });
+});
+
 describe('configDigest', () => {
+  test('is unchanged for a config without groups', () => {
+    const digest = 'sha256:ddeae8d87e13f43fca9371f644fc201ac0cbfb36e609d599a77dd6f088624ff6';
+    assert.equal(configDigest(validateConfig({ environments: ['E0', 'E3'] })), digest);
+    assert.equal(configDigest(validateConfig({ environments: ['E0', 'E3'], groups: {} })), digest);
+  });
+
+  test('includes groups, independent of group and member order', () => {
+    const environments = ['A', 'B', 'C'];
+    const digest = config => configDigest(validateConfig({ environments, ...config }));
+    const base = digest({ groups: { X: ['A', 'B'], Y: ['C'] } });
+    assert.equal(base, digest({ groups: { Y: ['C'], X: ['B', 'A'] } }));
+    assert.notEqual(base, digest({}));
+    assert.notEqual(base, digest({ groups: { X: ['A'], Y: ['C'] } }));
+    assert.notEqual(base, digest({ groups: { X: ['A', 'B'], Z: ['C'] } }));
+    assert.notEqual(base, digest({ groups: { X: ['A', 'B'], Y: ['C'], Z: ['A'] } }));
+  });
+
   test('is stable for equal configs and differs across names, case, and order', () => {
     const digest = configDigest(validateConfig({ environments: ['E0', 'E1'] }));
     assert.match(digest, /^sha256:[0-9a-f]{64}$/);

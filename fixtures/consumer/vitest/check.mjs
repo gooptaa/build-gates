@@ -7,7 +7,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  allNames, cleanEnv, configSource, createRoot, prepareConsumer, resolutionError, runIn,
+  allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
+  runIn,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -84,6 +85,28 @@ async function verifyRuns() {
 }
 
 /**
+ * A group's membership changes a module's result with the same target
+ * (ADR 0013), so Vitest's fsModuleCache, which outlives the process, must
+ * not return the earlier result. The test expects the new checkout for E3,
+ * so it fails once the group no longer includes E3.
+ */
+async function verifyGroups() {
+  const source = await readFile(sourceFile, 'utf8');
+  await writeFile(sourceFile, groupedCheckout(source));
+  try {
+    await writeFile(configFile, groupConfig(['E3']));
+    for (let run = 0; run < 2; run += 1) assert.match(vitestRun({ target: 'E3' }), passed);
+    await writeFile(configFile, groupConfig(['E2']));
+    assert.match(vitestRun({ target: 'E3', fails: /Tests\s+1 failed/ }),
+      /expected 'classic checkout' to be 'new checkout'/, 'a cached module ignored a group change');
+  } finally {
+    await writeFile(sourceFile, source);
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log('vitest run: a group membership change with the same target recompiled cached modules');
+}
+
+/**
  * Run `vitest` in watch mode and wait for output after each step. Vitest runs
  * in `src`, so the config is in the directory above, as at a monorepo's top
  * level: the plugin must watch it.
@@ -131,6 +154,19 @@ async function verifyWatch() {
     step = next(passed, 'restored config after recreation');
     await writeFile(configFile, configSource(allNames));
     await step;
+    // A group membership change reruns the tests with the new result.
+    step = next(passed, 'config with a group');
+    await writeFile(configFile, groupConfig(['E3']));
+    await step;
+    step = next(passed, 'source using the group');
+    await writeFile(sourceFile, groupedCheckout(source));
+    await step;
+    step = next(/expected 'classic checkout' to be 'new checkout'/, 'group without E3');
+    await writeFile(configFile, groupConfig(['E2']));
+    await step;
+    step = next(passed, 'source restored');
+    await writeFile(sourceFile, source);
+    await step;
     step = next(/Tests\s+1 failed|AssertionError/, 'source edit');
     await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     await step;
@@ -139,12 +175,13 @@ async function verifyWatch() {
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a source edit reran');
+  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change and a source edit reran');
 }
 
 try {
   await prepare();
   await verifyRuns();
+  await verifyGroups();
   await verifyWatch();
 } finally {
   if (!process.env.KEEP_ROOT) await rm(root, { recursive: true, force: true });

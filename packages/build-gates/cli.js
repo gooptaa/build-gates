@@ -361,7 +361,11 @@ async function doctor(args) {
   let configFile;
   try {
     ({ config, file: configFile } = readConfig(values.config));
-    report('config', { status: 'ok', detail: `${display(configFile)}: ${config.environments.join(', ')}` });
+    const groups = Object.entries(config.groups ?? {}).map(([name, members]) => `${name} (${members.join(', ')})`);
+    report('config', {
+      status: 'ok',
+      detail: `${display(configFile)}: ${config.environments.join(', ')}${groups.length ? `; groups ${groups.join(', ')}` : ''}`,
+    });
   } catch (error) {
     if (!(error instanceof BuildGatesError)) throw error;
     report('config', { status: 'fail', detail: error.message });
