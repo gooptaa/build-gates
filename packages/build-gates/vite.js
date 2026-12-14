@@ -1,12 +1,15 @@
+import { BuildGatesError, codes } from '#core';
+
 import { createPlugin } from './plugin-core.js';
 
 /**
  * Vite's watcher drops a change to a file within 50 ms of the previous one,
  * so a config saved twice in quick succession, as format-on-save can, would
  * leave modules compiled for the first save. After each config event, check
- * again once that window has passed.
+ * again once that window has passed. Vite does not document the window, so
+ * check once more later in case it grows.
  */
-const RECHECK_MS = 100;
+const RECHECK_MS = [100, 1000];
 
 /**
  * Vite integration for Build Gates. Runs before Vite's own transforms in dev
@@ -27,18 +30,21 @@ export function buildGates(options = {}) {
    * contents changed since they were last read: a change event was dropped.
    */
   function recheck(reload) {
-    setTimeout(() => {
-      if (!isCurrent()) reload();
-    }, RECHECK_MS).unref();
+    for (const delay of RECHECK_MS) {
+      setTimeout(() => {
+        if (!isCurrent()) reload();
+      }, delay).unref();
+    }
   }
 
   /**
-   * In Vitest: re-resolve, then report every compiled module as changed, so
-   * Vitest invalidates it and reruns its tests.
+   * In Vitest: re-resolve, then report every compiled module as changed
+   * through Vitest's watcher API, so Vitest invalidates it in every project,
+   * including its fsModuleCache entry, and reruns the tests that import it.
    */
   async function rerunCompiled() {
     await refresh();
-    for (const id of compiled) watcher.emit('change', id.split('?', 1)[0]);
+    for (const id of compiled) vitest.watcher.onFileChange(id.split('?', 1)[0]);
     recheck(rerunCompiled);
   }
 
@@ -77,8 +83,14 @@ export function buildGates(options = {}) {
     // and config to the key of every module Build Gates compiles.
     configureVitest(context) {
       vitest = context.vitest;
-      const define = context.defineCacheKeyGenerator ?? context.experimental_defineCacheKeyGenerator;
-      define?.(({ id, sourceCode }) => {
+      // Without the generator, a cached module would be reused for another
+      // target, so fail instead of running without it.
+      if (typeof context.defineCacheKeyGenerator !== 'function' || typeof vitest?.watcher?.onFileChange !== 'function') {
+        throw new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+          'this Vitest does not provide defineCacheKeyGenerator and watcher.onFileChange, which the ' +
+          'Build Gates plugin needs to key and invalidate compiled modules. Use a supported Vitest version.');
+      }
+      context.defineCacheKeyGenerator(({ id, sourceCode }) => {
         const key = cacheKeyFor(id, sourceCode);
         // A module read from the cache is never transformed: remember it here
         // so that a config edit still invalidates it.
@@ -91,9 +103,7 @@ export function buildGates(options = {}) {
       ({ watcher } = server);
       // Vitest turns off HMR, so hotUpdate does not run. When the config is
       // edited, deleted, or recreated, report every compiled module as changed
-      // instead: Vitest then invalidates it, including its fsModuleCache
-      // entry, and reruns the tests that import it. Its transform re-reads the
-      // config.
+      // instead. Its transform re-reads the config.
       const configEvents = new Set(['change', 'unlink', 'add']);
       watcher.on('all', (event, file) => {
         if (!configEvents.has(event) || file !== getState().configFile) return;
