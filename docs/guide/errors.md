@@ -13,6 +13,7 @@ module, so if the plugin is missing, resolving it fails:
 | Tool | The failure |
 | --- | --- |
 | Webpack | `Module not found: Error: "./compile-time" is not exported under the conditions [...] from package .../build-gates` |
+| Rspack | `Package subpath './compile-time' is not defined by "exports" in .../build-gates/package.json` |
 | Rollup | `"build-gates/compile-time" is imported by "src/checkout.js", but could not be resolved`, an error only with `onwarn: failOnUnresolvedImport` |
 | Vite, Vitest | `"./compile-time" is not exported under the conditions [...] from package .../build-gates` |
 | esbuild | `Could not resolve "build-gates/compile-time"` |
@@ -56,8 +57,14 @@ The compiler reports every problem in a module together, in source order.
 
 `BG301` covers:
 
-- **Webpack:** the Build Gates loader added without the plugin, or the plugin
-  added twice.
+- **Webpack, Rspack:** the Build Gates loader added without the plugin, or the
+  plugin added twice. Also a cache the plugin cannot key by target: a cache
+  type other than Webpack's `memory` and `filesystem` or Rspack's `memory` and
+  `persistent`, or one whose options have an unexpected shape. That would mean
+  a host release changed them; disable the cache and report it.
+- **Vitest:** a Vitest that lacks `defineCacheKeyGenerator` or
+  `watcher.onFileChange`, which the plugin needs to keep cached modules
+  per target. Use a [supported version](../compatibility.md#supported-versions).
 - **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
   Gates from compiling a module that uses `env()`. With esbuild, so does
   another plugin that loads the file first.

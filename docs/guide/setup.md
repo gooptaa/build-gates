@@ -4,8 +4,9 @@ Build Gates needs three things: a config that lists your environments, the
 plugin for your build tool, and a target for each build. This page covers each
 supported tool. The [examples](../../examples) are complete projects for each.
 
-Supported versions: Node `^22.18.0 || ^24.11.0`, Webpack `^5.101.0`, Rollup
-`^4.0.0`, Vite `^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`, Jest `^30.2.0`.
+Supported versions: Node `^22.18.0 || ^24.11.0`, Webpack `^5.101.0`, Rspack
+`^2.2.0`, Rollup `^4.0.0`, Vite `^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`,
+Jest `^30.2.0`, and optionally ESLint `^9.0.0 || ^10.0.0`.
 See [compatibility](../compatibility.md#supported-versions) for what is tested.
 
 ```sh
@@ -55,6 +56,8 @@ in `environments` while you type.
 Editing a group changes what modules compile to without changing the target,
 so it invalidates the same caches as any config edit, and the
 [build manifest](#recording-the-target-in-the-output) records the groups.
+[examples/groups](../../examples/groups/README.md) builds this config with
+Webpack.
 
 ## The target
 

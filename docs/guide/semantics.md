@@ -96,6 +96,8 @@ splitting is off by default.
 
 These are observations for the [tested versions](../compatibility.md#supported-versions)
 and these settings, not promises: check your own output when size matters.
+Rspack, which minifies with SWC rather than Webpack's Terser, is not in this
+check yet: check its output the same way.
 
 ## How gated code is written
 
@@ -205,7 +207,7 @@ differently.
 TypeScript checks your source before Build Gates runs, so code behind
 `env('E3')` must type-check in an E2 build too, and modules used only by E3 are
 still part of the TypeScript program. `env()` is declared as
-`(name: string) => boolean`. Resolve `build-gates/compile-time` with
+`(name: string, ...names: string[]) => boolean`. Resolve `build-gates/compile-time` with
 `moduleResolution` set to `bundler`, `node16`, or `nodenext`;
 `build-gates doctor` checks this.
 
@@ -222,7 +224,7 @@ the sources out:
 
 | Tool | Maps without sources |
 | --- | --- |
-| Webpack | `devtool: 'nosources-source-map'` |
+| Webpack, Rspack | `devtool: 'nosources-source-map'` |
 | Rollup | `output.sourcemapExcludeSources: true` |
 | Vite 8.0.2 and later | `build.rollupOptions.output.sourcemapExcludeSources: true` |
 | esbuild | `sourcesContent: false` |

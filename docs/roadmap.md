@@ -2,9 +2,9 @@
 
 ## Status
 
-`build-gates` is in beta: `0.1.0-beta.0` is published with provenance, and
-the API may change before `0.1.0`. The [changelog](../CHANGELOG.md) lists
-what each release added, the [ADRs](adr/README.md) record the decisions
+`build-gates` is in beta: `0.1.0-beta.N` versions are published with
+provenance under the `beta` dist-tag, and the API may change before `0.1.0`.
+The [changelog](../CHANGELOG.md) lists what each release added, the [ADRs](adr/README.md) record the decisions
 behind it, and the [compatibility record](compatibility.md) has the evidence
 for every supported host.
 
@@ -12,10 +12,13 @@ What the beta covers:
 
 - The `env()` compile-time API, one explicit target per build, and
   diagnostics for every unsupported use (ADRs [0001](adr/0001-compile-time-entry-point.md)–[0003](adr/0003-compiler-transform.md)).
+- Environment groups, which `env()` accepts in place of their environments
+  ([ADR 0013](adr/0013-environment-groups.md)).
 - Webpack, Rspack, Rollup, Vite, Vitest, esbuild, and Jest integrations, each
   proven with a packed install, with and without the integration
   (ADRs [0004](adr/0004-webpack-adapter.md)–[0007](adr/0007-jest-transformer.md),
-  [0014](adr/0014-rspack.md)).
+  [0014](adr/0014-rspack.md)), and a record of the host behavior each relies
+  on ([ADR 0015](adr/0015-host-behavior.md)).
 - The `validate`, `test`, `doctor`, `report`, and `scan` commands
   ([ADR 0008](adr/0008-cli.md)) and the build manifest
   ([ADR 0009](adr/0009-build-manifest.md)).

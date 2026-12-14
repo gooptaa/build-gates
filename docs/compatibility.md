@@ -163,6 +163,7 @@ sources, and the filesystem or memory cache.
 | Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
+| A cache the plugin cannot key | Applied to stub compilers, the plugin fails with `BG301` for an unknown cache type, a `filesystem` cache whose `buildDependencies` is not an object, and a `persistent` cache whose `buildDependencies` is not an array or whose `version` is not a string. Webpack's schema rejects these configs before plugins run, so only a host change could produce one ([ADR 0015](adr/0015-host-behavior.md)). |
 
 Until this check asserted that the cache was stored and reused, it passed
 without a cache: Webpack 5.113 normalizes `cache.buildDependencies` entries to
@@ -291,6 +292,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
+| Required Vitest APIs | Given a Vitest context without `defineCacheKeyGenerator` or `watcher.onFileChange`, the plugin fails with `BG301` ([ADR 0015](adr/0015-host-behavior.md)). |
 | Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, a group membership change and the second of two config saves within 50 ms rerun it, and a source edit reruns it. |
 
 Findings from adding Vitest:
@@ -304,8 +306,9 @@ Findings from adding Vitest:
 - **Config edits in watch mode were missed.** Vitest turns off HMR, so the
   plugin's `hotUpdate` never ran, and a rerun reused the cached modules. Under
   Vitest, editing, deleting, or recreating the config now reports every module the plugin compiled, or
-  found in the cache, as changed, so Vitest invalidates them and reruns their
-  tests.
+  found in the cache, as changed through `vitest.watcher.onFileChange`, so
+  Vitest invalidates them and reruns their tests. Replacing that call with a
+  no-op fails the watch check.
 - **The config was never added to the dev server's watcher.** The plugin
   added it in `configureServer`, which runs before `buildStart` locates the
   config. It now adds it after `buildStart`. No check fails without this on
@@ -469,8 +472,10 @@ and runs the installed `node_modules/.bin/build-gates` link
 TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
 'node10'` too, through the package's file layout rather than its exports.
 
-Windows, Yarn's bin links, and `doctor` with Webpack, Rollup, esbuild, and
-Jest configs are not tested.
+`doctor` is also checked with Rspack and ESLint configs, in their own
+checks, and runs without failures in the pnpm check's Webpack app. Windows,
+Yarn's bin links, and `doctor` with Rollup, esbuild, and Jest configs are not
+tested.
 
 ### TypeScript 7
 
@@ -491,8 +496,8 @@ TypeScript 7.
 ## Build manifest
 
 With the `manifest` option ([ADR 0009](adr/0009-build-manifest.md)), every
-contract profile (Webpack, Rollup, esbuild, and a Vite SSR build, each with
-JavaScript, JSX, TypeScript, and TSX entries) writes
+contract profile (Webpack, Rspack, Rollup, esbuild, and a Vite SSR build,
+each with JavaScript, JSX, TypeScript, and TSX entries) writes
 `meta/build-gates.json` with a source revision for E2 and E3 builds. Each is
 byte for byte what `build-gates report` prints for the same target and
 revision, and `report --verify` accepts it for its target and rejects it for
@@ -523,6 +528,7 @@ the examples' `env('E3')` is written as `env('NEW')`, an E3 build with
 | Host | Check |
 | --- | --- |
 | Webpack | The filesystem cache, reused for the first config, and a watch session. |
+| Rspack | The persistent cache, reused for the first config, and a watch session. |
 | Rollup | The `cache` option, and a watch session. |
 | esbuild | `context().rebuild()`. |
 | Vite | The dev server serves the new result. |
@@ -532,6 +538,17 @@ the examples' `env('E3')` is written as `env('NEW')`, an E3 build with
 With the config digest made to ignore groups, the Rollup, Vitest, and Jest
 checks fail: those caches are keyed by the digest. Webpack also tracks the
 config file as a build dependency, so it rebuilt regardless.
+
+`npm run test:groups` installs the packed package with Webpack into a copy
+of [examples/groups](../examples/groups/README.md), whose config has two
+groups, `TEST: ['DEV', 'QA']` and `E3: ['E3-A', 'E3-B']`, and whose source
+gates on `env('E3')`, `env('E3', 'QA')`, and `env('TEST')`.
+
+| Check | Result |
+| --- | --- |
+| DEV, QA, E3-A, and E3-B builds | Each prints its result, contains neither `build-gates/compile-time` nor an `env(` call, and keeps only its own branch of each gate. Its manifest records the target and the groups, and passes `report --verify` for its target and fails for another. |
+| Failures | A group as the target fails with `BG002`, no target with `BG001`, a group member that is not an environment with `BG003`, and `env('E4')` with `BG102`; the build with the plugin removed fails resolving `build-gates/compile-time`. None writes the bundle. |
+| `validate --all-targets` | Checks the four environments, and neither group. |
 
 `npm run test:cli` checks that `validate --all-targets` and `test` run
 environments only, that a group as `--target` fails with `BG002` before

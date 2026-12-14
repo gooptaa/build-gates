@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A groups example, [examples/groups](examples/groups/README.md): a Webpack
+  project whose config has two groups, built for each environment, with a
+  check (`npm run test:groups`) that runs it on the oldest and newest hosts.
 - Under Vitest, the plugin reports compiled modules after a config change
   through `vitest.watcher.onFileChange`, a documented API, instead of emitting
   events on Vite's watcher, and fails with `BG301` if Vitest lacks it or
@@ -50,7 +53,6 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - `build-gates doctor` no longer crashes in a project with ESLint installed.
   It reports ESLint's version against its full range (`^9.0.0 || ^10.0.0`),
   and the ESLint plugin as optional.
-
 - `build-gates doctor` no longer crashes in a project with TypeScript 7,
   which has no JavaScript compiler API. It checks the resolution with the
   project's own `tsc`. TypeScript 7 is now tested for consumers.

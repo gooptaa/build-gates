@@ -40,13 +40,15 @@ export default (env = {}) => ({
 ```
 
 `webpack --env target=E3` builds E3, where `env('E3')` is `true` and the
-`classic checkout` branch is removed. A build without a target fails with
+`classic checkout` branch is removed. `env()` also takes several names, and
+the config can name families of environments as groups. A build without a target fails with
 `BG001`. A build without the plugin fails too: `build-gates/compile-time` has
 no runtime module.
 
 | Tool | Import | Versions |
 | --- | --- | --- |
 | Webpack | `build-gates/webpack` | 5.101 and later 5.x |
+| Rspack | `build-gates/webpack` | 2.2 and later 2.x |
 | Rollup | `build-gates/rollup` | 4.x |
 | Vite and Vitest | `build-gates/vite` | Vite 8.x, Vitest 5.1.2 and later 5.x |
 | esbuild | `build-gates/esbuild` | 0.28.x |

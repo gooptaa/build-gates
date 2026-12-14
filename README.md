@@ -70,6 +70,11 @@ Webpack's minifier then drops the `classic checkout` branch. For E2 it compiles
 to `false`, and the `new checkout` branch is dropped instead. Neither string
 appears in the other target's bundle.
 
+`env()` takes several names, `env('E2', 'E3')`, and the config can name
+families of environments as [groups](docs/guide/setup.md#groups), such as
+`groups: { E3: ['E3-A', 'E3-B'] }`, so that `env('E3')` is true in both
+([examples/groups](examples/groups/README.md)).
+
 A build must name its target. Without one it fails:
 
 ```console
@@ -91,8 +96,8 @@ Module not found: Error: "./compile-time" is not exported under the conditions [
 webpack 5.113.0 compiled with 1 error
 ```
 
-No bundle is written. Rollup, Vite, Vitest, esbuild, and Jest fail the same
-way; Rollup needs `onwarn: failOnUnresolvedImport` for it, because on its own
+No bundle is written. Rspack, Rollup, Vite, Vitest, esbuild, and Jest fail the
+same way; Rollup needs `onwarn: failOnUnresolvedImport` for it, because on its own
 it only warns. See [errors](docs/guide/errors.md).
 
 ## Supported tools
