@@ -13,9 +13,11 @@ const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
 const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'manifest']);
 
 // Rspack wraps a loader's error in a ModuleBuildError that keeps only its
-// message, so recognize a Build Gates error by that message too.
+// message, so recognize a Build Gates error by that message too. Match the
+// text Build Gates writes ("[BG102] Build Gates: ..."), not how the host
+// prefixes it, which neither host documents.
 const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''))
-  || /\bBuildGatesError: \[BG\d{3}\]/.test(String(error?.message ?? ''));
+  || /\[BG\d{3}\] Build Gates: /.test(String(error?.message ?? ''));
 
 /**
  * Webpack integration for Build Gates. The plugin resolves the config and the
@@ -64,8 +66,29 @@ export class BuildGatesPlugin {
     // target, config, or Build Gates version. Webpack's filesystem cache and
     // Rspack's persistent cache track the config file and its imports as build
     // dependencies; the target is part of the version.
+    //
+    // The plugin sets these options in apply(), after the host normalized them
+    // and before its cache plugins read them. Neither host documents that
+    // timing or the normalized shape, so fail on a cache this code
+    // does not recognize rather than leave it unkeyed.
     const { cache } = compiler.options;
     const selected = () => selectTarget({ option: target })?.value ?? null;
+    const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const unkeyable = detail => new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+      `BuildGatesPlugin cannot key this cache by target: ${detail}, so it could restore modules ` +
+      'compiled for another target. Disable the cache, or report this with the host version.');
+    if (isObject(cache)) {
+      if (!['memory', 'filesystem', 'persistent'].includes(cache.type)) {
+        throw unkeyable(`the cache type ${JSON.stringify(cache.type)} is not one it supports`);
+      }
+      if (cache.type === 'filesystem' && cache.buildDependencies !== undefined && !isObject(cache.buildDependencies)) {
+        throw unkeyable('the filesystem cache\'s buildDependencies is not an object');
+      }
+      if (cache.type === 'persistent' && ((cache.buildDependencies !== undefined && !Array.isArray(cache.buildDependencies))
+        || (cache.version !== undefined && typeof cache.version !== 'string'))) {
+        throw unkeyable('the persistent cache\'s buildDependencies is not an array, or its version is not a string');
+      }
+    }
     if (cache && cache.type === 'filesystem') {
       cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected()]);
       if (configFile) {
@@ -116,8 +139,9 @@ export class BuildGatesPlugin {
     // A watch build reads the config on the first run, after it changes or is
     // removed, and after a failure. Failures become compilation errors so the
     // watcher keeps running.
-    compiler.hooks.watchRun.tapPromise(NAME, async watching => {
-      const touched = [watching.modifiedFiles, watching.removedFiles]
+    // modifiedFiles and removedFiles are documented by both hosts.
+    compiler.hooks.watchRun.tapPromise(NAME, async () => {
+      const touched = [compiler.modifiedFiles, compiler.removedFiles]
         .some(files => files?.has(state.configFile));
       if (!state.resolution || state.error || touched) await refresh();
     });

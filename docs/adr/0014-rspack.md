@@ -37,7 +37,9 @@ Three differences from Webpack surfaced, two of them wrong output:
   `cache.buildDependencies`, Rspack's array form of what it does for
   Webpack's `filesystem` cache.
 - `shouldEmit` copies `compilation.errors` before searching it, and also
-  recognizes a Build Gates error by its message.
+  recognizes a Build Gates error by its message. It matches the text Build
+  Gates writes (`[BG102] Build Gates: ...`), not the prefix Rspack adds, since
+  Rspack documents neither.
 - The supported range is `^2.2.0`, tested at 2.2.0 and the newest 2.x, with
   `@rspack/cli`. Rspack 1 is not supported: it configures the persistent cache
   differently, under `experiments.cache`.
