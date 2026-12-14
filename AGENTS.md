@@ -35,3 +35,7 @@ evidence in [compatibility](docs/compatibility.md) and decisions in an
   including reuse of cached transforms from a different target or config.
 - Flag new support claims when the packed consumer evidence omits the
   equivalent build with the adapter removed.
+- Flag adapter code that relies on host behavior the host does not document
+  unless it adds a row to [ADR 0015](docs/adr/0015-host-behavior.md) and a
+  check shown to fail when that behavior changes, or fails with a `BG` error
+  at runtime when the behavior is missing.

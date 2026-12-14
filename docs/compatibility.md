@@ -41,7 +41,8 @@ newest hosts, and with the oldest hosts on Node 22.18.0 and 24.23.0
 ([ADR 0010](adr/0010-supported-versions.md)). Each job uses the npm that
 ships with its Node, and installs every consumer with `--engine-strict`. Every
 check passes on the whole matrix. The other sections do not repeat these
-versions.
+versions. [ADR 0015](adr/0015-host-behavior.md) lists the host behavior the
+adapters rely on, and which of it the hosts do not document.
 
 The newest versions are the root `package.json` `devDependencies`, and the
 oldest are `fixtures/consumer/hosts.json`. The examples pin the newest

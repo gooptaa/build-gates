@@ -15,7 +15,7 @@ const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'm
 // Rspack wraps a loader's error in a ModuleBuildError that keeps only its
 // message, so recognize a Build Gates error by that message too. Match the
 // text Build Gates writes ("[BG102] Build Gates: ..."), not how the host
-// prefixes it, which neither host documents.
+// prefixes it, which neither host documents (ADR 0015).
 const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''))
   || /\[BG\d{3}\] Build Gates: /.test(String(error?.message ?? ''));
 
@@ -69,7 +69,7 @@ export class BuildGatesPlugin {
     //
     // The plugin sets these options in apply(), after the host normalized them
     // and before its cache plugins read them. Neither host documents that
-    // timing or the normalized shape, so fail on a cache this code
+    // timing or the normalized shape (ADR 0015), so fail on a cache this code
     // does not recognize rather than leave it unkeyed.
     const { cache } = compiler.options;
     const selected = () => selectTarget({ option: target })?.value ?? null;
