@@ -1,0 +1,17 @@
+{
+  "name": "build-gates-example-groups",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:dev": "webpack --env target=DEV",
+    "build:qa": "webpack --env target=QA",
+    "build:e3-a": "webpack --env target=E3-A",
+    "build:e3-b": "webpack --env target=E3-B",
+    "start": "node dist/main.cjs"
+  },
+  "devDependencies": {
+    "build-gates": "file:../../packages/build-gates",
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.3"
+  }
+}

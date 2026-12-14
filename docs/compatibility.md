@@ -539,6 +539,17 @@ With the config digest made to ignore groups, the Rollup, Vitest, and Jest
 checks fail: those caches are keyed by the digest. Webpack also tracks the
 config file as a build dependency, so it rebuilt regardless.
 
+`npm run test:groups` installs the packed package with Webpack into a copy
+of [examples/groups](../examples/groups/README.md), whose config has two
+groups, `TEST: ['DEV', 'QA']` and `E3: ['E3-A', 'E3-B']`, and whose source
+gates on `env('E3')`, `env('E3', 'QA')`, and `env('TEST')`.
+
+| Check | Result |
+| --- | --- |
+| DEV, QA, E3-A, and E3-B builds | Each prints its result, contains neither `build-gates/compile-time` nor an `env(` call, and keeps only its own branch of each gate. Its manifest records the target and the groups, and passes `report --verify` for its target and fails for another. |
+| Failures | A group as the target fails with `BG002`, no target with `BG001`, a group member that is not an environment with `BG003`, and `env('E4')` with `BG102`; the build with the plugin removed fails resolving `build-gates/compile-time`. None writes the bundle. |
+| `validate --all-targets` | Checks the four environments, and neither group. |
+
 `npm run test:cli` checks that `validate --all-targets` and `test` run
 environments only, that a group as `--target` fails with `BG002` before
 anything runs, that `doctor` lists the groups, and that `report --verify`

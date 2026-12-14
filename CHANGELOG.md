@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A groups example, [examples/groups](examples/groups/README.md): a Webpack
+  project whose config has two groups, built for each environment, with a
+  check (`npm run test:groups`) that runs it on the oldest and newest hosts.
 - Under Vitest, the plugin reports compiled modules after a config change
   through `vitest.watcher.onFileChange`, a documented API, instead of emitting
   events on Vite's watcher, and fails with `BG301` if Vitest lacks it or

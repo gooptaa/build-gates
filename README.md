@@ -72,7 +72,8 @@ appears in the other target's bundle.
 
 `env()` takes several names, `env('E2', 'E3')`, and the config can name
 families of environments as [groups](docs/guide/setup.md#groups), such as
-`groups: { E3: ['E3-A', 'E3-B'] }`, so that `env('E3')` is true in both.
+`groups: { E3: ['E3-A', 'E3-B'] }`, so that `env('E3')` is true in both
+([examples/groups](examples/groups/README.md)).
 
 A build must name its target. Without one it fails:
 

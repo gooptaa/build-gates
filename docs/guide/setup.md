@@ -56,6 +56,8 @@ in `environments` while you type.
 Editing a group changes what modules compile to without changing the target,
 so it invalidates the same caches as any config edit, and the
 [build manifest](#recording-the-target-in-the-output) records the groups.
+[examples/groups](../../examples/groups/README.md) builds this config with
+Webpack.
 
 ## The target
 
