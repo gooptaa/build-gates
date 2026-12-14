@@ -88,7 +88,7 @@ one event, for the first save, and the modules stayed compiled for it until
 another file changed. After every config event, in the dev server and in
 Vitest, the plugin checks the config's contents again 100 ms later, and
 reloads again if they changed since it last read them. Vite does not document
-the 50 ms window, so the plugin checks once more after 1 s, in case a later
+the 50 ms window ([ADR 0015](0015-host-behavior.md)), so the plugin checks once more after 1 s, in case a later
 version widens it.
 
 ## Alternatives considered

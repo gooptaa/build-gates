@@ -6,7 +6,7 @@ import { createPlugin } from './plugin-core.js';
  * Vite's watcher drops a change to a file within 50 ms of the previous one,
  * so a config saved twice in quick succession, as format-on-save can, would
  * leave modules compiled for the first save. After each config event, check
- * again once that window has passed. Vite does not document the window, so
+ * again once that window has passed. Vite does not document the window (ADR 0015), so
  * check once more later in case it grows.
  */
 const RECHECK_MS = [100, 1000];

@@ -1,0 +1,118 @@
+# ADR 0015 — Host behavior the adapters rely on
+
+**Status:** Accepted (issue #52). Covers the adapters of
+[ADR 0004](0004-webpack-adapter.md), [ADR 0005](0005-rollup-vite-adapter.md),
+[ADR 0006](0006-esbuild-adapter.md), [ADR 0007](0007-jest-transformer.md),
+[ADR 0012](0012-eslint-plugin.md), and [ADR 0014](0014-rspack.md).
+
+## Context
+
+Each adapter works because its host behaves a certain way. Where that behavior
+is only in the host's source, or was found by experiment, a minor or patch
+release can change it without notice. The peer ranges accept such a release
+as soon as it is published, before Dependabot proposes it, and the checks
+catch a change only in the cases they exercise. Some of these dependencies
+are load-bearing: if the behavior changed, a build could use the wrong target
+or a stale config, a cache could return a module compiled for another target,
+a rejected build could write output, or a config edit could fail to rebuild.
+
+Issue #52 audited every adapter against each host's documentation, read from
+the documentation sources on 2026-12-14.
+
+## Decision
+
+Every place an adapter relies on its host is listed below. "Documented" means
+the host's documentation describes the API or behavior; "experimental" means
+it is documented but outside the host's semver promise. For each load-bearing
+dependency that is experimental or undocumented, the adapter does the first
+of these that works:
+
+1. **Replace it** with documented behavior.
+2. **Check it at runtime**, and fail with a `BG` error rather than continue
+   silently without it.
+3. **Pin it with a check** on the oldest and newest hosts, shown to catch the
+   change by disabling the code that depends on it.
+4. **Record it** here, with the versions it was verified on and how a change
+   would show.
+
+Dependencies whose change would fail loudly, or would affect only a message or
+the manifest, are recorded but not otherwise protected.
+
+### Webpack and Rspack (`build-gates/webpack`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `beforeRun`, `watchRun`, `thisCompilation`, `compilation`, `shouldEmit`, and `processAssets` at `PROCESS_ASSETS_STAGE_ADDITIONAL` | Documented by both | Yes | Every Webpack and Rspack check |
+| `compiler.modifiedFiles` and `removedFiles` in `watchRun` | Documented by both | Yes: a config edit re-resolves | Watch checks |
+| `cache.version` and `cache.buildDependencies` (Webpack `filesystem`, including `{ dependency, optional }` entries from 5.111; Rspack `persistent`, `string[]`) | Documented by both | Yes: the cache key | Cache checks |
+| Setting those options in `apply()`, after the host has normalized them and before its cache plugins read them, in the normalized shape | Undocumented | Yes: the cache key | Runtime: `BG301` for a cache type or shape the plugin does not recognize (#56). Cache checks on both hosts |
+| `NormalModule.getCompilationHooks(compilation).loader`, to give the loader the plugin's state | Undocumented in both | Fails loudly: without it, the loader fails with `BG301` | Recorded |
+| A Rspack `ModuleBuildError` keeps the loader error's message but not its `code` | Undocumented (`RspackError` documents `message` and `error`) | Yes: a development build with an error must not emit | Matches the text Build Gates writes, not Rspack's prefix (#56). The Rspack check's development build fails if the match is disabled |
+| `compilation.errors.some()` missed errors in Rspack 2.0.0 | A fixed bug, below the 2.2.0 floor | No | The array is copied first; harmless if fixed |
+| Rspack caches a loader's results only when its rule opts in with `use.cache` | Documented | Would be: the loader's options do not include the target | Recorded. The plugin's rule does not opt in |
+| Rspack `experiments.newCache` | Experimental | Yes, if a project enables it | Recorded. The cache check passed with it on 2.3.7; CI does not run it |
+
+### Vite and Vitest (`build-gates/vite`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `hotUpdate` with `this.environment.moduleGraph.invalidateModule` and `environment.hot.send({ type: 'full-reload' })` | Documented | Yes: a config edit reloads | Vite dev and browser checks |
+| `server.watcher` is chokidar, and `watcher.add` | Documented | Yes: the config outside the root is watched | Vitest watch check |
+| The watcher drops a change within 50 ms of the previous one | Undocumented | Yes: a second quick save | Checks again 100 ms and 1 s after each config event (#57). The Vite dev and Vitest watch checks save twice quickly |
+| On Linux, the watcher stops watching a deleted file outside the root | Undocumented | Yes: recreating the config | The plugin adds the path again. The Vitest watch check recreates the config, on Linux in CI |
+| `configureVitest` and `defineCacheKeyGenerator` | Documented, from Vitest 3.1 and 5.0 | Yes: the `fsModuleCache` key | Runtime: `BG301` if missing (#57). Vitest run checks across targets and groups |
+| `vitest.watcher.onFileChange`, to rerun the tests after a config edit | Documented, from Vitest 4.0 | Yes | Runtime: `BG301` if missing (#57). The Vitest watch check fails if the call is removed. Replaces synthetic `change` events on Vite's watcher, which relied on undocumented wiring |
+| `resolveId`'s `scan` option, set by Vite's dependency scanner | Undocumented | Expected to fail loudly, with `BG301` from the scan; not tested | Recorded |
+| Vite's own `generateBundle` drops assets from builds that emit none, such as SSR builds | Undocumented | Manifest only | The plugin's `generateBundle` runs last (`order: 'post'`) |
+
+### Rollup (`build-gates/rollup`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `buildStart`, `resolveId`, `transform`, `this.addWatchFile`, `this.error`, `\0` ids for virtual modules | Documented | Yes | Rollup checks |
+| `shouldTransformCachedModule` receives the module's `meta` from its last transform | Documented | Yes: the `cache` option | Rollup cache check |
+| The warning code `UNRESOLVED_IMPORT` in `failOnUnresolvedImport` | Log codes are documented; this one is not listed | Yes: the strict profile must fail without the plugin | The Rollup check of that profile without the plugin |
+
+### esbuild (`build-gates/esbuild`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `onStart`, `onResolve`, `onLoad`, `onEnd`, `build.resolve`, `watchFiles`, changing `initialOptions` in `setup`, changing the result in `onEnd` | Documented | Yes | esbuild checks |
+| `watchFiles` count only from a result with a path | Undocumented | No: the workaround, re-resolving each entry point with `build.resolve`, uses only documented APIs, and keeps working if esbuild changes | Recorded. The watch check edits the config of a build with no Build Gates module |
+| The shape of an entry pushed to `outputFiles` for the manifest with `write: false` | Undocumented | Manifest only | The esbuild check reads it |
+
+### Jest (`build-gates/jest`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| The transformer interface: `process`, `processAsync`, `getCacheKey`, `getCacheKeyAsync`, `canInstrument`, and `configString` and `transformerConfig` in the options | Documented | Yes: the cache key | Jest checks across targets with a shared cache |
+| `createTransformer` may return a promise | Undocumented (the documented type returns the transformer) | Fails loudly: Jest would find no `process` | Recorded |
+| The cache key Jest builds for a transformer without `getCacheKey` (source, path, `configString`, instrumentation) | Undocumented | No: Build Gates' own inputs are always in the key; only a project transformer without `getCacheKey` depends on it | Recorded |
+| Loading the project's transformer from the working directory, as Jest does from `rootDir` | Undocumented | Fails loudly when not found | Recorded |
+
+### ESLint (`build-gates/eslint`)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `context.sourceCode`, `context.physicalFilename`, `context.settings`, `sourceCode.getDeclaredVariables` | Documented | Diagnostics only | ESLint check |
+
+## Alternatives considered
+
+- **Requiring every dependency to be documented.** Two load-bearing ones have
+  no documented replacement: setting the cache options from a plugin, and
+  Rspack's error wrapping. Dropping them would mean dropping persistent cache
+  support or the no-emit guarantee in development builds.
+- **Failing on any host error in `shouldEmit`.** Documented, but it would stop
+  development builds from writing output on errors unrelated to Build Gates,
+  which Webpack and Rspack otherwise allow.
+
+## Consequences
+
+- A new adapter, or new adapter code, that relies on undocumented host
+  behavior adds a row here, and a check shown to fail when that behavior
+  changes ([AGENTS.md](../../AGENTS.md#code-review-rules)).
+- When a Dependabot PR fails a check, the rows here say which behavior to
+  suspect.
+- The table is accurate as of the versions in the
+  [compatibility record](../compatibility.md#supported-versions); a host that
+  documents a behavior later moves its row to "Documented".

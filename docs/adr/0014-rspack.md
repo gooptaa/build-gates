@@ -39,7 +39,7 @@ Three differences from Webpack surfaced, two of them wrong output:
 - `shouldEmit` copies `compilation.errors` before searching it, and also
   recognizes a Build Gates error by its message. It matches the text Build
   Gates writes (`[BG102] Build Gates: ...`), not the prefix Rspack adds, since
-  Rspack documents neither.
+  Rspack documents neither (ADR 0015).
 - The supported range is `^2.2.0`, tested at 2.2.0 and the newest 2.x, with
   `@rspack/cli`. Rspack 1 is not supported: it configures the persistent cache
   differently, under `experiments.cache`.

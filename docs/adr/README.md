@@ -38,3 +38,6 @@ and security boundaries are in the [architecture](../architecture.md).
   config: validation, no nesting, the digest, the manifest, and the types.
 - [ADR 0014](0014-rspack.md) records Rspack 2 support through the Webpack
   plugin: its persistent cache, its errors, and the 2.2.0 floor.
+- [ADR 0015](0015-host-behavior.md) lists the host behavior each adapter
+  relies on, whether the host documents it, and how each undocumented
+  dependency is protected.

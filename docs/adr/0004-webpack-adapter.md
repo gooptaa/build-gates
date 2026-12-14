@@ -69,7 +69,7 @@ registers its own loader.
   (`{ dependency, optional }` in Webpack 5.113); a bare path made storing the
   cache fail. The target in `cache.version` follows ADR 0002 precedence,
   including the CLI target that `build-gates test` passes (ADR 0008).
-  Neither that timing nor the normalized shape is documented, so
+  Neither that timing nor the normalized shape is documented (ADR 0015), so
   the plugin fails with `BG301` on a cache type or shape it does not
   recognize, instead of leaving the cache unkeyed.
 - **Watch.** The compilation and each module that mentions the compile-time

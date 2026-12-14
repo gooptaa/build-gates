@@ -86,7 +86,8 @@ weekly, one PR per host or tool family, and GitHub Actions in one PR.
   `npm run test:docs -- --fix` to make the same update by hand.
 - **`test` jobs fail:** an incompatibility. Open an issue linked from the PR,
   then fix the adapter, or keep the pin and record the limit in the
-  compatibility record and the peer range.
+  compatibility record and the peer range. The undocumented host behavior in
+  [ADR 0015](docs/adr/0015-host-behavior.md) is the first place to look.
 - **A new major** is outside the peer range in `packages/build-gates`.
   Supporting it is a decision: widen the peer range, the docs, and
   [ADR 0010](docs/adr/0010-supported-versions.md), and consider adding the
