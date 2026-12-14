@@ -2,7 +2,8 @@
 // ESLint into a copy of examples/eslint, lints it with the eslint command, and
 // lints cases through ESLint's API: compiler diagnostics in JavaScript and
 // TypeScript, gates that nesting makes always false or always true, with and
-// without groups, config discovery and the config setting.
+// without groups, config discovery and the config setting. Also runs
+// build-gates doctor, which reads ESLint as a peer dependency.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -96,6 +97,20 @@ try {
   // The example lints clean with the eslint command.
   run([eslintBin, '.']);
 
+  // doctor reports ESLint, whose range is a union, and the optional plugin.
+  const doctor = () => run([join(root, 'node_modules/.bin/build-gates'), 'doctor'],
+    { env: { BUILD_GATES_TARGET: 'PROD' } }).output;
+  const versionLine = new RegExp(`ok {4}eslint +eslint ${eslintVersion.replaceAll('.', '\\.')}, ` +
+    'in the tested range \\^9\\.0\\.0 \\|\\| \\^10\\.0\\.0');
+  let output = doctor();
+  assert.match(output, versionLine);
+  assert.match(output, /ok {4}eslint adapter +eslint\.config\.js uses build-gates\/eslint/);
+  const example = await readFile(join(root, 'eslint.config.js'), 'utf8');
+  await writeFile(join(root, 'eslint.config.js'), 'export default [];\n');
+  output = doctor();
+  assert.match(output, /skip {2}eslint adapter +eslint\.config\.js does not use the optional build-gates\/eslint/);
+  await writeFile(join(root, 'eslint.config.js'), example);
+
   const config = await readFile(join(root, 'eslint.config.js'), 'utf8');
   await writeFile(join(root, 'eslint.config.js'), config.replace('export default [', `import parser from '@typescript-eslint/parser';
 
@@ -184,7 +199,7 @@ export default [
   assert.deepEqual(missing[0].slice(0, 3), ['build-gates/valid-gates', 1, 1]);
   assert.match(missing[0][3], /^\[BG004\] /);
 
-  console.log(`ESLint ${eslintVersion}: the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
+  console.log(`ESLint ${eslintVersion}: doctor reports it; the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }
