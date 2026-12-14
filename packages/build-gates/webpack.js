@@ -12,7 +12,10 @@ const NAME = 'BuildGatesPlugin';
 const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
 const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'manifest']);
 
-const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''));
+// Rspack wraps a loader's error in a ModuleBuildError that keeps only its
+// message, so recognize a Build Gates error by that message too.
+const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''))
+  || /\bBuildGatesError: \[BG\d{3}\]/.test(String(error?.message ?? ''));
 
 /**
  * Webpack integration for Build Gates. The plugin resolves the config and the
@@ -58,12 +61,13 @@ export class BuildGatesPlugin {
     }
 
     // The persistent cache must never return a module compiled for another
-    // target, config, or Build Gates version. Webpack tracks the config file
-    // and its imports as build dependencies; the target is part of the version.
+    // target, config, or Build Gates version. Webpack's filesystem cache and
+    // Rspack's persistent cache track the config file and its imports as build
+    // dependencies; the target is part of the version.
     const { cache } = compiler.options;
+    const selected = () => selectTarget({ option: target })?.value ?? null;
     if (cache && cache.type === 'filesystem') {
-      const selected = selectTarget({ option: target })?.value ?? null;
-      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected]);
+      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected()]);
       if (configFile) {
         // Webpack has normalized the options by now. In Webpack 5.113 each
         // entry is { dependency, optional }, and a bare path makes storing
@@ -73,6 +77,13 @@ export class BuildGatesPlugin {
           ? { dependency: configFile, optional: false } : configFile;
         cache.buildDependencies = { ...cache.buildDependencies, buildGates: [entry] };
       }
+    }
+    // Rspack 2 normalizes its persistent cache with a string version and an
+    // array of build dependencies. Without this it restores a module compiled
+    // for another target.
+    if (cache && cache.type === 'persistent') {
+      cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected()]);
+      if (configFile) cache.buildDependencies = [...(cache.buildDependencies ?? []), configFile];
     }
 
     const rule = { enforce: 'pre', test, include, exclude, loader };
@@ -140,7 +151,9 @@ export class BuildGatesPlugin {
     // Webpack emits despite module errors outside production mode. Never emit
     // a build that Build Gates rejected.
     compiler.hooks.shouldEmit.tap(NAME, compilation => {
-      if (compilation.errors.some(isBuildGatesError)) return false;
+      // Copy first: in Rspack 2.0.0, compilation.errors.some() misses errors
+      // the array holds.
+      if ([...compilation.errors].some(isBuildGatesError)) return false;
     });
   }
 }

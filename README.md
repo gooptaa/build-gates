@@ -100,6 +100,7 @@ it only warns. See [errors](docs/guide/errors.md).
 | Tool | Versions | Example |
 | --- | --- | --- |
 | Webpack | 5.101 and later 5.x | [examples/webpack](examples/webpack/README.md) |
+| Rspack | 2.2 and later 2.x, through the Webpack plugin | [examples/rspack](examples/rspack/README.md) |
 | Rollup | 4.x | [examples/rollup](examples/rollup/README.md) |
 | Vite | 8.x | [examples/vite](examples/vite/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |

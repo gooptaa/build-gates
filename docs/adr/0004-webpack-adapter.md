@@ -104,7 +104,8 @@ registers its own loader.
 - Modules imported by the config file are not reloaded in watch mode.
 - A loader placed before Build Gates must not change the source; its map would
   be discarded.
-- Rspack and other Webpack-compatible hosts need their own evidence.
+- Rspack and other Webpack-compatible hosts need their own evidence. Rspack 2
+  has it, and runs this plugin ([ADR 0014](0014-rspack.md)).
 
 See the [compatibility record](../compatibility.md) and the
 [example](../../examples/webpack/README.md).

@@ -39,6 +39,7 @@ function table(header) {
 const both = name => [...new Set([oldest[name], newest[name]])].join(', ');
 const hosts = {
   Webpack: `${oldest.webpack} with webpack-cli ${oldest['webpack-cli']}; ${newest.webpack} with webpack-cli ${newest['webpack-cli']}`,
+  Rspack: `${oldest['@rspack/core']} with @rspack/cli ${oldest['@rspack/cli']}; ${newest['@rspack/core']} with @rspack/cli ${newest['@rspack/cli']}`,
   Rollup: `${oldest.rollup} with @rollup/plugin-node-resolve ${oldest['@rollup/plugin-node-resolve']}; ` +
     `${newest.rollup} with ${newest['@rollup/plugin-node-resolve']}`,
   Vite: both('vite'),
@@ -61,6 +62,7 @@ const tools = {
   pnpm: ['pnpm'],
   Nx: ['nx'],
   Turborepo: ['turbo'],
+  '`@module-federation/runtime-tools`, for Rspack Module Federation': ['@module-federation/runtime-tools'],
 };
 newest.typescript7 = typescript7.typescript;
 

@@ -23,6 +23,8 @@ updates:
     groups:
       webpack:
         patterns: [webpack, webpack-cli]
+      rspack:
+        patterns: ['@rspack/*']
       rollup:
         patterns: [rollup, '@rollup/*']
       babel:

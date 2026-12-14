@@ -1,6 +1,6 @@
 # ADR 0010 — Supported versions
 
-**Status:** Accepted. Proven by the CI `test` matrix, which runs `npm test`
+**Status:** Accepted; Rspack added by [ADR 0014](0014-rspack.md). Proven by the CI `test` matrix, which runs `npm test`
 on each Node version below with the newest hosts, and on Node 22.18.0 and
 24.23.0 with the oldest hosts.
 
@@ -30,6 +30,8 @@ pass with, and ends at its next major:
 | --- | --- | --- | --- | --- |
 | Webpack | `^5.101.0` | 5.101.0 | 5.113.0 | webpack-cli 7, which the checks drive, requires it. |
 | webpack-cli | (not a peer) | 7.0.0 | 7.3.1 | First release of the major. |
+| Rspack (`@rspack/core`) | `^2.2.0` | 2.2.0 | 2.3.7 | Earlier 2.x releases recompile modules that use Build Gates on every warm build (ADR 0014). |
+| @rspack/cli | (not a peer) | 2.2.0 | 2.3.7 | Matches `@rspack/core`. |
 | Rollup | `^4.0.0` | 4.0.0 | 4.70.0 | First release of the major. |
 | @rollup/plugin-node-resolve | (not a peer) | 16.0.0 | 16.0.3 | First release of the major. |
 | Vite | `^8.0.0` | 8.0.0 | 8.4.1 | First release of the major. |
