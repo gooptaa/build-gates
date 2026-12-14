@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `BuildGatesPlugin` fails with `BG301` when the Webpack or Rspack cache has
+  a type or shape it does not recognize, instead of leaving the cache unkeyed
+  by target. It recognizes a Build Gates error under Rspack by the text Build
+  Gates writes, not by the prefix Rspack adds, which Rspack does not document
+  ([#52](https://github.com/gooptaa/build-gates/issues/52)).
 - Rspack 2.2 and later are supported, through `BuildGatesPlugin` from
   `build-gates/webpack` ([ADR 0014](docs/adr/0014-rspack.md),
   [#40](https://github.com/gooptaa/build-gates/issues/40)). Adding it fixed

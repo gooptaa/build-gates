@@ -412,8 +412,30 @@ async function verifyWatchResolutionErrors() {
   console.log('webpack watch: resolution errors fail without output, even with no Build Gates module, and a config fix recovers');
 }
 
+/**
+ * The plugin keys the cache by changing options that the host has already
+ * normalized, in a shape neither Webpack nor Rspack documents.
+ * Webpack's schema rejects these configs before any plugin runs, so apply the
+ * plugin to stub compilers: a cache the plugin does not recognize must fail,
+ * not stay unkeyed.
+ */
+async function verifyUnkeyableCache() {
+  const { BuildGatesPlugin } = await import(pathToFileURL(join(root, 'node_modules/build-gates/webpack.js')).href);
+  const apply = cache => new BuildGatesPlugin({ target: 'E3' }).apply({ context: root, options: { cache } });
+  for (const cache of [
+    { type: 'unknown' },
+    { type: 'filesystem', buildDependencies: ['webpack.config.js'] },
+    { type: 'persistent', buildDependencies: { config: ['webpack.config.js'] } },
+    { type: 'persistent', version: 1 },
+  ]) {
+    assert.throws(() => apply(cache), /\[BG301\].*cannot key this cache by target/, JSON.stringify(cache));
+  }
+  console.log('webpack plugin: a cache type or shape it does not recognize failed with BG301');
+}
+
 try {
   await prepareConsumer();
+  await verifyUnkeyableCache();
   await verifyCli();
   await verifySourceMap();
   await verifyPersistentCache();
