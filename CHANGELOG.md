@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+## 0.1.0-beta.1
+
+The second beta: Rspack 2 support, environment groups, tested Turborepo
+guidance, and adapters that fail instead of producing wrong output when a
+host changes behavior they rely on.
+
 - A groups example, [examples/groups](examples/groups/README.md): a Webpack
   project whose config has two groups, built for each environment, with a
   check (`npm run test:groups`) that runs it on the oldest and newest hosts.
