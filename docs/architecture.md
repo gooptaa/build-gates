@@ -10,7 +10,7 @@ and target rules to validate and orchestrate those invocations.
 | Path | Responsibility |
 | --- | --- |
 | `packages/core/` | Validate and normalize configuration and targets. Resolve imported bindings, transform predicates, and produce diagnostics, source maps, and build manifests. Not published: its source is copied into `build-gates` when it is packed ([ADR 0004](adr/0004-webpack-adapter.md)). |
-| `packages/build-gates/` | The published package. The application-facing `build-gates/compile-time` and `build-gates/config`, one subpath per host (`webpack`, `rollup`, `vite`, `esbuild`, `jest`, `eslint`), and the `build-gates` CLI ([ADR 0008](adr/0008-cli.md)). |
+| `packages/build-gates/` | The published package. The application-facing `build-gates/compile-time` and `build-gates/config`, one subpath per host (`webpack`, which Rspack also uses, `rollup`, `vite`, which Vitest also uses, `esbuild`, `jest`, `eslint`), and the `build-gates` CLI ([ADR 0008](adr/0008-cli.md)). |
 | `fixtures/consumer/` | Exercise the packed package in real consumers with independent host configuration and shared scenario inputs where useful. |
 | `fixtures/browser/` | Run the built pages, dev servers, and source maps in headless Chromium. |
 | `examples/` | Runnable applications for each verified integration. |
@@ -35,14 +35,16 @@ in [ADR 0010](adr/0010-supported-versions.md).
 
 ## Integration contract
 
-Webpack, Rollup, Vite, esbuild, and Jest share predicate semantics,
+Webpack, Rspack, Rollup, Vite, Vitest, esbuild, and Jest share predicate semantics,
 configuration validation, and diagnostic meanings. Each host must prove target
 selection, transformation, artifact or test behavior, and missing-integration
 failure through its normal commands. Include cache isolation when the host
 caches transforms and configuration invalidation when it supports watch mode.
 Report optimizer behavior separately from compiler correctness. A host is
 supported only when its packed consumer check also runs the same build with
-the integration removed and sees it fail.
+the integration removed and sees it fail. Host behavior an integration relies
+on, and how each undocumented dependency is protected, is listed in
+[ADR 0015](adr/0015-host-behavior.md).
 
 ## Principles
 

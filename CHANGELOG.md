@@ -50,7 +50,6 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - `build-gates doctor` no longer crashes in a project with ESLint installed.
   It reports ESLint's version against its full range (`^9.0.0 || ^10.0.0`),
   and the ESLint plugin as optional.
-
 - `build-gates doctor` no longer crashes in a project with TypeScript 7,
   which has no JavaScript compiler API. It checks the resolution with the
   project's own `tsc`. TypeScript 7 is now tested for consumers.
