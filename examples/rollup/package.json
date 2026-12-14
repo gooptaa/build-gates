@@ -8,8 +8,8 @@
     "start": "node dist/main.js"
   },
   "devDependencies": {
-    "@rollup/plugin-node-resolve": "16.0.3",
+    "@rollup/plugin-node-resolve": "16.1.0",
     "build-gates": "file:../../packages/build-gates",
-    "rollup": "4.70.1"
+    "rollup": "4.70.2"
   }
 }
