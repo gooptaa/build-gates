@@ -74,15 +74,22 @@ Vitest runs the same plugin. Its `fsModuleCache` keys modules by plugin names
 but not options, so `configureVitest` registers a cache key generator that adds
 the target and config for every module Build Gates compiles, and returns
 `false` (no caching) while the config is stale. Vitest turns off HMR, so when the config
-is edited, deleted, or recreated the plugin reports each compiled or cached module to the watcher
-as changed; Vitest then invalidates it and reruns its tests.
+is edited, deleted, or recreated the plugin reports each compiled or cached module as changed
+through `vitest.watcher.onFileChange`; Vitest then invalidates it in every project,
+including its `fsModuleCache` entry, and reruns its tests. Both APIs are documented, from
+Vitest 5.0 and 4.0. The plugin fails with `BG301` if either is missing, since the
+cache would otherwise reuse modules compiled for another target. Earlier versions emitted
+`change` events on the dev server's watcher instead, which relied on undocumented wiring
+between Vite's watcher and Vitest ([#52](https://github.com/gooptaa/build-gates/issues/52)).
 
 Vite's watcher drops a change to a file within 50 ms of the previous one. A
 config saved twice in quick succession, as format-on-save can, then produced
 one event, for the first save, and the modules stayed compiled for it until
 another file changed. After every config event, in the dev server and in
 Vitest, the plugin checks the config's contents again 100 ms later, and
-reloads again if they changed since it last read them.
+reloads again if they changed since it last read them. Vite does not document
+the 50 ms window, so the plugin checks once more after 1 s, in case a later
+version widens it.
 
 ## Alternatives considered
 

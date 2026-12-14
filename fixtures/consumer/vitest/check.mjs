@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
   allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
@@ -184,8 +185,24 @@ async function verifyWatch() {
   console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change, the second of two quick saves, and a source edit reran');
 }
 
+/**
+ * Without defineCacheKeyGenerator the fsModuleCache would reuse modules
+ * compiled for another target, and without watcher.onFileChange a config edit
+ * would not rerun the tests. The plugin must fail rather than run without
+ * either.
+ */
+async function verifyRequiredApis() {
+  const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
+  const apis = { defineCacheKeyGenerator() {}, vitest: { watcher: { onFileChange() {} } } };
+  for (const context of [{ ...apis, defineCacheKeyGenerator: undefined }, { ...apis, vitest: { watcher: {} } }]) {
+    assert.throws(() => buildGates({ target: 'E3' }).configureVitest(context), /\[BG301\].*defineCacheKeyGenerator/);
+  }
+  console.log('vitest plugin: without defineCacheKeyGenerator or watcher.onFileChange it failed with BG301');
+}
+
 try {
   await prepare();
+  await verifyRequiredApis();
   await verifyRuns();
   await verifyGroups();
   await verifyWatch();

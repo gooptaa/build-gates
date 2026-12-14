@@ -9,6 +9,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Under Vitest, the plugin reports compiled modules after a config change
+  through `vitest.watcher.onFileChange`, a documented API, instead of emitting
+  events on Vite's watcher, and fails with `BG301` if Vitest lacks it or
+  `defineCacheKeyGenerator`. After a config event it checks the config again
+  after 1 s as well as 100 ms, since Vite does not document the window in
+  which its watcher drops a repeat change
+  ([#52](https://github.com/gooptaa/build-gates/issues/52)).
 - `BuildGatesPlugin` fails with `BG301` when the Webpack or Rspack cache has
   a type or shape it does not recognize, instead of leaving the cache unkeyed
   by target. It recognizes a Build Gates error under Rspack by the text Build
