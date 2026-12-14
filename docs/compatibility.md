@@ -77,7 +77,7 @@ The checks also use these tools, at one version each:
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.75.0 |
-| Playwright | 1.65.2 |
+| Playwright | 1.66.0 |
 | pnpm | 12.29.0 |
 | Nx | 24.1.1 |
 | Turborepo | 2.11.14 |
