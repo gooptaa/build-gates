@@ -13,7 +13,7 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 import webpack from 'webpack';
 
 import { releaseAgeArg } from '../hosts.mjs';
-import { groupConfig, groupedCheckout, packageTarball } from '../support.mjs';
+import { groupConfig, groupedCheckout, packageTarball, replaceFile } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -278,17 +278,17 @@ async function verifyWatch() {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       await verifyBundle(bundle, 'E3');
       await rm(bundle);
-      await writeFile(configFile, configSource(['E3']));
+      await replaceFile(configFile, configSource(['E3']));
     },
     async stats => {
       assert.match(stats.toString('errors-only'), /\[BG102\]/);
       await assertMissing(bundle);
-      await writeFile(configFile, configSource(['E3', 'E3']));
+      await replaceFile(configFile, configSource(['E3', 'E3']));
     },
     async stats => {
       assert.match(stats.toString('errors-only'), /\[BG003\]/);
       await assertMissing(bundle);
-      await writeFile(configFile, configSource(allNames));
+      await replaceFile(configFile, configSource(allNames));
     },
     async stats => {
       // Delete the config after a successful build, so only the removal can
@@ -301,12 +301,12 @@ async function verifyWatch() {
     async stats => {
       assert.match(stats.toString('errors-only'), /\[BG004\]/);
       await assertMissing(bundle);
-      await writeFile(configFile, configSource(allNames));
+      await replaceFile(configFile, configSource(allNames));
     },
     async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       await verifyBundle(bundle, 'E3');
-      await writeFile(configFile, groupConfig(['E3']));
+      await replaceFile(configFile, groupConfig(['E3']));
     },
     // A group membership change rebuilds with the new result (ADR 0013).
     async stats => {
@@ -317,7 +317,7 @@ async function verifyWatch() {
     async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       assert.equal(run([bundle]).stdout, 'E3: new checkout');
-      await writeFile(configFile, groupConfig(['E2']));
+      await replaceFile(configFile, groupConfig(['E2']));
     },
     async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
@@ -345,7 +345,7 @@ async function verifyWatch() {
     clearTimeout(timeout);
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await writeFile(sourceFile, source);
-    await writeFile(configFile, configSource(allNames));
+    await replaceFile(configFile, configSource(allNames));
   }
   console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
 }
@@ -392,14 +392,14 @@ async function verifyWatchResolutionErrors() {
   ]);
 
   // The target is missing from the config at startup; fixing the config recovers.
-  await writeFile(configFile, configSource(['E0', 'E1', 'E2']));
+  await replaceFile(configFile, configSource(['E0', 'E1', 'E2']));
   const outDir = join(root, 'out', 'watch-recover');
   try {
     await watchSession({ target: 'E3', outDir }, [
       async stats => {
         assert.match(stats.toString('errors-only'), /\[BG002\]/);
         await assertMissing(join(outDir, 'main.cjs'));
-        await writeFile(configFile, configSource(allNames));
+        await replaceFile(configFile, configSource(allNames));
       },
       async stats => {
         assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
@@ -407,7 +407,7 @@ async function verifyWatchResolutionErrors() {
       },
     ]);
   } finally {
-    await writeFile(configFile, configSource(allNames));
+    await replaceFile(configFile, configSource(allNames));
   }
   console.log('webpack watch: resolution errors fail without output, even with no Build Gates module, and a config fix recovers');
 }

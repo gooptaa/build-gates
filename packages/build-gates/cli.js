@@ -223,8 +223,17 @@ function findPackage(name) {
 
 const numbers = version => version.split(/[-+]/, 1)[0].split('.').map(Number);
 
-/** Whether a version satisfies a caret range; undefined for other ranges. */
+/**
+ * Whether a version satisfies a caret range, or any caret range of a `||`
+ * union such as ESLint's; undefined for other ranges.
+ */
 function inCaretRange(version, range) {
+  const alternatives = range.split('||').map(part => inSingleCaretRange(version, part.trim()));
+  if (alternatives.includes(true)) return true;
+  return alternatives.includes(undefined) ? undefined : false;
+}
+
+function inSingleCaretRange(version, range) {
   const match = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
   if (!match) return undefined;
   const [major, minor, patch] = match.slice(1).map(Number);
@@ -241,11 +250,14 @@ const hostConfigs = {
   vitest: { subpath: 'build-gates/vite', files: ['vitest.config', 'vite.config'] },
   jest: { subpath: 'build-gates/jest', files: ['jest.config'], packageKey: 'jest' },
   esbuild: { subpath: 'build-gates/esbuild', files: [] },
+  // The ESLint plugin is optional: a config without it is not a problem.
+  eslint: { subpath: 'build-gates/eslint', files: ['eslint.config'], optional: true },
 };
 const configExtensions = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.json'];
 
 function checkAdapter(host) {
-  const { subpath, files, packageKey } = hostConfigs[host];
+  if (!Object.hasOwn(hostConfigs, host)) return { status: 'skip', detail: `no ${host} adapter to check` };
+  const { subpath, files, packageKey, optional } = hostConfigs[host];
   const found = files.flatMap(base => configExtensions.map(ext => `${base}${ext}`)).filter(file => existsSync(file));
   const sources = found.map(file => ({ name: file, text: readFileSync(file, 'utf8') }));
   if (packageKey && existsSync('package.json')) {
@@ -257,6 +269,7 @@ function checkAdapter(host) {
   }
   const missing = sources.filter(({ text }) => !text.includes(subpath)).map(({ name }) => name);
   if (missing.length === 0) return { status: 'ok', detail: `${sources.map(({ name }) => name).join(', ')} uses ${subpath}` };
+  if (optional) return { status: 'skip', detail: `${missing.join(', ')} does not use the optional ${subpath}` };
   return { status: 'warn', detail: `${missing.join(', ')} does not mention ${subpath} (a text search)` };
 }
 
