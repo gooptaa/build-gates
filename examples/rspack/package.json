@@ -1,0 +1,15 @@
+{
+  "name": "build-gates-example-rspack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:e2": "rspack build --env=target=E2",
+    "build:e3": "rspack build --env=target=E3",
+    "start": "node dist/main.cjs"
+  },
+  "devDependencies": {
+    "@rspack/cli": "2.3.7",
+    "@rspack/core": "2.3.7",
+    "build-gates": "file:../../packages/build-gates"
+  }
+}

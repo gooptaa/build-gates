@@ -100,6 +100,7 @@
     "magic-string": "1.4.5"
   },
   "peerDependencies": {
+    "@rspack/core": "^2.2.0",
     "esbuild": "^0.28.0",
     "eslint": "^9.0.0 || ^10.0.0",
     "jest": "^30.2.0",
@@ -109,6 +110,9 @@
     "webpack": "^5.101.0"
   },
   "peerDependenciesMeta": {
+    "@rspack/core": {
+      "optional": true
+    },
     "esbuild": {
       "optional": true
     },

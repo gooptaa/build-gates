@@ -244,6 +244,8 @@ function inSingleCaretRange(version, range) {
 
 const hostConfigs = {
   webpack: { subpath: 'build-gates/webpack', files: ['webpack.config'] },
+  // Rspack runs the Webpack plugin.
+  '@rspack/core': { subpath: 'build-gates/webpack', files: ['rspack.config'] },
   rollup: { subpath: 'build-gates/rollup', files: ['rollup.config'] },
   vite: { subpath: 'build-gates/vite', files: ['vite.config', 'vitest.config'] },
   // Vitest runs the Vite plugin from either config.

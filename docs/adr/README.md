@@ -36,3 +36,5 @@ and security boundaries are in the [architecture](../architecture.md).
   rules, and the nesting analysis.
 - [ADR 0013](0013-environment-groups.md) records environment groups in the
   config: validation, no nesting, the digest, the manifest, and the types.
+- [ADR 0014](0014-rspack.md) records Rspack 2 support through the Webpack
+  plugin: its persistent cache, its errors, and the 2.2.0 floor.

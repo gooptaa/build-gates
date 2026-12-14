@@ -31,7 +31,7 @@ All three production bundlers can emit an artifact containing the unresolved
 import if that specifier is explicitly externalized, which is outside the
 contract; aliasing it is not tested. The sections below cover the Vite production build, cache
 isolation, watched configuration changes, browser bundles, Jest transformer
-composition, and the CLI. Rspack is not tested.
+composition, and the CLI. [Rspack](#rspack) has its own check.
 
 ## Supported versions
 
@@ -56,6 +56,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | --- | --- | --- |
 | Node | `^22.18.0 \|\| ^24.11.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3) |
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.113.0 with webpack-cli 7.3.3 |
+| Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.1 with 16.0.3 |
 | Vite | `^8.0.0` | 8.0.0, 8.4.2 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
@@ -80,6 +81,7 @@ The checks also use these tools, at one version each:
 | pnpm | 12.29.0 |
 | Nx | 24.1.1 |
 | Turborepo | 2.11.14 |
+| `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -167,9 +169,58 @@ without a cache: Webpack 5.113 normalizes `cache.buildDependencies` entries to
 path, so storing the cache failed with only a warning. Builds were correct
 but uncached. The plugin now adds an entry of the same form as the others.
 
-`babel-loader` and Rspack are not tested. The
+`babel-loader` is not tested. The
 [contract checks](#contract-checks) cover `ts-loader`, and the
 [browser checks](#browser-checks) cover `target: 'web'`.
+
+## Rspack
+
+`npm run test:rspack` installs the packed package with `@rspack/core` and
+`@rspack/cli` into a copy of [examples/rspack](../examples/rspack/README.md),
+whose `rspack.config.js` adds `BuildGatesPlugin` from `build-gates/webpack`
+and turns on the persistent cache, and runs `rspack build`. Every build
+writes to a fresh output directory. A loader added after Build Gates records
+each module Rspack compiles, as opposed to restoring from its cache
+([ADR 0014](adr/0014-rspack.md)).
+
+**Supported:** the [tested versions](#supported-versions), production
+mode or `optimization.emitOnErrors: false`, and the persistent or memory
+cache.
+
+| Check | Result |
+| --- | --- |
+| E2 and E3 production builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. The minifier removes the unselected branch. |
+| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env=target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3. |
+| Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
+| Plugin removed, production | Fails resolving `build-gates/compile-time`. No output is written. |
+| Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
+| Plugin removed, development | Fails with a resolution error, but Rspack still writes the bundle. Outside the supported profile. |
+| Manifest | With `manifest: true`, each build's `build-gates.json` names its target and passes `report --verify` for it, and fails for the other target. |
+| Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
+| Persistent cache | The first build stores the cache. A second build for the same target compiles no module; a build for another target compiles both. E2, E3, E2, E3 builds produce the correct bundle. Editing the config to drop `E0`, or editing a file the config imports its environments from, fails with `BG102` despite the warm cache. With a group, a warm build compiles nothing, and changing the group's members gives the other result. |
+| `build-gates test` | `build-gates test --all-targets -- rspack build` with a config that pins `target: 'E0'` builds each target correctly, twice, with the persistent cache. |
+| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes the bundle. Restoring the config, changing a group's members, and editing source each rebuild correctly. |
+| Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
+| `doctor` | Reports the Rspack version in the tested range, and that `rspack.config.js` uses `build-gates/webpack`. |
+
+Findings from adding Rspack:
+
+- **Persistent cache.** The plugin keyed only Webpack's `filesystem` cache.
+  With Rspack's `persistent` cache, an E3 build after an E2 build restored
+  the E2 modules, and an edit to a file the config imports was ignored. The
+  plugin now keys the `persistent` cache by the target and adds the config as
+  a build dependency. Without that, the check fails at its second build.
+- **Errors in development builds.** Rspack keeps only the message of a
+  loader's error, and in 2.0.0 `compilation.errors.some()` missed errors the
+  array held, so a development build with `BG102` wrote output. The plugin now
+  recognizes the message too, and copies the array first.
+- **The floor.** Rspack 2.0 and 2.1 recompile every module that uses Build
+  Gates on each warm build, because the config is both a loader dependency and
+  a compilation file dependency. Rspack 2.2.0 fixed that, so it is the floor.
+- **CLI and watch.** Rspack's CLI takes `--env=target=E3` and rejects
+  `--env target=E3`. In watch mode Rspack 2.2 does not rewrite an unchanged
+  output after it was deleted, so the watch steps compare the bundle's
+  modification time instead of deleting it.
 
 ## Rollup adapter
 
@@ -367,9 +418,10 @@ yet tested.
 runs every build profile through the same cases. A profile cannot skip a case.
 
 **Profiles:** Webpack (`target: 'node'`, with `ts-loader` for
-TypeScript and JSX), Rollup (with `@rollup/plugin-typescript`),
+TypeScript and JSX), Rspack (`target: 'node'`, with its built-in SWC loader
+for TypeScript and JSX), Rollup (with `@rollup/plugin-typescript`),
 esbuild (`platform: 'node'`), and Vite (an SSR build that runs in
-Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 16 profiles.
+Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 
 | Case | Result for every profile |
 | --- | --- |
@@ -533,15 +585,17 @@ root config that lists only `E3`.
 
 ## Module Federation
 
-`npm run test:federation` builds a Webpack host and a remote for Node from
-[a fixture](../fixtures/consumer/federation), each with `manifest: true`. The
-remote exposes a module that loads a second chunk. Host and remote share a
-workspace package that uses `env()`, as a singleton.
+`npm run test:federation` builds a host and a remote for Node from
+[a fixture](../fixtures/consumer/federation), each with `manifest: true`,
+once with Webpack and once with Rspack, whose `ModuleFederationPlugin` needs
+`@module-federation/runtime-tools`. The remote exposes a module that loads a
+second chunk. Host and remote share a workspace package that uses `env()`,
+as a singleton. Every check passes with each bundler.
 
 | Check | Result |
 | --- | --- |
 | E2 and E3 | For each target, the remote entry, its chunks, and the host contain only that target's text, and `scan --forbid` finds no text from the other target. Each manifest passes `report --verify` for its target. The host prints every part for its target. |
-| E3 host, E2 remote | The host's output holds only E3 code. At run time it prints the E2 remote, and the E2 copy of the shared module from its own code too: with equal versions, Webpack's share scope picks the copy from the container with the greater `uniqueName`. `report --verify` rejects the remote's manifest for E3. |
+| E3 host, E2 remote | The host's output holds only E3 code. At run time it prints the E2 remote, and the E2 copy of the shared module from its own code too: with equal versions, Webpack's share scope, and Rspack's federation runtime, pick the copy from the container with the greater `uniqueName`. `report --verify` rejects the remote's manifest for E3. |
 | Plugin removed, missing target | The remote and the host, each built on its own with the rest of its federation config, fail resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
 
 ## Nx

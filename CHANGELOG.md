@@ -9,6 +9,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Rspack 2.2 and later are supported, through `BuildGatesPlugin` from
+  `build-gates/webpack` ([ADR 0014](docs/adr/0014-rspack.md),
+  [#40](https://github.com/gooptaa/build-gates/issues/40)). Adding it fixed
+  two ways the plugin could produce wrong output under Rspack: its persistent
+  cache restored modules compiled for another target, and a development build
+  with a Build Gates error still wrote output. `build-gates doctor` checks
+  `rspack.config.*`, and the Module Federation check runs with Rspack too.
 - Environment groups: a config's optional `groups` names lists of
   environments, and `env()` accepts a group name in place of its
   environments, so `groups: { E3: ['E3-A', 'E3-B'] }` makes `env('E3')` true

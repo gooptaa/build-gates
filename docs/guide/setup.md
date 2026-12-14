@@ -116,7 +116,7 @@ workspace where each app has its own config.
 
 ## Module Federation
 
-A Webpack Module Federation host and each of its remotes are separate builds,
+A Webpack or Rspack Module Federation host and each of its remotes are separate builds,
 each with its own target. Each build holds only its own target's code: the
 remote entry, its chunks, and the host. Build and deploy them all for the
 same target. Nothing at run time checks that a host and its remotes match.
@@ -131,7 +131,8 @@ each one where you deploy it:
 npx build-gates report --verify remote/build-gates.json --target E3
 ```
 
-By default the Webpack plugin skips `node_modules`, so a published package in
+Rspack's `ModuleFederationPlugin` needs `@module-federation/runtime-tools`
+installed. By default the Webpack plugin skips `node_modules`, so a published package in
 `shared` is not compiled. A workspace package that the package manager links
 from outside `node_modules` is compiled.
 
@@ -151,6 +152,27 @@ export default (env = {}) => ({
 `webpack --env target=E3` builds E3. The plugin adds its loader as a pre-loader,
 so it sees your source before `babel-loader`, `ts-loader`, or other loaders, and adds the config file
 to Webpack's persistent cache dependencies. Do not add the loader yourself.
+
+## Rspack
+
+Rspack 2.2 and later run the Webpack plugin:
+
+```js
+// rspack.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default (env = {}) => ({
+  mode: 'production',
+  entry: './src/index.js',
+  cache: { type: 'persistent' },
+  plugins: [new BuildGatesPlugin({ target: env.target })],
+});
+```
+
+`rspack build --env=target=E3` builds E3; Rspack's CLI rejects
+`--env target=E3`. The plugin keys the persistent cache by the target and adds
+the config file to its build dependencies, so a build never reuses modules
+compiled for another target. See [examples/rspack](../../examples/rspack/README.md).
 
 ## Rollup
 

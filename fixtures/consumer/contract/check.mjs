@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import typescript from '@rollup/plugin-typescript';
+import { rspack } from '@rspack/core';
 import * as esbuild from 'esbuild';
 import { rollup } from 'rollup';
 import { build as viteBuild } from 'vite';
@@ -80,6 +81,30 @@ const hosts = {
           // Parse .js as a project without "type": "module" does: Webpack then
           // infers the module type from the code, so a compiled module that
           // lost its module syntax would run in sloppy mode.
+          { test: /\.js$/, type: 'javascript/auto' },
+        ],
+      },
+      plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
+    });
+    const stats = await new Promise((resolve, reject) =>
+      compiler.run((error, result) => (error ? reject(error) : resolve(result))));
+    await new Promise(resolve => compiler.close(resolve));
+    if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
+    return join(outDir, 'main.cjs');
+  },
+
+  // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
+  // TypeScript and JSX, as an Rspack project usually does.
+  async rspack({ entry, target, adapter, outDir, readable, manifest }) {
+    const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
+    const compiler = rspack({
+      mode: 'production', target: 'node', context: root, entry: `./${entry}`,
+      output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
+      optimization: readable ? { minimize: false } : {},
+      module: {
+        rules: [
+          { test: /\.tsx?$/, ...swc({ syntax: 'typescript', tsx: true }) },
+          { test: /\.jsx$/, ...swc({ syntax: 'ecmascript', jsx: true }) },
           { test: /\.js$/, type: 'javascript/auto' },
         ],
       },
@@ -195,7 +220,7 @@ async function verifyProfile(profile) {
   // of replacing that output. esbuild has written its output by then.
   {
     const outDir = join(root, 'out', `${outputs++}`);
-    const fileName = profile.name.startsWith('webpack') ? 'main.cjs' : 'main.js';
+    const fileName = /^(webpack|rspack) /.test(profile.name) ? 'main.cjs' : 'main.js';
     await assert.rejects(profile.build({ target: 'E3', adapter: true, outDir, manifest: { fileName } }),
       error => /\[BG301\][^]*manifest file name/.test(String(error?.message ?? error)),
       `${profile.name}: manifest collision`);
