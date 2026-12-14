@@ -79,6 +79,7 @@ The checks also use these tools, at one version each:
 | Playwright | 1.65.2 |
 | pnpm | 12.29.0 |
 | Nx | 24.1.1 |
+| Turborepo | 2.11.14 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -555,6 +556,24 @@ ran.
 | --- | --- |
 | With the guide's inputs | E2 then E3 both run. E2 again is restored from the cache. A config edit runs the build again. |
 | With only the project's files | E3 after E2 restores the E2 build, which prints `E2: classic checkout`. |
+
+## Turborepo
+
+`npm run test:turborepo` puts five copies of the Webpack example in an npm
+workspace, built with `turbo run build` and its local cache. One task
+declares the `env`, `inputs`, and `outputs` in the
+[setup guide](guide/setup.md#monorepos-and-task-runner-caches) and writes
+each target to its own directory. Three others each leave out one part of the
+task, and the fifth has the guide's task without the plugin. A file outside
+the outputs counts the builds that ran.
+
+| Check | Result |
+| --- | --- |
+| With the guide's task | E2 then E3 both run. E2 and E3 again are restored from the cache, each into its own directory. A config edit runs the build again. |
+| Target not declared | Strict env mode, the default, keeps `BUILD_GATES_TARGET` from the task, which fails with `BG001` without output. |
+| Target in `passThroughEnv` only | E3 after E2 restores the E2 build, which prints `E2: classic checkout`. |
+| Plugin removed | With the guide's task, the build fails resolving `build-gates/compile-time`, without output, and fails again on the next run: Turborepo does not cache the failure. |
+| One output directory for every target | Each build cleans the directory, but restoring the E2 build after an E3 build leaves the E3 build's files next to it. |
 
 ## Package
 

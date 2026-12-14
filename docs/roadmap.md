@@ -20,13 +20,14 @@ What the beta covers:
   ([ADR 0009](adr/0009-build-manifest.md)).
 - An optional ESLint plugin ([ADR 0012](adr/0012-eslint-plugin.md)).
 - Oldest and newest hosts on Node 22 and 24 ([ADR 0010](adr/0010-supported-versions.md)),
-  plus pnpm, Webpack Module Federation, Nx, and TypeScript 7 consumers.
+  plus pnpm, Webpack Module Federation, Nx, Turborepo, and TypeScript 7 consumers.
 - A release workflow that tests the tarball, stages it for approval with 2FA,
   and verifies it from the registry ([ADR 0011](adr/0011-release-and-distribution.md)).
 
 ## Open work
 
-- Rspack Module Federation and Turborepo consumer checks ([#40](https://github.com/gooptaa/build-gates/issues/40)).
+- Rspack 2 as a supported host, using the Webpack plugin, and a Rspack Module
+  Federation consumer check ([#40](https://github.com/gooptaa/build-gates/issues/40)).
 - Moving the workspace to TypeScript 7, once the tools its checks use
   support it ([#38](https://github.com/gooptaa/build-gates/issues/38)).
 
@@ -35,7 +36,6 @@ What the beta covers:
 Not yet planned; each needs an issue, and a design that keeps a missing
 integration failing the build:
 
-- Rspack: first test whether the Webpack plugin and loader work as they are.
 - Framework plugins, and Firefox and WebKit in the browser checks.
 - Build-time module substitution, a tree-shaking report, constant folding,
   editor integration, and richer diagnostics for Boolean expressions.

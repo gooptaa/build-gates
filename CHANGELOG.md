@@ -23,6 +23,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   an earlier config when the config is saved twice within 50 ms, as
   format-on-save can: Vite's watcher drops the second change, so the plugin
   now checks the config again after each change.
+- The Turborepo form of the task-runner cache guidance is now tested, and the
+  setup guide says why each target needs its own output directory: a
+  Turborepo restore leaves another target's files in a shared one. It also
+  notes that a target in `passThroughEnv`, or `--env-mode=loose`, lets
+  Turborepo restore an E2 build for an E3 run.
 
 - `build-gates doctor` no longer crashes in a project with TypeScript 7,
   which has no JavaScript compiler API. It checks the resolution with the
