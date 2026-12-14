@@ -11,13 +11,15 @@
 // - `shared` declares the inputs but writes every target to one directory. A
 //   restore does not remove the other target's files, which is why the guide
 //   asks for a directory per target.
+// - `bare` is the guide's task with the plugin removed. Its build fails, and
+//   Turborepo does not cache the failure.
 import assert from 'node:assert/strict';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { spec, toolSpec } from '../hosts.mjs';
 import {
-  assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, runIn,
+  assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, resolutionError, runIn,
 } from '../support.mjs';
 
 const root = await createRoot('turborepo');
@@ -34,6 +36,7 @@ const projects = {
   undeclared: { task: { outputs: ['dist/**'] }, out: 'dist' },
   naive: { task: { passThroughEnv: ['BUILD_GATES_TARGET'], outputs: ['dist/**'] }, out: 'dist' },
   shared: { task: guided, out: 'dist', file: '$BUILD_GATES_TARGET.cjs' },
+  bare: { task: guided, out: 'dist/$BUILD_GATES_TARGET', plugin: false },
 };
 
 async function prepare() {
@@ -59,11 +62,18 @@ async function prepare() {
     "import { appendFileSync } from 'node:fs';",
     "appendFileSync(process.argv[2], `${process.argv[3]} ${process.env.BUILD_GATES_TARGET}\\n`);",
   ].join('\n'));
-  for (const [name, { out, file = 'main.cjs' }] of Object.entries(projects)) {
+  for (const [name, { out, file = 'main.cjs', plugin = true }] of Object.entries(projects)) {
     const dir = join(root, 'apps', name);
     await mkdir(dir, { recursive: true });
     for (const item of ['src', 'build-gates.config.js', 'webpack.config.js']) {
       await cp(join(repo, 'examples/webpack', item), join(dir, item), { recursive: true });
+    }
+    if (!plugin) {
+      await writeFile(join(dir, 'webpack.config.js'), [
+        "import config from './webpack.example.js';",
+        'export default env => ({ ...config(env), plugins: [] });',
+      ].join('\n'));
+      await cp(join(repo, 'examples/webpack/webpack.config.js'), join(dir, 'webpack.example.js'));
     }
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       name, private: true, type: 'module',
@@ -120,6 +130,16 @@ async function verifyNaive() {
   console.log('turborepo: with the target passed through but not an input, an E3 run restored the E2 build');
 }
 
+async function verifyRemoved() {
+  // Twice: a failed task is not cached, so the second run fails too.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    build('bare', 'E3', { fails: resolutionError });
+    await assertMissing(join(root, 'apps/bare/dist/E3/main.cjs'));
+  }
+  assert.deepEqual(await ran('bare'), ['bare E3', 'bare E3']);
+  console.log('turborepo: with the guide\'s task and the plugin removed, the build failed without output each time, and nothing was cached');
+}
+
 async function verifyShared() {
   // Each build cleans the directory; a restore only writes its own files.
   const files = async () => (await readdir(join(root, 'apps/shared/dist'))).filter(name => name.endsWith('.cjs')).sort();
@@ -138,6 +158,7 @@ try {
   await verifyGuided();
   await verifyUndeclared();
   await verifyNaive();
+  await verifyRemoved();
   await verifyShared();
 } finally {
   await rm(root, { recursive: true, force: true });
