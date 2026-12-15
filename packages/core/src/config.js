@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -157,6 +157,15 @@ function usesTopLevelAwait(source) {
   return found;
 }
 
+/** A file's real path, or the path itself if it has none. */
+function realPath(file) {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
 /** A content hash of a file, or 'missing'. */
 function contentHash(file) {
   try {
@@ -172,7 +181,12 @@ const freshLoads = new Map();
 /** Evaluate a config module in a new worker thread, which has its own module caches. */
 function loadInWorker(file) {
   return new Promise((resolvePromise, reject) => {
-    const worker = new Worker(new URL('./config-worker.js', import.meta.url), { workerData: file });
+    // Start from string input that imports the worker module. A file entry
+    // point would fail under an inherited --input-type, as in
+    // `node --input-type=module -e '…'` (ERR_INPUT_TYPE_NOT_ALLOWED); a
+    // dynamic import is valid string input of either type.
+    const entry = `import(${JSON.stringify(new URL('./config-worker.js', import.meta.url).href)});`;
+    const worker = new Worker(entry, { eval: true, workerData: file });
     worker.once('message', message => {
       resolvePromise(message);
       void worker.terminate();
@@ -208,9 +222,11 @@ export async function loadConfigGraph({ file, kind }) {
     return { value: previous.value, dependencies: previous.dependencies };
   }
 
-  const fail = (message, { hint, cause, dependencies = [file] } = {}) =>
+  // A failed load keeps the files the last load found, so restoring a deleted
+  // or broken import recovers.
+  const fail = (message, { hint, cause, dependencies = [] } = {}) =>
     Object.assign(new BuildGatesError(codes.CONFIG_LOAD_FAILED, message, { file, hint, cause }),
-      { dependencies: Object.freeze([...new Set([file, ...dependencies])]) });
+      { dependencies: Object.freeze([...new Set([file, ...dependencies, ...(previous?.dependencies ?? [])])]) });
 
   let source;
   try {
@@ -228,7 +244,10 @@ export async function loadConfigGraph({ file, kind }) {
   } catch (cause) {
     throw fail(`could not load the config module: ${cause?.message ?? cause}`, { cause });
   }
-  const dependencies = Object.freeze([file, ...result.dependencies]);
+  // The worker resolves real paths, so the config can appear under its own.
+  const own = new Set([file, realPath(file)]);
+  const loaded = result.files.filter(([path]) => !own.has(path));
+  const dependencies = Object.freeze([file, ...loaded.map(([path]) => path)]);
   if (result.error) {
     const { kind: reason, message, name, code } = result.error;
     if (reason === 'no-default') throw fail('an ES module config must have a default export.', { dependencies });
@@ -249,7 +268,9 @@ export async function loadConfigGraph({ file, kind }) {
     // Not resolvable as CommonJS; nothing cached.
   }
 
-  const hashes = new Map(dependencies.map(path => [path, before.get(path) ?? contentHash(path)]));
+  // Each file's hash as the worker read it before evaluating it, so an edit
+  // during the load is seen as a change. The config's is the one read above.
+  const hashes = new Map([[file, before.get(file)], ...loaded]);
   freshLoads.set(file, { hashes, value: result.value, dependencies });
   return { value: result.value, dependencies };
 }

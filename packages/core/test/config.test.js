@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -365,6 +366,45 @@ describe('resolveBuildGatesFresh', () => {
     const second = await loadConfigGraph(found);
     assert.notEqual(second.value, first.value);
     assert.deepEqual(second.value.groups.LATE, ['E2']);
+  });
+
+  test('sees an imported file that changed while the config was evaluating', async () => {
+    // The config rewrites the file it imported, after importing it: the value
+    // has the old members and the file the new ones. A hash taken after the
+    // load would match the new file and keep the old value.
+    const dir = project({
+      'package.json': { type: 'module' },
+      'groups.js': "export const early = ['E2'];",
+      'build-gates.config.js': "import { writeFileSync } from 'node:fs';\nimport { early } from './groups.js';\n" +
+        "writeFileSync(new URL('./groups.js', import.meta.url), \"export const early = ['E3'];\");\n" +
+        "export default { environments: ['E2', 'E3'], groups: { EARLY: early } };",
+    });
+    const found = findConfig({ cwd: dir });
+    assert.deepEqual((await loadConfigGraph(found)).value.groups.EARLY, ['E2']);
+    assert.deepEqual((await loadConfigGraph(found)).value.groups.EARLY, ['E3'], 'kept a value older than its import');
+  });
+
+  test('keeps watching an import that was deleted, so restoring it recovers', async () => {
+    const dir = project(importing.esm);
+    const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+    const groups = join(dir, 'groups.js');
+    await resolveBuildGatesFresh(inputs);
+    rmSync(groups);
+    await assert.rejects(resolveBuildGatesFresh(inputs),
+      error => fails('BG006')(error) && error.dependencies.includes(groups) && error.dependencies.includes(join(dir, 'extra.json')));
+    writeFileSync(groups, "export const early = ['E3'];");
+    assert.deepEqual((await resolveBuildGatesFresh(inputs)).config.groups.EARLY, ['E3']);
+  });
+
+  test('loads a config from a process started with --input-type and --eval', () => {
+    const dir = project({ 'build-gates.config.mjs': "export default { environments: ['E3'] };" });
+    const index = new URL('../src/index.js', import.meta.url).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `const { resolveBuildGatesFresh } = await import(${JSON.stringify(index)});\n` +
+      `console.log((await resolveBuildGatesFresh({ cwd: ${JSON.stringify(dir)}, options: { target: 'E3' }, env: {} })).target);`],
+    { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'E3');
   });
 
   test('lists the config alone for a package.json config, and on a validation error', async () => {
