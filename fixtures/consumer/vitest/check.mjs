@@ -38,6 +38,8 @@ async function prepare() {
   ].join('\n'));
   await variant('vite.no-plugin.config.js', '[]');
   await variant('vite.skipped.config.js', '[buildGates({ exclude: /src/ })]');
+  // A shared preset's plugin and the app's own, with another target (#77).
+  await variant('vite.twice.config.js', "[buildGates({ target: 'E2' }), buildGates({ target: 'E3' })]");
   // A Vite config inside src for the watch check, so that nothing but the
   // plugin watches the Build Gates config in the directory above.
   await writeFile(join(root, 'src/vite.watch.config.js'),
@@ -67,6 +69,8 @@ async function verifyRuns() {
   vitestRun({ target: 'E3', config: 'vite.no-plugin.config.js', fails: resolutionError });
   vitestRun({ target: 'E3', config: 'vite.skipped.config.js', fails: /\[BG301\]/ });
   console.log('vitest run: without the plugin, or with the sources excluded, the run failed');
+  vitestRun({ config: 'vite.twice.config.js', fails: /\[BG301\][^]*added 2 times to the same Vite build/ });
+  console.log('vitest run: the plugin added twice failed with BG301');
 
   await writeFile(configFile, configSource(['E3']));
   try {

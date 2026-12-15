@@ -33,6 +33,13 @@ dependencies.
   config file's content hash differs from the one read, so a module compiled
   again after an error never uses a stale resolution while a watcher event is
   still pending. Concurrent re-resolutions share one read.
+- **One plugin per build** (issue #77), as ADR 0004 decides for Webpack: a
+  second Build Gates plugin fails with `BG301`. Each plugin object carries a
+  `Symbol.for` marker. Rollup's `buildStart` counts them in the input
+  options' plugins; Vite's `configResolved` counts them in the resolved
+  config, since the dev server's `buildStart` gets no plugin list. Without
+  this, the first plugin compiled every module with its own target and a
+  later one's target was ignored.
 - **`resolveId`** fails with `BG301` when `build-gates/compile-time` reaches
   module resolution. A compiled module never imports it, so the importer was
   excluded or the plugin runs too late. This catches skipped modules even under
