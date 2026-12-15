@@ -2,7 +2,10 @@
 // #25). Two copies of the Webpack example: `web` declares the target and the
 // config as inputs, as the guide says; `naive` declares only its files. A
 // build for another target must rerun `web`, and does restore a stale build
-// of `naive`, which shows the cache is in use.
+// of `naive`, which shows the cache is in use. `inherit` has no config of
+// its own and uses the workspace root's, declared as the guide says for that
+// case; `projectRoot` declares the per-app path instead, which names no file,
+// so a root config edit restores a stale build (issue #62).
 import assert from 'node:assert/strict';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,13 +25,18 @@ const runs = join(root, 'runs.log');
 const projects = {
   web: ['default', { env: 'BUILD_GATES_TARGET' }, '{projectRoot}/build-gates.config.js'],
   naive: ['default'],
+  inherit: ['default', { env: 'BUILD_GATES_TARGET' }, '{workspaceRoot}/build-gates.config.js'],
+  projectRoot: ['default', { env: 'BUILD_GATES_TARGET' }, '{projectRoot}/build-gates.config.js'],
 };
+// Projects without a config of their own, which use the workspace root's.
+const inheriting = new Set(['inherit', 'projectRoot']);
 
 async function prepare() {
   await prepareConsumer({
     root, run, example: 'webpack', files: [],
     packages: [spec('webpack'), spec('webpack-cli'), toolSpec('nx')],
   });
+  await writeFile(join(root, 'build-gates.config.js'), configSource(['E0', 'E1', 'E2', 'E3']));
   await writeFile(join(root, 'nx.json'), JSON.stringify({ namedInputs: { default: ['{projectRoot}/**/*'] } }));
   // Counts the builds that ran, as opposed to those restored from the cache.
   await writeFile(join(root, 'record.mjs'), [
@@ -38,7 +46,8 @@ async function prepare() {
   for (const [name, inputs] of Object.entries(projects)) {
     const dir = join(root, 'apps', name);
     await mkdir(dir, { recursive: true });
-    for (const file of ['src', 'build-gates.config.js', 'webpack.config.js']) {
+    const files = ['src', 'webpack.config.js', ...(inheriting.has(name) ? [] : ['build-gates.config.js'])];
+    for (const file of files) {
       await cp(join(repo, 'examples/webpack', file), join(dir, file), { recursive: true });
     }
     await writeFile(join(dir, 'project.json'), JSON.stringify({
@@ -90,10 +99,26 @@ async function verifyNaive() {
   console.log('nx: without the target as an input, an E3 run restored the E2 build');
 }
 
+async function verifyInherited() {
+  for (const name of inheriting) {
+    assert.equal(await build(name, 'E2'), expectedOutput('E2'));
+    assert.equal(await build(name, 'E2'), expectedOutput('E2'));
+  }
+  await writeFile(join(root, 'build-gates.config.js'), `${configSource(['E0', 'E1', 'E2', 'E3'])}\n// edited\n`);
+  for (const name of inheriting) assert.equal(await build(name, 'E2'), expectedOutput('E2'));
+  const lines = await ran();
+  // With the workspace root's config as an input, its edit rebuilt the app.
+  assert.deepEqual(lines.filter(line => line.startsWith('inherit ')), ['inherit E2', 'inherit E2']);
+  // With the per-app path, the edit changed no input, and Nx restored the old build.
+  assert.deepEqual(lines.filter(line => line.startsWith('projectRoot ')), ['projectRoot E2']);
+  console.log('nx: for an app that uses the workspace root\'s config, declaring that file made its edit rebuild; the per-app path restored the old build');
+}
+
 try {
   await prepare();
   await verifyGuided();
   await verifyNaive();
+  await verifyInherited();
 } finally {
   await rm(root, { recursive: true, force: true });
 }
