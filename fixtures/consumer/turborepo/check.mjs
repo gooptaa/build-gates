@@ -13,6 +13,10 @@
 //   asks for a directory per target.
 // - `bare` is the guide's task with the plugin removed. Its build fails, and
 //   Turborepo does not cache the failure.
+// - `inherit` has no config of its own and uses the workspace root's,
+//   declared with $TURBO_ROOT$ as the guide says for that case. `perapp`
+//   declares the per-app path instead, which names no file, so a root config
+//   edit restores a stale build (issue #62).
 import assert from 'node:assert/strict';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -37,6 +41,11 @@ const projects = {
   naive: { task: { passThroughEnv: ['BUILD_GATES_TARGET'], outputs: ['dist/**'] }, out: 'dist' },
   shared: { task: guided, out: 'dist', file: '$BUILD_GATES_TARGET.cjs' },
   bare: { task: guided, out: 'dist/$BUILD_GATES_TARGET', plugin: false },
+  inherit: {
+    task: { ...guided, inputs: ['$TURBO_DEFAULT$', '$TURBO_ROOT$/build-gates.config.js'] },
+    out: 'dist/$BUILD_GATES_TARGET', ownConfig: false,
+  },
+  perapp: { task: guided, out: 'dist/$BUILD_GATES_TARGET', ownConfig: false },
 };
 
 async function prepare() {
@@ -54,6 +63,7 @@ async function prepare() {
   // Outside a git repository, Turborepo still reads .gitignore. Without it,
   // the outputs of one build are inputs of the next, and nothing is restored.
   await writeFile(join(root, '.gitignore'), ['node_modules', 'dist', '.turbo', 'runs.log', ''].join('\n'));
+  await writeFile(join(root, 'build-gates.config.js'), configSource(['E0', 'E1', 'E2', 'E3']));
   await writeFile(join(root, 'turbo.json'), JSON.stringify({
     tasks: Object.fromEntries(Object.entries(projects).map(([name, { task }]) => [`${name}#build`, task])),
   }));
@@ -62,10 +72,10 @@ async function prepare() {
     "import { appendFileSync } from 'node:fs';",
     "appendFileSync(process.argv[2], `${process.argv[3]} ${process.env.BUILD_GATES_TARGET}\\n`);",
   ].join('\n'));
-  for (const [name, { out, file = 'main.cjs', plugin = true }] of Object.entries(projects)) {
+  for (const [name, { out, file = 'main.cjs', plugin = true, ownConfig = true }] of Object.entries(projects)) {
     const dir = join(root, 'apps', name);
     await mkdir(dir, { recursive: true });
-    for (const item of ['src', 'build-gates.config.js', 'webpack.config.js']) {
+    for (const item of ['src', 'webpack.config.js', ...(ownConfig ? ['build-gates.config.js'] : [])]) {
       await cp(join(repo, 'examples/webpack', item), join(dir, item), { recursive: true });
     }
     if (!plugin) {
@@ -153,6 +163,22 @@ async function verifyShared() {
   console.log('turborepo: in one output directory for every target, restoring the E2 build left the E3 build\'s files');
 }
 
+async function verifyInherited() {
+  const names = ['inherit', 'perapp'];
+  for (const name of names) {
+    build(name, 'E2');
+    build(name, 'E2');
+    assert.equal(output(name, 'dist/E2/main.cjs'), expectedOutput('E2'));
+  }
+  await writeFile(join(root, 'build-gates.config.js'), `${configSource(['E0', 'E1', 'E2', 'E3'])}\n// edited\n`);
+  for (const name of names) build(name, 'E2');
+  // With the workspace root's config as an input, its edit rebuilt the app.
+  assert.deepEqual(await ran('inherit'), ['inherit E2', 'inherit E2']);
+  // With the per-app path, the edit changed no input, and Turborepo restored the old build.
+  assert.deepEqual(await ran('perapp'), ['perapp E2']);
+  console.log('turborepo: for an app that uses the workspace root\'s config, declaring it with $TURBO_ROOT$ made its edit rebuild; the per-app path restored the old build');
+}
+
 try {
   await prepare();
   await verifyGuided();
@@ -160,6 +186,7 @@ try {
   await verifyNaive();
   await verifyRemoved();
   await verifyShared();
+  await verifyInherited();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

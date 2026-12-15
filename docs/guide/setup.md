@@ -34,6 +34,12 @@ the plugin, or `--config` to the CLI, to name the file instead.
 The config is code that runs during the build. It is loaded synchronously, so
 an ES module config cannot use top-level `await`.
 
+Watch sessions and dev servers reload the config file when it changes, but
+not the files it imports. After editing a file the config reads its
+environments or groups from, restart them: until then they keep compiling
+with the old values, even if you save the config file again, because Node
+keeps the imported module loaded. A build started afresh reads the edit.
+
 ### Groups
 
 When related targets come in families, name each family once in `groups`
@@ -63,12 +69,23 @@ Webpack.
 
 Each build has exactly one target. The first of these that is set decides:
 
-1. `--target` on the `build-gates` CLI.
+1. `--target` on the `build-gates` CLI. The commands that `build-gates test`
+   runs receive it as the `BUILD_GATES_CLI_TARGET` environment variable.
 2. The plugin's `target` option.
 3. The `BUILD_GATES_TARGET` environment variable.
 
 There is no default. A build with no target fails with `BG001`, and a target
 the config does not list fails with `BG002`.
+
+The CLI target outranks the plugin option even in a process the CLI started,
+so that a config with `target: 'E0'` cannot turn
+`build-gates test --all-targets` into four runs of E0
+([ADR 0008](../adr/0008-cli.md)). So a build nested inside
+`build-gates test`, such as a test that builds a fixture for one environment,
+gets the run's target, not the one it names. Build it with
+`BUILD_GATES_CLI_TARGET` removed from its environment. Don't set the variable
+yourself either: left in a shell, it overrides the target of every build run
+from there. Builds don't yet report which source they overrode.
 
 ## Monorepos and task-runner caches
 
@@ -76,6 +93,19 @@ the config does not list fails with `BG002`.
 a config, so in a workspace with a config at its root, an app without one of
 its own uses the root's environments. Give each app its own config, or name
 it with the plugin's `config` option or the CLI's `--config`.
+
+**Compile libraries in the app.** A library built on its own with Build
+Gates, such as an Nx buildable library or a package published already
+compiled, has no `env()` call left: its branches are fixed to the target it
+was built for. An app built for another target that imports it runs that
+target's code, and every check passes: the app's manifest names the app's
+target, and `scan` finds no specifier, because nothing in the output records
+the library's target. Publish or link libraries with their `env()` calls in
+place, and let each app compile them. A workspace package linked from outside
+`node_modules` is compiled by default. A package installed into
+`node_modules` is skipped, so the build fails resolving
+`build-gates/compile-time` until you opt the package in with the plugin's
+`exclude` option, such as `exclude: /[\\/]node_modules[\\/](?!@acme[\\/])/`.
 
 **Cache by target.** Each plugin's own cache, such as Webpack's persistent
 cache, already depends on the target and the config. A task runner that
@@ -105,7 +135,15 @@ restore leaves the E3 build's files beside it. A target passed as a
 command-line argument is part of the command, which both runners hash. If the
 config imports other files, declare those too.
 
-Both forms are tested. In each, an E3 run after an E2 run rebuilds, the same
+These inputs name a config in the app's own directory. For an app that uses
+the workspace root's config, declare that file instead:
+`"{workspaceRoot}/build-gates.config.js"` in Nx, and
+`"$TURBO_ROOT$/build-gates.config.js"` in Turborepo. The per-app path names a
+file that does not exist, so an edit to the config in effect changes no
+input, and the runner restores a build compiled under the old config.
+
+Both forms are tested, for an app with its own config and for one that uses
+the root's. In each, an E3 run after an E2 run rebuilds, the same
 target again restores from the cache, and a config edit rebuilds. Without the
 `env` input, Nx restores the E2 build for an E3 run. Turborepo's default
 strict env mode keeps an undeclared variable from the task, so the build fails
@@ -291,7 +329,12 @@ npx build-gates scan dist --forbid 'new checkout'
 ```
 
 Each `--forbid` fails on that exact text in a script or HTML file, with its
-line and column, and in the sources a source map embeds.
+line and column, and in the sources a source map embeds. It reads only the
+files `scan` reads, so it misses text in `.json`, `.css`, `.svg`, and other
+files, such as a message catalog or a stylesheet that a gated feature adds,
+and in a `node_modules` directory inside the output, such as a server bundle's.
+To scan a dot directory such as `.next`, pass it as the path:
+`build-gates scan .next`.
 
 ## Recording the target in the output
 

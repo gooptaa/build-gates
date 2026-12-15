@@ -618,26 +618,33 @@ as a singleton. Every check passes with each bundler.
 
 ## Nx
 
-`npm run test:nx` puts two copies of the Webpack example in an Nx workspace.
-The `nx:run-commands` build target of one declares the inputs and outputs in
-the [setup guide](guide/setup.md#monorepos-and-task-runner-caches); the other
-declares only its files. A file outside the outputs counts the builds that
-ran.
+`npm run test:nx` puts four copies of the Webpack example in an Nx
+workspace. The `nx:run-commands` build target of one declares the inputs and
+outputs in the [setup guide](guide/setup.md#monorepos-and-task-runner-caches);
+another declares only its files. The last two have no config of their own and
+use the workspace root's: one declares it as the guide says, as
+`{workspaceRoot}/build-gates.config.js`, and the other declares the per-app
+path. A file outside the outputs counts the builds that ran.
 
 | Check | Result |
 | --- | --- |
 | With the guide's inputs | E2 then E3 both run. E2 again is restored from the cache. A config edit runs the build again. |
 | With only the project's files | E3 after E2 restores the E2 build, which prints `E2: classic checkout`. |
+| Root config, declared | An edit to the root config runs the build again. |
+| Root config, per-app path declared | An edit to the root config restores the old build. |
 
 ## Turborepo
 
-`npm run test:turborepo` puts five copies of the Webpack example in an npm
+`npm run test:turborepo` puts seven copies of the Webpack example in an npm
 workspace, built with `turbo run build` and its local cache. One task
 declares the `env`, `inputs`, and `outputs` in the
 [setup guide](guide/setup.md#monorepos-and-task-runner-caches) and writes
 each target to its own directory. Three others each leave out one part of the
-task, and the fifth has the guide's task without the plugin. A file outside
-the outputs counts the builds that ran.
+task, and the fifth has the guide's task without the plugin. The last two
+have no config of their own and use the workspace root's: one declares it as
+the guide says, as `$TURBO_ROOT$/build-gates.config.js`, and the other
+declares the per-app path. A file outside the outputs counts the builds that
+ran.
 
 | Check | Result |
 | --- | --- |
@@ -646,6 +653,8 @@ the outputs counts the builds that ran.
 | Target in `passThroughEnv` only | E3 after E2 restores the E2 build, which prints `E2: classic checkout`. |
 | Plugin removed | With the guide's task, the build fails resolving `build-gates/compile-time`, without output, and fails again on the next run: Turborepo does not cache the failure. |
 | One output directory for every target | Each build cleans the directory, but restoring the E2 build after an E3 build leaves the E3 build's files next to it. |
+| Root config, declared | An edit to the root config runs the build again. |
+| Root config, per-app path declared | An edit to the root config restores the old build. |
 
 ## Package
 

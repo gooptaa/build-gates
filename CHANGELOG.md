@@ -9,6 +9,18 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The setup guide's Nx and Turborepo inputs now cover an app that uses the
+  workspace root's config. The per-app path they gave named no file there, so
+  the runner restored builds compiled under an old config (#62).
+- The setup guide now says:
+  - to compile libraries in each app, not on their own, since a library built
+    for one target passes every check inside an app built for another (#61);
+  - that `BUILD_GATES_CLI_TARGET` outranks the plugin option, including in
+    builds nested inside `build-gates test` (#63);
+  - that watch sessions and dev servers need a restart after an edit to a
+    file the config imports (#67);
+  - which files `scan --forbid` reads (#64).
+
 ## 0.1.0-beta.1
 
 The second beta: Rspack 2 support, environment groups, tested Turborepo
