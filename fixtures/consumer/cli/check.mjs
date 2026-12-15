@@ -377,6 +377,15 @@ async function verifyRunnerInputs() {
   });
   assert.match(doctorIn(join(nx, 'apps/e')), /^ok\s+nx inputs\s+build: cache is false, so Nx always runs it$/m);
 
+  // Nx merges package.json's nx key with project.json: the package narrows
+  // the named input that the project.json target uses.
+  await write(join(nx, 'apps/f/package.json'), { name: 'f', nx: { namedInputs: { production: ['{projectRoot}/src/**'] } } });
+  await write(join(nx, 'apps/f/project.json'), {
+    name: 'f', targets: { build: { executor: 'nx:run-commands', inputs: ['production', { env: 'BUILD_GATES_TARGET' }] } },
+  });
+  await write(join(nx, 'apps/f/build-gates.config.js'), "export default { environments: ['E2', 'E3'] };\n");
+  assert.match(doctorIn(join(nx, 'apps/f')), /^warn\s+nx inputs\s+build: no input covers apps\/f\/build-gates\.config\.js, the config/m);
+
   const turbo = join(root, 'runners/turbo');
   await shared(turbo);
   await write(join(turbo, 'turbo.json'), {
@@ -426,11 +435,29 @@ async function verifyRunnerInputs() {
   await taskE({ cache: false, inputs: ['src/**'] });
   assert.match(doctorIn(join(turbo, 'apps/e')), /^ok\s+turborepo inputs\s+build: cache is false, so Turborepo always runs it$/m);
 
+  // Turborepo always hashes the package's package.json, which can hold the config.
+  await write(join(turbo, 'apps/f/package.json'), {
+    name: 'f', scripts: { build: 'vite build' }, 'build-gates': { environments: ['E2', 'E3'] },
+  });
+  await write(join(turbo, 'apps/f/turbo.json'), { extends: ['//'], tasks: { build: { inputs: ['src/**'] } } });
+  assert.match(doctorIn(join(turbo, 'apps/f')), /^ok\s+turborepo inputs\s+build: the inputs cover the config/m);
+
+  // A task's exclusion does not cancel a global dependency.
+  const rootTurbo = JSON.parse(await readFile(join(turbo, 'turbo.json'), 'utf8'));
+  rootTurbo.globalDependencies.push('apps/g/build-gates.config.js');
+  await write(join(turbo, 'turbo.json'), rootTurbo);
+  await write(join(turbo, 'apps/g/package.json'), { name: 'g', scripts: { build: 'vite build' } });
+  await write(join(turbo, 'apps/g/turbo.json'), {
+    extends: ['//'], tasks: { build: { inputs: ['src/**', '!build-gates.config.js'] } },
+  });
+  await write(join(turbo, 'apps/g/build-gates.config.js'), "export default { environments: ['E2', 'E3'] };\n");
+  assert.match(doctorIn(join(turbo, 'apps/g')), /^ok\s+turborepo inputs\s+build: the inputs cover the config/m);
+
   // Outside a workspace, doctor has no task-runner check.
   const plain = join(root, 'runners/plain');
   await write(join(plain, 'build-gates.config.cjs'), "module.exports = { environments: ['E3'] };\n");
   assert.doesNotMatch(doctorIn(plain), /inputs/);
-  console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards and negation, $TURBO_EXTENDS$, comments, executor defaults, ignored files, exclusions in any order, dependency filesets, empty and structured inputs, and uncached tasks');
+  console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards and negation, $TURBO_EXTENDS$, comments, executor defaults, ignored files, exclusions in any order, dependency filesets, empty and structured inputs, uncached tasks, merged Nx project files, global dependencies, and package.json');
 }
 
 try {

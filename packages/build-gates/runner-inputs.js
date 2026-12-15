@@ -163,10 +163,20 @@ function nxProject(cwd, root) {
   const dir = findUp(cwd, d => existsSync(join(d, 'project.json'))
     || Boolean(readJson(join(d, 'package.json'))?.nx), root);
   if (!dir) return undefined;
-  const project = readJson(join(dir, 'project.json'));
-  if (project) return { dir, project };
-  const pkg = readJson(join(dir, 'package.json'));
-  return pkg?.nx ? { dir, project: { name: pkg.name, ...pkg.nx } } : undefined;
+  // Nx merges a package.json `nx` key and project.json, project.json over it.
+  const fromPackage = readJson(join(dir, 'package.json'))?.nx ?? {};
+  const fromProject = readJson(join(dir, 'project.json')) ?? {};
+  const targets = { ...fromPackage.targets };
+  for (const [name, target] of Object.entries(fromProject.targets ?? {})) {
+    targets[name] = { ...targets[name], ...target };
+  }
+  return {
+    dir,
+    project: {
+      ...fromPackage, ...fromProject, targets,
+      namedInputs: { ...fromPackage.namedInputs, ...fromProject.namedInputs },
+    },
+  };
 }
 
 /** Expand an Nx input list: named inputs recursively, into file patterns and env names. */
@@ -285,8 +295,10 @@ function checkTurbo(cwd, configFile, dependencies) {
 
   const inPackage = glob => (packagePath ? `${packagePath}/${glob}` : glob);
   return report('Turborepo', tasks, root, describeFiles(configFile, dependencies), {
+    global: (turbo.globalDependencies ?? []).map(glob => glob.replace(/^\$TURBO_ROOT\$\//, '')),
+    // Turborepo always hashes the package's package.json and turbo.json.
+    always: rel => rel === inPackage('package.json') || rel === inPackage('turbo.json'),
     patterns: task => [
-      ...(turbo.globalDependencies ?? []).map(glob => glob.replace(/^\$TURBO_ROOT\$\//, '')),
       // Structured inputs (startup, JIT, and dependency outputs) are not
       // files of this package, so they cover nothing here.
       ...(task.inputs ?? ['$TURBO_DEFAULT$']).filter(input => typeof input === 'string').map(input => {
@@ -318,7 +330,10 @@ function checkTurbo(cwd, configFile, dependencies) {
  * out ignored files, so a file only the default glob covers is covered only
  * when git does not ignore it.
  */
-function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaultGlob }) {
+function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaultGlob, global = [], always = () => false }) {
+  // Files the runner always hashes, and each separate input set, such as
+  // Turborepo's globalDependencies, with its own exclusions.
+  if (always(rel) || (global.length > 0 && covered(rel, global))) return true;
   if (!covered(rel, list)) return false;
   if (!defaultsExclude?.(task) || !excludedByDefault(rel)) return true;
   return covered(rel, list.filter(pattern => pattern !== defaultGlob));
