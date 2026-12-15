@@ -19,10 +19,14 @@ function hashFile(file) {
   }
 }
 
-/** A content hash of the config and the files it imports. */
-function fingerprint(files) {
+/**
+ * A content hash of the config and the files it imports. `known` gives the
+ * hash of a file as it was read, where one was taken; other files are hashed
+ * now.
+ */
+function fingerprint(files, known = {}) {
   if (!files?.length) return undefined;
-  return files.map(file => `${file}\0${hashFile(file)}`).join('\n');
+  return files.map(file => `${file}\0${known[file] ?? hashFile(file)}`).join('\n');
 }
 
 function toMatcher(condition, name) {
@@ -75,23 +79,25 @@ export function createSession({ target, config }) {
   let inflight;
 
   async function resolveNow() {
-    // Hash before reading, so an edit during the read is seen as a change.
-    const before = { files: state.files, hash: fingerprint(state.files) };
-    const sameFiles = files => before.files?.length === files.length && files.every((file, index) => before.files[index] === file);
-    const hashOf = files => (sameFiles(files) ? before.hash : fingerprint(files));
+    // Hash the known files before reading, so an edit during the read is seen
+    // as a change. The core reports the hash of each file as it was read
+    // (issue #67), which covers files found by this read; those take
+    // precedence. Only a file neither covers is hashed afterwards.
+    const before = Object.fromEntries((state.files ?? []).map(file => [file, hashFile(file)]));
+    const hashOf = (files, read) => fingerprint(files, { ...before, ...read });
     try {
       const resolution = await resolveBuildGatesFresh({ cwd: context.cwd, options: { target, config } });
       if (state.resolution && resolution.target !== state.resolution.target) {
         throw Object.assign(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
           'the target changed during a watch session; restart the build.',
-          { file: resolution.configFile }), { dependencies: resolution.dependencies });
+          { file: resolution.configFile }), { dependencies: resolution.dependencies, hashes: resolution.dependencyHashes });
       }
       const files = [...resolution.dependencies];
-      state = { resolution, configFile: resolution.configFile, files, fingerprint: hashOf(files) };
+      state = { resolution, configFile: resolution.configFile, files, fingerprint: hashOf(files, resolution.dependencyHashes) };
     } catch (error) {
       const configFile = error.configFile ?? error.file ?? state.configFile;
       const files = error.dependencies ? [...error.dependencies] : configFile ? [configFile] : (state.files ?? []);
-      state = { error, configFile, files, fingerprint: hashOf(files) };
+      state = { error, configFile, files, fingerprint: hashOf(files, error.hashes) };
     }
   }
 

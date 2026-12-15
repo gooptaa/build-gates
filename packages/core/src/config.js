@@ -207,26 +207,35 @@ function loadInWorker(file) {
  * `dependencies` lists the config file and every local file (outside
  * `node_modules`) that it imported or required, as absolute paths. A load that
  * fails carries the files known so far in the error's `dependencies`, so a
- * host can watch them and retry when one is fixed.
+ * host can watch them and retry when one is fixed. `hashes` maps each file to
+ * a hash of its contents as it was read for this load (`sha256` hex, or
+ * 'missing'), taken before evaluation, so a host can tell whether a file
+ * changed since: hashing later could miss an edit made during the load.
  *
  * @param {{ file: string, kind: 'module' | 'package.json' }} found
- * @returns {Promise<{ value: unknown, dependencies: readonly string[] }>}
+ * @returns {Promise<{ value: unknown, dependencies: readonly string[], hashes: Readonly<Record<string, string>> }>}
  */
 export async function loadConfigGraph({ file, kind }) {
-  if (kind === 'package.json') return { value: readPackageJson(file)[PACKAGE_KEY], dependencies: [file] };
+  if (kind === 'package.json') {
+    // Hash before reading, so an edit during the read is seen as a change.
+    const hash = contentHash(file);
+    return { value: readPackageJson(file)[PACKAGE_KEY], dependencies: [file], hashes: Object.freeze({ [file]: hash }) };
+  }
 
   const previous = freshLoads.get(file);
   // Hash before reading, so an edit during the load is seen as a change.
   const before = new Map([file, ...(previous?.dependencies ?? [])].map(path => [path, contentHash(path)]));
   if (previous && [...previous.hashes].every(([path, hash]) => before.get(path) === hash)) {
-    return { value: previous.value, dependencies: previous.dependencies };
+    return { value: previous.value, dependencies: previous.dependencies, hashes: previous.hashObject };
   }
 
   // A failed load keeps the files the last load found, so restoring a deleted
   // or broken import recovers.
-  const fail = (message, { hint, cause, dependencies = [] } = {}) =>
-    Object.assign(new BuildGatesError(codes.CONFIG_LOAD_FAILED, message, { file, hint, cause }),
-      { dependencies: Object.freeze([...new Set([file, ...dependencies, ...(previous?.dependencies ?? [])])]) });
+  const fail = (message, { hint, cause, dependencies = [], hashes = {} } = {}) =>
+    Object.assign(new BuildGatesError(codes.CONFIG_LOAD_FAILED, message, { file, hint, cause }), {
+      dependencies: Object.freeze([...new Set([file, ...dependencies, ...(previous?.dependencies ?? [])])]),
+      hashes: Object.freeze({ [file]: before.get(file), ...hashes }),
+    });
 
   let source;
   try {
@@ -250,12 +259,13 @@ export async function loadConfigGraph({ file, kind }) {
   const dependencies = Object.freeze([file, ...loaded.map(([path]) => path)]);
   if (result.error) {
     const { kind: reason, message, name, code } = result.error;
-    if (reason === 'no-default') throw fail('an ES module config must have a default export.', { dependencies });
+    const known = { dependencies, hashes: Object.fromEntries(loaded) };
+    if (reason === 'no-default') throw fail('an ES module config must have a default export.', known);
     if (reason === 'uncloneable') {
-      throw fail(`the config value must be plain data: ${message}`, { dependencies });
+      throw fail(`the config value must be plain data: ${message}`, known);
     }
     const cause = Object.assign(new Error(message), { name, code });
-    throw fail(`could not load the config module: ${message}`, { cause, dependencies });
+    throw fail(`could not load the config module: ${message}`, { cause, ...known });
   }
 
   // Let the synchronous loader see the edit too: Node caches CommonJS modules
@@ -271,8 +281,9 @@ export async function loadConfigGraph({ file, kind }) {
   // Each file's hash as the worker read it before evaluating it, so an edit
   // during the load is seen as a change. The config's is the one read above.
   const hashes = new Map([[file, before.get(file)], ...loaded]);
-  freshLoads.set(file, { hashes, value: result.value, dependencies });
-  return { value: result.value, dependencies };
+  const hashObject = Object.freeze(Object.fromEntries(hashes));
+  freshLoads.set(file, { hashes, hashObject, value: result.value, dependencies });
+  return { value: result.value, dependencies, hashes: hashObject };
 }
 
 /**

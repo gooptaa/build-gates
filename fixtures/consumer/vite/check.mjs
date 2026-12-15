@@ -319,10 +319,42 @@ async function verifyBuildWatch() {
   console.log('vite build --watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; source edits rebuilt');
 }
 
+/**
+ * Issue #67: the plugin session that Vite, Vitest, Rollup, esbuild, and Jest
+ * share must compare a file with the contents the config read, not with the
+ * contents after the load. Here the config rewrites the file it imported
+ * while it evaluates, so the first resolution is already out of date.
+ * Watcher events would hide a mistake, so drive the session directly.
+ */
+async function verifySessionFingerprint() {
+  const { createSession } = await import(pathToFileURL(join(root, 'node_modules/build-gates/plugin-core.js')).href);
+  await writeFile(groupsFile, groupsModule(['E2']));
+  await writeFile(configFile, [
+    "import { writeFileSync } from 'node:fs';",
+    importingGroupConfig(),
+    `writeFileSync(new URL('./groups.js', import.meta.url), ${JSON.stringify(groupsModule(['E3']))});`,
+  ].join('\n'));
+  try {
+    const session = createSession({ target: 'E3' });
+    session.context.cwd = root;
+    await session.refresh();
+    assert.deepEqual(session.getState().resolution.config.groups.NEW, ['E2']);
+    assert.equal(session.isCurrent(), false, 'the session took the edited file for the one the config read');
+    await session.ensureCurrent();
+    assert.deepEqual(session.getState().resolution.config.groups.NEW, ['E3']);
+    assert.equal(session.isCurrent(), true);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
+  }
+  console.log('vite plugin session: a file the config imported and changed while loading made the session reload');
+}
+
 try {
   await prepare();
   await verifyCli();
   await verifyBuildSourceMap();
+  await verifySessionFingerprint();
   await verifyDevServer();
   await verifyBuildWatch();
 } finally {

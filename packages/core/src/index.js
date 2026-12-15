@@ -58,19 +58,24 @@ export function resolveBuildGates(inputs = {}) {
 /**
  * Like `resolveBuildGates`, but reads the current contents of the config file
  * and the files it imports, bypassing Node's module caches. Use it to
- * re-resolve after one of the resolution's `dependencies` changes. A
- * resolution error carries the files known so far in `dependencies` too.
+ * re-resolve after one of the resolution's `dependencies` changes. Its
+ * `dependencyHashes` give each file's contents as they were read. A
+ * resolution error carries the files known so far in `dependencies` too, and
+ * their hashes in `hashes`.
  *
  * @param {Parameters<typeof resolveBuildGates>[0]} [inputs]
  */
 export async function resolveBuildGatesFresh(inputs = {}) {
   const found = locateConfig(inputs);
   return withConfigFile(found, async () => {
-    const { value, dependencies } = await loadConfigGraph(found);
+    const { value, dependencies, hashes } = await loadConfigGraph(found);
     try {
-      return finish(found, value, inputs, dependencies);
+      return finish(found, value, inputs, dependencies, hashes);
     } catch (error) {
-      if (error instanceof BuildGatesError) error.dependencies ??= dependencies;
+      if (error instanceof BuildGatesError) {
+        error.dependencies ??= dependencies;
+        error.hashes ??= hashes;
+      }
       throw error;
     }
   });
@@ -106,7 +111,7 @@ export function locateConfig({ cwd = process.cwd(), cli = {}, options = {}, env 
   return findConfig({ cwd, configFile: selectConfigFile(cli.config ?? env[CLI_CONFIG_ENV_VAR], options.config) });
 }
 
-function finish(found, value, { cli = {}, options = {}, env = process.env }, dependencies = [found.file]) {
+function finish(found, value, { cli = {}, options = {}, env = process.env }, dependencies = [found.file], hashes) {
   const config = validateConfig(value, found.file);
   const { target, source, overridden, warnings } = resolveTarget(config, {
     cli: cli.target, option: options.target, env,
@@ -128,5 +133,8 @@ function finish(found, value, { cli = {}, options = {}, env = process.env }, dep
     // Files whose changes must invalidate watch and persistent caches: the
     // config, and from a fresh resolution the local files it imports.
     dependencies: Object.freeze([...dependencies]),
+    // From a fresh resolution: each dependency's content hash as it was read,
+    // before evaluation (see loadConfigGraph).
+    ...(hashes && { dependencyHashes: hashes }),
   });
 }

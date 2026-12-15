@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -380,7 +381,11 @@ describe('resolveBuildGatesFresh', () => {
         "export default { environments: ['E2', 'E3'], groups: { EARLY: early } };",
     });
     const found = findConfig({ cwd: dir });
-    assert.deepEqual((await loadConfigGraph(found)).value.groups.EARLY, ['E2']);
+    const first = await loadConfigGraph(found);
+    assert.deepEqual(first.value.groups.EARLY, ['E2']);
+    // The hash a host compares against is the one read, not the file now.
+    const now = createHash('sha256').update(readFileSync(join(dir, 'groups.js'))).digest('hex');
+    assert.notEqual(first.hashes[join(dir, 'groups.js')], now);
     assert.deepEqual((await loadConfigGraph(found)).value.groups.EARLY, ['E3'], 'kept a value older than its import');
   });
 
