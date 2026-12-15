@@ -68,7 +68,8 @@ async function verifyCli() {
   await verifyBundle(build({ args: ['--environment', 'BUILD_GATES_TARGET:E2'] }), 'E2');
   await verifyBundle(build({
     args: ['--configTarget', 'E3'], env: { BUILD_GATES_TARGET: 'E2' },
-    warns: /\[plugin build-gates\] \[BG007\] Build Gates: the target "E3" from the adapter target option overrides "E2" from the BUILD_GATES_TARGET/,
+    // Rollup 4.70.2 labels it [plugin build-gates]; Rollup 4.0.0, Plugin build-gates:.
+    warns: /\(!\) (?:\[plugin build-gates\]|Plugin build-gates:) \[BG007\] Build Gates: the target "E3" from the adapter target option overrides "E2" from the BUILD_GATES_TARGET/,
   }), 'E3');
   console.log('rollup CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it, with a BG007 warning');
 
