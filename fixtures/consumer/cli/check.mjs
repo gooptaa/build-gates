@@ -293,6 +293,69 @@ async function verifyDoctor() {
   console.log('cli: doctor reports config, target, host, adapter, TypeScript and source checks');
 }
 
+/**
+ * Issue #62: doctor's task-runner check reads named inputs, target defaults,
+ * negated patterns, and a project in package.json for Nx, and
+ * globalDependencies, an env wildcard, and a package turbo.json that extends
+ * the root's with $TURBO_EXTENDS$ for Turborepo. The nx and turborepo checks
+ * run the runners themselves.
+ */
+async function verifyRunnerInputs() {
+  const write = async (path, contents) => {
+    await mkdir(join(path, '..'), { recursive: true });
+    await writeFile(path, typeof contents === 'string' ? contents : JSON.stringify(contents));
+  };
+  const appConfig = [
+    "import { groups } from '../../config/groups.js';",
+    "import { names } from './names.spec.js';",
+    'export default { environments: names, groups };',
+  ].join('\n');
+  const shared = async ws => {
+    await write(join(ws, 'config/groups.js'), "export const groups = { LATE: ['E3'] };\n");
+    await write(join(ws, 'package.json'), { private: true, type: 'module', workspaces: ['apps/*'] });
+  };
+  const doctorIn = dir => runIn(dir, baseEnv)([bin, 'doctor']).stdout;
+
+  const nx = join(root, 'runners/nx');
+  await shared(nx);
+  await write(join(nx, 'nx.json'), {
+    namedInputs: {
+      default: ['{projectRoot}/**/*', 'sharedGlobals'],
+      sharedGlobals: ['{workspaceRoot}/config/**'],
+      production: ['default', '!{projectRoot}/**/*.spec.js'],
+    },
+    targetDefaults: { build: { cache: true, inputs: ['production', { env: 'BUILD_GATES_TARGET' }] } },
+  });
+  await write(join(nx, 'apps/a/package.json'), { name: 'a', nx: { targets: { build: {} } } });
+  await write(join(nx, 'apps/a/build-gates.config.js'), appConfig);
+  await write(join(nx, 'apps/a/names.spec.js'), "export const names = ['E2', 'E3'];\n");
+  let output = doctorIn(join(nx, 'apps/a'));
+  assert.match(output, /^warn\s+nx inputs\s+build: no input covers apps\/a\/names\.spec\.js, imported by the config; add "\{projectRoot\}\/names\.spec\.js"$/m);
+  assert.doesNotMatch(output, /no input covers (?:config\/groups|apps\/a\/build-gates)/);
+
+  const turbo = join(root, 'runners/turbo');
+  await shared(turbo);
+  await write(join(turbo, 'turbo.json'), {
+    globalDependencies: ['config/**'],
+    tasks: { build: { env: ['BUILD_GATES_*'], inputs: ['src/**'] } },
+  });
+  await write(join(turbo, 'apps/b/package.json'), { name: 'b', scripts: { build: 'vite build' } });
+  await write(join(turbo, 'apps/b/turbo.json'), {
+    extends: ['//'], tasks: { build: { inputs: ['$TURBO_EXTENDS$', '*.js', '!*.spec.js'] } },
+  });
+  await write(join(turbo, 'apps/b/build-gates.config.js'), appConfig);
+  await write(join(turbo, 'apps/b/names.spec.js'), "export const names = ['E2', 'E3'];\n");
+  output = doctorIn(join(turbo, 'apps/b'));
+  assert.match(output, /^warn\s+turborepo inputs\s+build: no input covers apps\/b\/names\.spec\.js, imported by the config; add "names\.spec\.js"$/m);
+  assert.doesNotMatch(output, /no input covers (?:config\/groups|apps\/b\/build-gates)/);
+
+  // Outside a workspace, doctor has no task-runner check.
+  const plain = join(root, 'runners/plain');
+  await write(join(plain, 'build-gates.config.cjs'), "module.exports = { environments: ['E3'] };\n");
+  assert.doesNotMatch(doctorIn(plain), /inputs/);
+  console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards, and $TURBO_EXTENDS$');
+}
+
 try {
   await prepare();
   await verifyValidate();
@@ -301,6 +364,7 @@ try {
   await verifyGroups();
   await verifyScan();
   await verifyDoctor();
+  await verifyRunnerInputs();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

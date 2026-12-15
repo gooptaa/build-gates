@@ -11,9 +11,11 @@ import { parseArgs } from 'node:util';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
-  configDigest, createManifest, loadConfig, locateConfig, referencesCompileTime, resolveBuildGates,
+  configDigest, createManifest, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
   resolveTarget, selectTarget, serializeManifest, supportedExtensions, transform, validateConfig,
 } from '#core';
+
+import { checkRunnerInputs } from './runner-inputs.js';
 
 const pkg = createRequire(import.meta.url)('./package.json');
 
@@ -24,7 +26,8 @@ Commands:
                          compiles for the target, or for every target.
   test -- <command>      Run a command once for each target and report each result.
   doctor                 Check the config, target, installed hosts, adapter setup,
-                         TypeScript resolution and sources.
+                         TypeScript resolution, sources, and Nx or Turborepo
+                         cache inputs.
   report                 Print the build manifest for the target, or write it with
                          --output. --verify <file> checks a build's manifest
                          against the config and the target.
@@ -421,6 +424,18 @@ async function doctor(args) {
   }
 
   report('typescript', checkTypeScript());
+
+  // Issue #62: a task runner's cache inputs must cover the config and the
+  // files it imports, or the runner restores a build under the old config.
+  if (config) {
+    let dependencies = [configFile];
+    try {
+      ({ dependencies } = await loadConfigGraph(locateConfig({ cli: { config: values.config } })));
+    } catch {
+      // The config loaded above; a fresh load that fails leaves the config alone.
+    }
+    for (const { name, ...result } of checkRunnerInputs(process.cwd(), configFile, dependencies)) report(name, result);
+  }
 
   if (config) {
     const name = target ?? config.environments[0];

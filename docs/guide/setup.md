@@ -151,6 +151,12 @@ the workspace root's config, declare that file instead:
 file that does not exist, so an edit to the config in effect changes no
 input, and the runner restores a build compiled under the old config.
 
+`build-gates doctor`, run in an app's directory, checks these inputs: for
+each task that has `BUILD_GATES_TARGET` as an input, it warns when no input
+covers the config or a local file the config imports, and names the input to
+add. It reads the runner's JSON files and does not run the runner, so it
+cannot see tasks a plugin infers.
+
 Both forms are tested, for an app with its own config and for one that uses
 the root's. In each, an E3 run after an E2 run rebuilds, the same
 target again restores from the cache, and a config edit rebuilds. Without the
@@ -316,7 +322,7 @@ The `build-gates` command ships with the package.
 | --- | --- |
 | `build-gates validate --all-targets src` | Compiles every module under `src` that uses `env()`, for every environment, without building. Finds errors in files no entry reaches yet. |
 | `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
-| `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, and sources. |
+| `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, sources, and Nx or Turborepo cache inputs. |
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
 | `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, and on source maps that embed modules that use it. |
 

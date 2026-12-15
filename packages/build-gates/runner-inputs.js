@@ -1,0 +1,259 @@
+// build-gates doctor: whether a task runner's cache inputs cover the config
+// and the files it imports (issue #62). Nx and Turborepo replay a task's
+// output while its declared inputs are unchanged, so a config edit outside
+// them restores a build compiled under the old config. This reads the runner's
+// configuration files the way the setup guide describes them; it does not run
+// the runner, and cannot see targets that plugins infer.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+
+const TARGET_VARIABLE = 'BUILD_GATES_TARGET';
+
+const readJson = file => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
+
+const toPosix = path => path.split(sep).join('/');
+
+/** `path` relative to `dir` in posix form, or undefined when it is outside. */
+function inside(dir, path) {
+  const rel = relative(dir, path);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return rel === '' ? '' : undefined;
+  return toPosix(rel);
+}
+
+/** The nearest directory from `start` up to `stop` (inclusive) that `accept` returns true for. */
+function findUp(start, accept, stop) {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (accept(dir)) return dir;
+    if (dir === stop || dirname(dir) === dir) return undefined;
+  }
+}
+
+/** A glob, as Nx and Turborepo write them, as a regular expression over posix paths. */
+function globToRegExp(glob) {
+  let source = '';
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index];
+    if (char === '*' && glob[index + 1] === '*') {
+      index += 1;
+      if (glob[index + 1] === '/') {
+        index += 1;
+        source += '(?:.*/)?';
+      } else {
+        source += '.*';
+      }
+    } else if (char === '*') {
+      source += '[^/]*';
+    } else if (char === '?') {
+      source += '[^/]';
+    } else if (char === '{') {
+      const end = glob.indexOf('}', index);
+      if (end < 0) {
+        source += '\\{';
+      } else {
+        source += `(?:${glob.slice(index + 1, end).split(',').map(part => part.replace(/[.+^$()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '[^/]*')).join('|')})`;
+        index = end;
+      }
+    } else {
+      source += char.replace(/[.+^$()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`^${source}$`);
+}
+
+/**
+ * Whether `file` (relative to the workspace root) is covered: some pattern
+ * matches it, and no later negated pattern excludes it. Patterns are
+ * relative to the workspace root.
+ */
+function covered(file, patterns) {
+  let result = false;
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith('!');
+    const glob = (negated ? pattern.slice(1) : pattern).replace(/^\.?\//, '');
+    if (globToRegExp(glob).test(file)) result = !negated;
+  }
+  return result;
+}
+
+/** The files to cover: the config, and each file it loaded, with how it is used. */
+function describeFiles(configFile, dependencies) {
+  return dependencies.map(file => ({ file, role: file === configFile ? 'the config' : 'imported by the config' }));
+}
+
+// ---------------------------------------------------------------- Nx
+
+function nxProject(cwd, root) {
+  const dir = findUp(cwd, d => existsSync(join(d, 'project.json'))
+    || Boolean(readJson(join(d, 'package.json'))?.nx), root);
+  if (!dir) return undefined;
+  const project = readJson(join(dir, 'project.json'));
+  if (project) return { dir, project };
+  const pkg = readJson(join(dir, 'package.json'));
+  return { dir, project: { name: pkg.name, ...pkg.nx } };
+}
+
+/** Expand an Nx input list: named inputs recursively, into file patterns and env names. */
+function expandNxInputs(inputs, namedInputs, seen = new Set()) {
+  const files = [];
+  const env = [];
+  for (const input of inputs ?? []) {
+    if (typeof input === 'string') {
+      if (input.startsWith('^')) continue; // The inputs of dependencies.
+      if (Object.hasOwn(namedInputs, input)) {
+        if (seen.has(input)) continue;
+        const expanded = expandNxInputs(namedInputs[input], namedInputs, new Set([...seen, input]));
+        files.push(...expanded.files);
+        env.push(...expanded.env);
+      } else {
+        files.push(input);
+      }
+    } else if (input && typeof input === 'object') {
+      if (typeof input.env === 'string') env.push(input.env);
+      if (typeof input.fileset === 'string') files.push(input.fileset);
+    }
+  }
+  return { files, env };
+}
+
+function checkNx(cwd, configFile, dependencies) {
+  const root = findUp(cwd, dir => existsSync(join(dir, 'nx.json')));
+  if (!root) return undefined;
+  const nxJson = readJson(join(root, 'nx.json')) ?? {};
+  const found = nxProject(cwd, root);
+  if (!found) return { status: 'skip', detail: 'no project.json, or package.json with an nx key, above this directory' };
+  const { dir, project } = found;
+  const projectRoot = inside(root, dir) ?? '';
+  const namedInputs = { default: ['{projectRoot}/**/*'], ...nxJson.namedInputs, ...project.namedInputs };
+  const defaults = nxJson.targetDefaults ?? {};
+  const substitute = pattern => {
+    const negated = pattern.startsWith('!');
+    const body = (negated ? pattern.slice(1) : pattern)
+      .replaceAll('{projectRoot}', projectRoot).replaceAll('{workspaceRoot}', '').replace(/^\/+/, '');
+    return (negated ? '!' : '') + body;
+  };
+
+  const tasks = Object.entries(project.targets ?? {}).map(([name, target]) => {
+    const fallback = defaults[name] ?? defaults[target?.executor] ?? {};
+    const inputs = target?.inputs ?? fallback.inputs ?? ['default', '^default'];
+    return { name, ...expandNxInputs(inputs, namedInputs) };
+  }).filter(({ env }) => env.includes(TARGET_VARIABLE));
+
+  return report('Nx', tasks, root, describeFiles(configFile, dependencies), {
+    patterns: task => task.files.map(substitute),
+    suggest: file => {
+      const inProject = inside(dir, file);
+      return inProject !== undefined ? `"{projectRoot}/${inProject}"` : `"{workspaceRoot}/${inside(root, file)}"`;
+    },
+    noTasks: `no target in ${inside(root, join(dir, 'project.json')) ?? 'project.json'} declares ` +
+      `{ "env": "${TARGET_VARIABLE}" } as an input, so doctor cannot tell which targets build with Build Gates. ` +
+      'A target that reads the target from the environment needs it as an input, or Nx restores another target\'s build',
+  });
+}
+
+// ---------------------------------------------------------------- Turborepo
+
+const matchesEnv = (patterns = []) => patterns.some(pattern => pattern === TARGET_VARIABLE
+  || (pattern.endsWith('*') && TARGET_VARIABLE.startsWith(pattern.slice(0, -1))));
+
+function checkTurbo(cwd, configFile, dependencies) {
+  const root = findUp(cwd, dir => {
+    const turbo = readJson(join(dir, 'turbo.json'));
+    return Boolean(turbo) && !turbo.extends;
+  });
+  if (!root) return undefined;
+  const turbo = readJson(join(root, 'turbo.json'));
+  const dir = findUp(cwd, d => existsSync(join(d, 'package.json')), root) ?? root;
+  const pkg = readJson(join(dir, 'package.json')) ?? {};
+  const name = dir === root ? '//' : pkg.name;
+  const local = dir === root ? {} : (readJson(join(dir, 'turbo.json'))?.tasks ?? {});
+  const packagePath = inside(root, dir) ?? '';
+  const scripts = new Set(Object.keys(pkg.scripts ?? {}));
+
+  // A package's task: `name#task` in the root config, else `task`, with the
+  // package's own turbo.json over it. $TURBO_EXTENDS$ keeps the root's list.
+  const taskNames = new Set(Object.keys(turbo.tasks ?? {}).concat(Object.keys(local))
+    .map(key => (key.includes('#') ? (key.startsWith(`${name}#`) ? key.slice(name.length + 1) : undefined) : key))
+    .filter(task => task && scripts.has(task)));
+  const merge = (base = [], over) => {
+    if (!over) return base;
+    return over.includes('$TURBO_EXTENDS$') ? [...base, ...over.filter(item => item !== '$TURBO_EXTENDS$')] : over;
+  };
+  const tasks = [...taskNames].map(task => {
+    const base = turbo.tasks?.[`${name}#${task}`] ?? turbo.tasks?.[task] ?? {};
+    const over = local[task] ?? {};
+    return {
+      name: task,
+      env: merge(base.env, over.env),
+      inputs: over.inputs ? merge(base.inputs, over.inputs) : base.inputs,
+    };
+  }).filter(task => matchesEnv(task.env) || matchesEnv(turbo.globalEnv));
+
+  const inPackage = glob => (packagePath ? `${packagePath}/${glob}` : glob);
+  return report('Turborepo', tasks, root, describeFiles(configFile, dependencies), {
+    patterns: task => [
+      ...(turbo.globalDependencies ?? []).map(glob => glob.replace(/^\$TURBO_ROOT\$\//, '')),
+      ...(task.inputs ?? ['$TURBO_DEFAULT$']).map(input => {
+        const negated = input.startsWith('!');
+        const body = negated ? input.slice(1) : input;
+        const glob = body === '$TURBO_DEFAULT$' ? inPackage('**')
+          : body.startsWith('$TURBO_ROOT$/') ? body.slice('$TURBO_ROOT$/'.length) : inPackage(body);
+        return (negated ? '!' : '') + glob;
+      }),
+    ],
+    suggest: file => {
+      const inPkg = inside(dir, file);
+      return inPkg !== undefined ? `"${inPkg}"` : `"$TURBO_ROOT$/${inside(root, file)}"`;
+    },
+    noTasks: `no task for ${name} in turbo.json declares ${TARGET_VARIABLE} in its env, so doctor cannot tell ` +
+      'which tasks build with Build Gates. A task that reads the target from the environment needs it there, ' +
+      'or Turborepo restores another target\'s build',
+  });
+}
+
+// ---------------------------------------------------------------- Report
+
+function report(runner, tasks, root, files, { patterns, suggest, noTasks }) {
+  if (tasks.length === 0) return { status: 'warn', detail: noTasks };
+  const problems = [];
+  for (const task of tasks) {
+    const list = patterns(task);
+    for (const { file, role } of files) {
+      const rel = inside(root, file);
+      if (rel === undefined) {
+        problems.push(`${task.name}: ${toPosix(file)}, ${role}, is outside the workspace, so no ${runner} input can name it`);
+      } else if (!covered(rel, list)) {
+        problems.push(`${task.name}: no input covers ${rel}, ${role}; add ${suggest(file)}`);
+      }
+    }
+  }
+  const names = tasks.map(task => task.name).join(', ');
+  if (problems.length === 0) {
+    return { status: 'ok', detail: `${names}: the inputs cover the config and the ${files.length - 1 === 1 ? 'file' : 'files'} it imports (${files.length - 1})` };
+  }
+  return {
+    status: 'warn',
+    detail: `${problems.join('\n')}\nAn edit there does not change the task's hash, so ${runner} restores a build compiled under the old config`,
+  };
+}
+
+/**
+ * The doctor checks for Nx and Turborepo, for the workspaces above `cwd`.
+ *
+ * @param {string} cwd
+ * @param {string} configFile
+ * @param {readonly string[]} dependencies The config and the local files it imports.
+ * @returns {{ name: string, status: string, detail: string }[]}
+ */
+export function checkRunnerInputs(cwd, configFile, dependencies) {
+  return [['nx inputs', checkNx], ['turborepo inputs', checkTurbo]]
+    .map(([name, check]) => ({ name, result: check(cwd, configFile, dependencies) }))
+    .filter(({ result }) => result)
+    .map(({ name, result }) => ({ name, ...result }));
+}
