@@ -114,11 +114,68 @@ async function verifyInherited() {
   console.log('nx: for an app that uses the workspace root\'s config, declaring that file made its edit rebuild; the per-app path restored the old build');
 }
 
+/** Run build-gates doctor in a project and return its line for the Nx inputs. */
+function doctor(name) {
+  const { stdout } = runIn(join(root, 'apps', name), cleanEnv())([join(root, 'node_modules/build-gates/cli.js'), 'doctor']);
+  const lines = stdout.split('\n');
+  const start = lines.findIndex(line => /^\w+\s+nx inputs\s/.test(line));
+  assert.ok(start >= 0, stdout);
+  const end = lines.findIndex((line, index) => index > start && /^\w+\s{2}/.test(line));
+  return lines.slice(start, end).join('\n');
+}
+
+/**
+ * Issue #62: build-gates doctor compares the config and the files it imports
+ * with each Build Gates target's inputs. A warning it gives is real: the file
+ * it names does not change the hash. Its suggestion is right: with it, an
+ * edit to the file rebuilds.
+ */
+async function verifyDoctor() {
+  assert.match(doctor('web'), /^ok\s+nx inputs\s+build: the inputs cover the config/);
+  assert.match(doctor('inherit'), /^ok\s+nx inputs\s+build: the inputs cover the config/);
+  assert.match(doctor('projectRoot'),
+    /^warn\s+nx inputs\s+build: no input covers build-gates\.config\.js, the config; add "\{workspaceRoot\}\/build-gates\.config\.js"/);
+  assert.match(doctor('naive'), /^warn\s+nx inputs\s+no target in apps\/naive\/project\.json declares \{ "env": "BUILD_GATES_TARGET" \}/);
+
+  // The root config takes its environments from a file it imports.
+  await mkdir(join(root, 'shared'));
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n");
+  await writeFile(join(root, 'build-gates.config.js'), [
+    "import { defineConfig } from 'build-gates/config';",
+    "import { names } from './shared/environments.js';",
+    'export default defineConfig({ environments: names });',
+  ].join('\n'));
+  assert.match(doctor('inherit'),
+    /^warn\s+nx inputs\s+build: no input covers shared\/environments\.js, imported by the config; add "\{workspaceRoot\}\/shared\/environments\.js"/);
+
+  // Without that input, an edit to the imported file restores the old build.
+  const count = async () => (await ran()).filter(line => line.startsWith('inherit ')).length;
+  await build('inherit', 'E2');
+  const before = await count();
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n// edited\n");
+  await build('inherit', 'E2');
+  assert.equal(await count(), before, 'an edit to an undeclared import rebuilt');
+
+  // With the input doctor suggests, doctor is satisfied and the edit rebuilds.
+  const projectFile = join(root, 'apps/inherit/project.json');
+  const project = JSON.parse(await readFile(projectFile, 'utf8'));
+  project.targets.build.inputs.push('{workspaceRoot}/shared/environments.js');
+  await writeFile(projectFile, JSON.stringify(project));
+  assert.match(doctor('inherit'), /^ok\s+nx inputs\s+build: the inputs cover the config and the file it imports \(1\)/);
+  await build('inherit', 'E2');
+  const declared = await count();
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n// edited again\n");
+  await build('inherit', 'E2');
+  assert.equal(await count(), declared + 1, 'an edit to a declared import restored the old build');
+  console.log('nx: build-gates doctor accepted the guide\'s inputs, and named the per-app path, a project without the target, and an undeclared import; that import\'s edit restored the old build until doctor\'s suggested input was added');
+}
+
 try {
   await prepare();
   await verifyGuided();
   await verifyNaive();
   await verifyInherited();
+  await verifyDoctor();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

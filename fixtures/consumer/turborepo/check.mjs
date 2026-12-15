@@ -179,6 +179,63 @@ async function verifyInherited() {
   console.log('turborepo: for an app that uses the workspace root\'s config, declaring it with $TURBO_ROOT$ made its edit rebuild; the per-app path restored the old build');
 }
 
+/** Run build-gates doctor in a package and return its lines for the Turborepo inputs. */
+function doctor(name) {
+  const { stdout } = runIn(join(root, 'apps', name), cleanEnv())([join(root, 'node_modules/build-gates/cli.js'), 'doctor']);
+  const lines = stdout.split('\n');
+  const start = lines.findIndex(line => /^\w+\s+turborepo inputs\s/.test(line));
+  assert.ok(start >= 0, stdout);
+  const end = lines.findIndex((line, index) => index > start && /^\w+\s{2}/.test(line));
+  return lines.slice(start, end).join('\n');
+}
+
+/**
+ * Issue #62: build-gates doctor compares the config and the files it imports
+ * with each Build Gates task's inputs. A warning it gives is real, and its
+ * suggestion makes the edit rebuild.
+ */
+async function verifyDoctor() {
+  const ok = /^ok\s+turborepo inputs\s+build: the inputs cover the config/;
+  for (const name of ['web', 'shared', 'inherit']) assert.match(doctor(name), ok, name);
+  assert.match(doctor('perapp'),
+    /^warn\s+turborepo inputs\s+build: no input covers build-gates\.config\.js, the config; add "\$TURBO_ROOT\$\/build-gates\.config\.js"/);
+  // Leaving the target out of env, or passing it through, is the case the guide warns about.
+  for (const name of ['undeclared', 'naive']) {
+    assert.match(doctor(name), new RegExp(`^warn\\s+turborepo inputs\\s+no task for ${name} in turbo\\.json declares BUILD_GATES_TARGET`), name);
+  }
+
+  // The root config takes its environments from a file it imports.
+  await mkdir(join(root, 'shared'));
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n");
+  await writeFile(join(root, 'build-gates.config.js'), [
+    "import { defineConfig } from 'build-gates/config';",
+    "import { names } from './shared/environments.js';",
+    'export default defineConfig({ environments: names });',
+  ].join('\n'));
+  assert.match(doctor('inherit'),
+    /^warn\s+turborepo inputs\s+build: no input covers shared\/environments\.js, imported by the config; add "\$TURBO_ROOT\$\/shared\/environments\.js"/);
+
+  // Without that input, an edit to the imported file restores the old build.
+  build('inherit', 'E2');
+  const before = (await ran('inherit')).length;
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n// edited\n");
+  build('inherit', 'E2');
+  assert.equal((await ran('inherit')).length, before, 'an edit to an undeclared import rebuilt');
+
+  // With the input doctor suggests, doctor is satisfied and the edit rebuilds.
+  const turboFile = join(root, 'turbo.json');
+  const turboJson = JSON.parse(await readFile(turboFile, 'utf8'));
+  turboJson.tasks['inherit#build'].inputs.push('$TURBO_ROOT$/shared/environments.js');
+  await writeFile(turboFile, JSON.stringify(turboJson));
+  assert.match(doctor('inherit'), /^ok\s+turborepo inputs\s+build: the inputs cover the config and the file it imports \(1\)/);
+  build('inherit', 'E2');
+  const declared = (await ran('inherit')).length;
+  await writeFile(join(root, 'shared/environments.js'), "export const names = ['E0', 'E1', 'E2', 'E3'];\n// edited again\n");
+  build('inherit', 'E2');
+  assert.equal((await ran('inherit')).length, declared + 1, 'an edit to a declared import restored the old build');
+  console.log('turborepo: build-gates doctor accepted the guide\'s inputs, and named the per-app path, tasks without the target, and an undeclared import; that import\'s edit restored the old build until doctor\'s suggested input was added');
+}
+
 try {
   await prepare();
   await verifyGuided();
@@ -187,6 +244,7 @@ try {
   await verifyRemoved();
   await verifyShared();
   await verifyInherited();
+  await verifyDoctor();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

@@ -45,6 +45,7 @@
     "jest.js",
     "jest.d.ts",
     "plugin-core.js",
+    "runner-inputs.js",
     "rollup.js",
     "rollup.d.ts",
     "vite.js",

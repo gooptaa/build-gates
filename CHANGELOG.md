@@ -30,6 +30,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - The setup guide's Nx and Turborepo inputs now cover an app that uses the
   workspace root's config. The per-app path they gave named no file there, so
   the runner restored builds compiled under an old config (#62).
+- `build-gates doctor` checks, in an Nx or Turborepo workspace, that each
+  task with `BUILD_GATES_TARGET` as an input also has the config and every
+  local file it imports as inputs. It warns with the input to add, or when no
+  task declares the target (#62).
 - The setup guide now says:
   - to compile libraries in each app, not on their own, since a library built
     for one target passes every check inside an app built for another (#61);
