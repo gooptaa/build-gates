@@ -1,6 +1,6 @@
 import { BuildGatesError, codes } from '#core';
 
-import { createPlugin } from './plugin-core.js';
+import { createPlugin, duplicatePlugins } from './plugin-core.js';
 
 /**
  * Vite's watcher drops a change to a file within 50 ms of the previous one,
@@ -19,7 +19,7 @@ const RECHECK_MS = [100, 1000];
  */
 export function buildGates(options = {}) {
   const { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor } =
-    createPlugin(options, { name: 'build-gates' });
+    createPlugin(options, { name: 'build-gates', host: 'Vite' });
   /** The Vitest instance, when the plugin runs in Vitest. */
   let vitest;
   /** The dev server's file watcher, when there is one. */
@@ -65,7 +65,11 @@ export function buildGates(options = {}) {
     ...plugin,
     enforce: 'pre',
 
+    // The dev server's buildStart is not given the plugins, so check here:
+    // this fails vite build, the dev server, and Vitest alike.
     configResolved(config) {
+      const duplicate = duplicatePlugins('Vite', config.plugins);
+      if (duplicate) throw duplicate;
       context.cwd = config.root;
     },
 

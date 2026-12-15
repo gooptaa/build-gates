@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The Rollup, Vite and esbuild plugins now fail with `BG301` when added to
+  the same build more than once, as the Webpack and Rspack plugin does. The
+  build used the first plugin's target, and with esbuild a later plugin's
+  manifest named its own target, so `report --verify` accepted the wrong
+  build (#77).
 - Watch sessions and dev servers now rebuild when a local file the config
   imports or requires changes, with the new values. Webpack, Rspack, Rollup,
   esbuild, Vite and Vitest kept compiling with the old ones until restarted.

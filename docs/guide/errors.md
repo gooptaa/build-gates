@@ -66,6 +66,9 @@ The compiler reports every problem in a module together, in source order.
 - **Vitest:** a Vitest that lacks `defineCacheKeyGenerator` or
   `watcher.onFileChange`, which the plugin needs to keep cached modules
   per target. Use a [supported version](../compatibility.md#supported-versions).
+- **Rollup, Vite, Vitest, esbuild:** the plugin added twice, such as by a
+  shared preset and by the app's own config. Keep one, and set the target
+  there.
 - **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
   Gates from compiling a module that uses `env()`. With esbuild, so does
   another plugin that loads the file first.

@@ -7,7 +7,7 @@ import { createPlugin } from './plugin-core.js';
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} [options]
  */
 export function buildGates(options = {}) {
-  return createPlugin(options, { name: 'build-gates' }).plugin;
+  return createPlugin(options, { name: 'build-gates', host: 'Rollup' }).plugin;
 }
 
 /**
