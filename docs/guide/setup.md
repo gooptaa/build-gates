@@ -357,10 +357,14 @@ To scan a dot directory such as `.next`, pass it as the path:
 
 Pass `manifest: true` to any plugin to write `build-gates.json` into the output
 directory. It names the target, the environments, the groups if the config has
-any, a digest of the config, and the Build Gates compiler version, plus a source revision if you pass one
+any, a digest of the config, the config's path relative to the build's working
+directory, and the Build Gates compiler version, plus a source revision if you pass one
 (`manifest: { sourceRevision }`). When another source named a different target,
 it also records `targetSource`, the source that decided, and `overridden`, each
 source it overrode with the target it named. Otherwise neither field appears.
+The config's path shows which file the build used. A project without a config
+of its own uses the first one in a directory above it, even outside its
+repository, and `build-gates doctor` warns about that.
 A deployment can check what it received with
 `build-gates report --verify dist/build-gates.json --target E3`. Always name the
 target you expect: without `--target` or `BUILD_GATES_TARGET`, `--verify`
