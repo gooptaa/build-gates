@@ -12,6 +12,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - `BG102`, `BG002` and config errors show a name that is not printable ASCII
   escaped as well, such as `"qа" ("q\u0430")`, so a look-alike letter can be
   told from the configured name (#80).
+- `scan --forbid` now reads every file under the paths, whatever its type,
+  including dot directories and `node_modules` (but not `.git`), and `.gz`
+  and `.br` files decompressed. It read only scripts, HTML and source maps,
+  so text in a JSON catalog, CSS, SVG, an RSC payload, `.next`, or a server
+  bundle's `node_modules` passed. The specifier and source map checks are
+  unchanged (#64).
 - The Rollup, Vite and esbuild plugins now fail with `BG301` when added to
   the same build more than once, as the Webpack and Rspack plugin does. The
   build used the first plugin's target, and with esbuild a later plugin's
