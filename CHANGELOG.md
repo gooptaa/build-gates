@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `scan --forbid` now reads every file under the paths, whatever its type,
+  including dot directories and `node_modules` (but not `.git`), and `.gz`
+  and `.br` files decompressed. It read only scripts, HTML and source maps,
+  so text in a JSON catalog, CSS, SVG, an RSC payload, `.next`, or a server
+  bundle's `node_modules` passed. The specifier and source map checks are
+  unchanged (#64).
 - Watch sessions and dev servers now rebuild when a local file the config
   imports or requires changes, with the new values. Webpack, Rspack, Rollup,
   esbuild, Vite and Vitest kept compiling with the old ones until restarted.
