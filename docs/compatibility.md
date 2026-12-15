@@ -242,6 +242,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed, supported profile | Fails on the unresolved `build-gates/compile-time` import. No output is written. |
 | Plugin excluding the sources, stock warnings | The plugin fails resolution with `BG301`. No output is written. |
+| Plugin added twice, `E2` then `E3` | Fails with `BG301`, naming the count. No output is written (#77). |
 | Plugin removed, stock warnings | Writes a bundle with a residual import. Unsupported. |
 | Source maps | Without tree-shaking, the token after a replaced call on the same line and the branch body map to their original line and column, with the original source content. |
 | `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. A plugin after Build Gates can still request recompilation of a cached module. Without the cache-key check, the E3 build reused the E2 module. |
@@ -264,6 +265,7 @@ the dev server, JavaScript sources.
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
+| Plugin added twice, `E2` then `E3` | `vite build` fails with `BG301`, naming the count, and writes no output. `createServer` rejects with it (#77). |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, as is an edit to a `./groups.js` the config imports (#67), and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
@@ -292,6 +294,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | E2 and E3 runs | Each run passes a test that asserts the release and result for its target. The runs share a `fsModuleCache`. |
 | Missing and unknown targets | No target fails the run with `BG001`; `E9` and `e3` with `BG002`. |
 | Plugin removed or excluding the sources | Fails resolving `build-gates/compile-time`, or with `BG301`. |
+| Plugin added twice, `E2` then `E3` | The run fails with `BG301` (#77). |
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
 | Required Vitest APIs | Given a Vitest context without `defineCacheKeyGenerator` or `watcher.onFileChange`, the plugin fails with `BG301` ([ADR 0015](adr/0015-host-behavior.md)). |
@@ -376,6 +379,7 @@ script and the esbuild API. Every build writes to a fresh output file.
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
+| Plugin added twice, `E2` then `E3`, each with `manifest: true` | Fails with `BG301`, naming the count. No output or manifest is written (#77). |
 | Compiler diagnostics | A config without E2 fails with `BG102` at `src/checkout.js` and the line of the `env('E2')` call. No output is written. |
 | Source maps | Unminified, the selected branch maps to its original line and column, with the original source content. |
 | `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |

@@ -56,6 +56,9 @@ async function prepare() {
   // plugin removed, then the plugin present but excluding every source file.
   await variant('rollup.no-plugin.config.js', 'plugins: [nodeResolve()]');
   await variant('rollup.stock.config.js', 'plugins: [nodeResolve()], onwarn: undefined');
+  // A shared preset's plugin and the app's own, with another target (#77).
+  await variant('rollup.twice.config.js',
+    "plugins: [buildGates({ target: 'E2' }), buildGates({ target: 'E3' }), nodeResolve()]");
   await variant('rollup.skipped.config.js',
     'plugins: [buildGates({ target: args.configTarget, exclude: /src/ }), nodeResolve()], onwarn: undefined');
 }
@@ -86,6 +89,9 @@ async function verifyCli() {
   await assertMissing(build({ config: 'rollup.skipped.config.js', args: ['--configTarget', 'E3'],
     fails: /\[BG301\]/ }));
   console.log('rollup CLI: the plugin rejected an excluded module that imports the compile-time API');
+
+  await assertMissing(build({ config: 'rollup.twice.config.js', fails: /\[BG301\][^]*added 2 times to the same Rollup build/ }));
+  console.log('rollup CLI: the plugin added twice failed with BG301 without output');
 
   // Outside the supported profile: record stock Rollup without the plugin.
   const stock = build({ config: 'rollup.stock.config.js', args: ['--configTarget', 'E3'] });

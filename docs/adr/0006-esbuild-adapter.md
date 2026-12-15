@@ -29,7 +29,11 @@ resolution session. `esbuild` is an optional peer dependency.
 - **`onStart`** resolves the config and target with `resolveBuildGatesFresh`
   on every build and rebuild, and fails the build on a resolution error before
   any output is written. It also fails with `BG301` unless `bundle` is `true`.
-  A target that changes between rebuilds fails with `BG301`.
+  A target that changes between rebuilds fails with `BG301`. So does a build
+  with more than one Build Gates plugin (issue #77), counted in
+  `initialOptions.plugins` by a `Symbol.for` marker, as ADR 0004 rejects a
+  second Webpack plugin. Each instance resolved its own target, the first
+  compiled every module, and a later one's manifest named its own target.
 - **Entry points** are resolved through `build.resolve()`, so other plugins and
   esbuild still resolve them, and the result adds the config to `watchFiles`.
   Builds with no Build Gates module therefore still rebuild on config edits.

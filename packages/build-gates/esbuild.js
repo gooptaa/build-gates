@@ -5,7 +5,7 @@ import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, serializeManifest, transform,
 } from '#core';
 
-import { createSession, manifestCollision, parseOptions } from './plugin-core.js';
+import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
 
 const loaders = {
   '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
@@ -47,8 +47,10 @@ export function buildGates(options = {}) {
 
   return {
     name: 'build-gates',
+    [PLUGIN]: true,
     setup(build) {
       context.cwd = build.initialOptions.absWorkingDir ?? process.cwd();
+      const duplicate = duplicatePlugins('esbuild', build.initialOptions.plugins);
       const { outdir, outfile } = build.initialOptions;
       const outputDir = () => {
         const dir = outdir ?? (outfile && dirname(outfile));
@@ -58,6 +60,7 @@ export function buildGates(options = {}) {
       // Every build and rebuild reads the current config. Errors here fail the
       // build before esbuild writes any output.
       build.onStart(async () => {
+        if (duplicate) return { errors: toMessages(duplicate) };
         if (build.initialOptions.bundle !== true) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the esbuild plugin requires bundle: true, so that every compile-time import is checked.')) };

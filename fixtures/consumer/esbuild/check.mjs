@@ -388,6 +388,15 @@ async function verifyManifest() {
     delete process.env.BUILD_GATES_CLI_TARGET;
   }
   console.log('esbuild: the manifest is in outputFiles with write: false; without an output path the build fails; an override is recorded');
+
+  // The plugin added twice: the first one's target was used, and the
+  // manifest named the second (#77).
+  const twice = join(root, 'out', `twice-${outputs++}`);
+  await assert.rejects(esbuild.build({ ...options, outdir: twice, write: true,
+    plugins: [buildGates({ target: 'E2', manifest: true }), buildGates({ target: 'E3', manifest: true })] }),
+  /\[BG301\][^]*added 2 times to the same esbuild build/);
+  await assertMissing(twice);
+  console.log('esbuild: the plugin added twice failed with BG301 without output');
 }
 
 try {
