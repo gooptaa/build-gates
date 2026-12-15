@@ -608,7 +608,9 @@ async function scan(args) {
       throw new UsageError(`${path} is not a .js, .mjs, .cjs, .html, .htm or .map file.`);
     }
   }
-  const files = await findFiles(positionals, isOutput);
+  // findFiles keeps a file named as a path whatever its type; with --forbid,
+  // such a file that is not a script, HTML or map, such as a .gz, is read below.
+  const files = (await findFiles(positionals, isOutput)).filter(isOutput);
   // --forbid names the text, so it reads every file (issue #64): JSON
   // catalogs, CSS, SVG, RSC payloads, .next and other dot directories, and
   // server bundles under node_modules. The checks for the specifier and source

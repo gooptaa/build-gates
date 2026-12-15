@@ -211,10 +211,12 @@ async function verifyScan() {
     /standalone\/node_modules\/server\/index\.js:1:\d+: contains forbidden text/);
   // A file given by name is read too, whatever its extension.
   cli(['scan', '--forbid', 'new checkout', 'out/forbid/style.css'], { fails: /style\.css:1:\d+: contains forbidden text/ });
+  cli(['scan', '--forbid', 'new checkout', 'out/forbid/bundle.js.gz'], { fails: /bundle\.js\.gz:1:14: contains forbidden text/ });
   // A compressed file that cannot be decompressed fails the scan.
   await plant('broken/app.js.gz', 'not gzip');
   assert.match(cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken'], { fails: /could not decompress 1 file/ }),
     /out\/forbid\/broken\/app\.js\.gz/);
+  cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken/app.js.gz'], { fails: /could not decompress 1 file/ });
   console.log('cli scan: --forbid found the text in JSON, CSS, SVG, RSC, text, manifest and JSX files, in .gz and .br files, in a binary file, under .next and node_modules; it skipped .git, and failed on a file it could not decompress');
 
   // Marking the specifier external lets a build without the plugin succeed;
