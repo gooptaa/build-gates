@@ -34,11 +34,12 @@ the plugin, or `--config` to the CLI, to name the file instead.
 The config is code that runs during the build. It is loaded synchronously, so
 an ES module config cannot use top-level `await`.
 
-Watch sessions and dev servers reload the config file when it changes, but
-not the files it imports. After editing a file the config reads its
-environments or groups from, restart them: until then they keep compiling
-with the old values, even if you save the config file again, because Node
-keeps the imported module loaded. A build started afresh reads the edit.
+Watch sessions and dev servers reload the config when it, or a local file it
+imports or requires, changes, and rebuild with the new values. Files under
+`node_modules`, files the config reads some other way, such as with
+`readFileSync`, and environment variables it reads aren't watched: after
+changing one, restart. The config is evaluated again only when it or a file
+it loaded changes.
 
 ### Groups
 

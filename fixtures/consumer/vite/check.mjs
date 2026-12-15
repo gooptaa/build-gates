@@ -11,6 +11,7 @@ import { build as viteBuild, createServer } from 'vite';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  groupsModule, importingGroupConfig,
   prepareConsumer, resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 
@@ -20,6 +21,7 @@ const baseEnv = cleanEnv();
 const root = await createRoot('vite');
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
+const groupsFile = join(root, 'groups.js');
 let outputs = 0;
 
 /** Run `vite build` into a fresh directory and return it. */
@@ -183,6 +185,15 @@ async function verifyDevServer() {
     await writeFile(configFile, groupConfig(['E2']));
     await poll(url, off, 'group without E3');
 
+    // Issue #67: an edit to a file the config imports is served too.
+    await writeFile(groupsFile, groupsModule(['E3']));
+    await writeFile(configFile, importingGroupConfig());
+    await poll(url, ok, 'group with E3 from groups.js');
+    await writeFile(groupsFile, groupsModule(['E2']));
+    await poll(url, off, 'groups.js without E3');
+    await writeFile(groupsFile, groupsModule(['E3']));
+    await poll(url, ok, 'groups.js with E3 again');
+
     // Two saves within Vite's 50 ms watcher throttle, as format-on-save can
     // make: the watcher drops the second event, and only the second changes
     // the result. The plugin checks the config again after the window.
@@ -195,8 +206,9 @@ async function verifyDevServer() {
   }).finally(async () => {
     await writeFile(checkoutFile, checkout);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   });
-  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered; a group membership change, and the second of two quick saves, were served');
+  console.log('vite dev: E3 served with a source map; config edits (BG102, BG003) and deletion (BG004) were served as errors; fixing recovered; a group membership change, an edit to a file the config imports, and the second of two quick saves, were served');
 
   // Without a target the server refuses to start or to serve the module.
   await withServer(undefined, async server => {
@@ -246,9 +258,27 @@ async function verifyBuildWatch() {
       await assertMissing(index);
       await writeFile(configFile, configSource(allNames));
     },
+    // Issue #67: an edit to a file the config imports rebuilds. One change
+    // per step; groups.js is not watched until the config imports it.
     async error => {
       assert.ifError(error);
       await verifyBuild(outDir, 'E3');
+      await writeFile(groupsFile, groupsModule(['E3']));
+      await writeFile(configFile, importingGroupConfig());
+    },
+    async error => {
+      assert.ifError(error);
+      await writeFile(sourceFile, groupedCheckout(source));
+    },
+    async error => {
+      assert.ifError(error);
+      assert.equal(render(await entryScript(outDir)), 'E3: new checkout');
+      await writeFile(groupsFile, groupsModule(['E2']));
+    },
+    async error => {
+      assert.ifError(error);
+      assert.equal(render(await entryScript(outDir)), 'E3: classic checkout',
+        'the watch rebuild ignored an edit to a file the config imports');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     },
     async error => {
@@ -284,14 +314,47 @@ async function verifyBuildWatch() {
     delete process.env.BUILD_GATES_TARGET;
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
-  console.log('vite build --watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; source edits rebuilt');
+  console.log('vite build --watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; source edits rebuilt');
+}
+
+/**
+ * Issue #67: the plugin session that Vite, Vitest, Rollup, esbuild, and Jest
+ * share must compare a file with the contents the config read, not with the
+ * contents after the load. Here the config rewrites the file it imported
+ * while it evaluates, so the first resolution is already out of date.
+ * Watcher events would hide a mistake, so drive the session directly.
+ */
+async function verifySessionFingerprint() {
+  const { createSession } = await import(pathToFileURL(join(root, 'node_modules/build-gates/plugin-core.js')).href);
+  await writeFile(groupsFile, groupsModule(['E2']));
+  await writeFile(configFile, [
+    "import { writeFileSync } from 'node:fs';",
+    importingGroupConfig(),
+    `writeFileSync(new URL('./groups.js', import.meta.url), ${JSON.stringify(groupsModule(['E3']))});`,
+  ].join('\n'));
+  try {
+    const session = createSession({ target: 'E3' });
+    session.context.cwd = root;
+    await session.refresh();
+    assert.deepEqual(session.getState().resolution.config.groups.NEW, ['E2']);
+    assert.equal(session.isCurrent(), false, 'the session took the edited file for the one the config read');
+    await session.ensureCurrent();
+    assert.deepEqual(session.getState().resolution.config.groups.NEW, ['E3']);
+    assert.equal(session.isCurrent(), true);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
+  }
+  console.log('vite plugin session: a file the config imported and changed while loading made the session reload');
 }
 
 try {
   await prepare();
   await verifyCli();
   await verifyBuildSourceMap();
+  await verifySessionFingerprint();
   await verifyDevServer();
   await verifyBuildWatch();
 } finally {

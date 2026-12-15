@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  groupsModule, importingGroupConfig,
   prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
@@ -18,6 +19,7 @@ const root = await createRoot('esbuild');
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
 const sourceFile = join(root, 'src/checkout.js');
+const groupsFile = join(root, 'groups.js');
 let outputs = 0;
 let esbuild;
 let buildGates;
@@ -190,6 +192,14 @@ async function verifyRebuild() {
     await writeFile(configFile, groupConfig(['E2']));
     await rebuild();
     assert.equal(run([file]).stdout, 'E3: classic checkout', 'a rebuild ignored a group change');
+    // Issue #67: an edit to a file the config imports rebuilds too.
+    await writeFile(groupsFile, groupsModule(['E2']));
+    await writeFile(configFile, importingGroupConfig());
+    await rebuild();
+    assert.equal(run([file]).stdout, 'E3: classic checkout');
+    await writeFile(groupsFile, groupsModule(['E3']));
+    await rebuild();
+    assert.equal(run([file]).stdout, 'E3: new checkout', 'a rebuild ignored an edit to a file the config imports');
     await writeFile(configFile, configSource(allNames));
     await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     await rebuild();
@@ -198,6 +208,7 @@ async function verifyRebuild() {
     await context.dispose();
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
 
   // The target comes from the environment and changes between rebuilds.
@@ -218,7 +229,7 @@ async function verifyRebuild() {
   await assert.rejects(esbuild.build({ ...options(plain, {}), entryPoints: ['src/plain.js'] }),
     error => /\[BG001\]/.test(messages(error)));
   await assertMissing(plain);
-  console.log('esbuild rebuild: config edits (BG102, BG003), deletion (BG004), and a target change (BG301) failed without output; fixing recovered; a group membership change rebuilt; BG001 without Build Gates modules');
+  console.log('esbuild rebuild: config edits (BG102, BG003), deletion (BG004), and a target change (BG301) failed without output; fixing recovered; a group membership change rebuilt, also from a file the config imports; BG001 without Build Gates modules');
 }
 
 /** Run a watch session, calling one step per completed build. */
@@ -280,9 +291,26 @@ async function verifyWatch() {
         await assertMissing(file);
         await replaceFile(configFile, configSource(allNames));
       },
+      // Issue #67: an edit to a file the config imports rebuilds. One change
+      // per step, so each starts one rebuild; groups.js is not watched yet.
       async errors => {
         assert.equal(errors, undefined);
         await verifyBundle(file, 'E3');
+        await replaceFile(groupsFile, groupsModule(['E3']));
+        await replaceFile(configFile, importingGroupConfig());
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        await replaceFile(sourceFile, groupedCheckout(source));
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        assert.equal(run([file]).stdout, 'E3: new checkout');
+        await replaceFile(groupsFile, groupsModule(['E2']));
+      },
+      async errors => {
+        assert.equal(errors, undefined);
+        assert.equal(run([file]).stdout, 'E3: classic checkout', 'the watch rebuild ignored an edit to a file the config imports');
         await replaceFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
       },
       async errors => {
@@ -293,6 +321,7 @@ async function verifyWatch() {
   } finally {
     await replaceFile(sourceFile, source);
     await replaceFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
 
   // A plain entry still watches the config: editing it fails the rebuild.
@@ -318,7 +347,7 @@ async function verifyWatch() {
       await assertMissing(unset);
     },
   ]);
-  console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a plain entry watches the config; a first build without a target failed with BG001');
+  console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; a plain entry watches the config; a first build without a target failed with BG001');
 }
 
 const cwd = process.cwd();

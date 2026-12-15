@@ -13,7 +13,9 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 import webpack from 'webpack';
 
 import { releaseAgeArg } from '../hosts.mjs';
-import { groupConfig, groupedCheckout, packageTarball, replaceFile } from '../support.mjs';
+import {
+  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile,
+} from '../support.mjs';
 
 const require = createRequire(import.meta.url);
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -334,6 +336,7 @@ async function verifyWatch() {
     output: { path: outDir, filename: 'main.cjs' },
   });
   const configFile = join(root, 'build-gates.config.js');
+  const groupsFile = join(root, 'groups.js');
   const sourceFile = join(root, 'src/checkout.js');
   const source = await readFile(sourceFile, 'utf8');
 
@@ -386,6 +389,18 @@ async function verifyWatch() {
     async stats => {
       assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
       assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
+      // Issue #67: the group's members move to a file the config imports.
+      await replaceFile(groupsFile, groupsModule(['E2']));
+      await replaceFile(configFile, importingGroupConfig());
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      assert.equal(run([bundle]).stdout, 'E3: classic checkout');
+      await replaceFile(groupsFile, groupsModule(['E3']));
+    },
+    async stats => {
+      assert.ok(!stats.hasErrors(), stats.toString('errors-only'));
+      assert.equal(run([bundle]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     },
     async stats => {
@@ -410,8 +425,9 @@ async function verifyWatch() {
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await writeFile(sourceFile, source);
     await replaceFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
-  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
+  console.log('webpack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt, also when only a file the config imports changed');
 }
 
 /** Run a watch session through `steps`, one per completed build, then close it. */

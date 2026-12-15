@@ -135,20 +135,27 @@ export class BuildGatesPlugin {
     for (const key of Object.keys(rule)) if (rule[key] === undefined) delete rule[key];
     compiler.options.module.rules.push(rule);
 
-    // { resolution, configFile } after a successful resolution, otherwise
-    // { error, configFile } with the last known config file.
-    let state = { configFile };
+    // { resolution, configFile, files } after a successful resolution,
+    // otherwise { error, configFile, files } with the last known config file.
+    // `files` are the config and the local files it imports (issue #67).
+    let state = { configFile, files: configFile ? [configFile] : [] };
     const refresh = async () => {
       try {
         const resolution = await resolveBuildGatesFresh(inputs);
         if (state.resolution && resolution.target !== state.resolution.target) {
-          throw new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+          const error = new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the target changed during a watch session; restart the build.',
             { file: resolution.configFile });
+          error.dependencies = resolution.dependencies;
+          throw error;
         }
-        state = { resolution, configFile: resolution.configFile };
+        state = { resolution, configFile: resolution.configFile, files: [...resolution.dependencies] };
       } catch (error) {
-        state = { error, configFile: error.configFile ?? error.file ?? state.configFile };
+        const failed = error.configFile ?? error.file ?? state.configFile;
+        state = {
+          error, configFile: failed,
+          files: error.dependencies ? [...error.dependencies] : failed ? [failed] : state.files,
+        };
       }
     };
 
@@ -164,7 +171,7 @@ export class BuildGatesPlugin {
     // modifiedFiles and removedFiles are documented by both hosts.
     compiler.hooks.watchRun.tapPromise(NAME, async () => {
       const touched = [compiler.modifiedFiles, compiler.removedFiles]
-        .some(files => files?.has(state.configFile));
+        .some(changed => state.files.some(file => changed?.has(file)));
       if (!state.resolution || state.error || touched) await refresh();
     });
 
@@ -176,7 +183,7 @@ export class BuildGatesPlugin {
     // Fail the compilation itself on a resolution error, even when no module
     // uses Build Gates, and watch the config so fixing it rebuilds.
     compiler.hooks.thisCompilation.tap(NAME, compilation => {
-      if (state.configFile) compilation.fileDependencies.add(state.configFile);
+      for (const file of state.files) compilation.fileDependencies.add(file);
       if (state.error) compilation.errors.push(state.error);
       // A target source that named another target (BG007) is a warning.
       for (const message of state.resolution?.warnings ?? []) {

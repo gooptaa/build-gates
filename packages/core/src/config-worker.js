@@ -1,0 +1,83 @@
+// Loads a config module in a fresh worker thread, so the config and every
+// module it imports are evaluated again (issue #67). Reports the value and
+// the local files the config loaded, with a hash of each, for hosts to watch.
+// See loadConfigGraph.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import * as nodeModule from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parentPort, workerData } from 'node:worker_threads';
+
+/** Each local file the config resolved, with a hash of its contents or 'missing'. */
+const loaded = new Map();
+
+const localFile = url => {
+  if (!url?.startsWith('file:')) return undefined;
+  const file = fileURLToPath(url.split(/[?#]/, 1)[0]);
+  return /[\\/]node_modules[\\/]/.test(file) ? undefined : file;
+};
+
+const hashFile = file => {
+  try {
+    return createHash('sha256').update(readFileSync(file)).digest('hex');
+  } catch {
+    return 'missing';
+  }
+};
+
+// Record every local file the config loads, through import or require. Node
+// documents these synchronous hooks (Stability 1.1 on Node 22, 1.2 from Node
+// 24.13.1). Without them, only the config file itself is known.
+try {
+  nodeModule.registerHooks?.({
+    resolve(specifier, context, next) {
+      let result;
+      try {
+        result = next(specifier, context);
+      } catch (error) {
+        // A relative or absolute import that does not resolve, such as a
+        // deleted file: watch for it to come back.
+        if (/^(?:\.{1,2}\/|\/|file:)/.test(specifier) && context.parentURL) {
+          const file = localFile(new URL(specifier, context.parentURL).href);
+          if (file && !loaded.has(file)) loaded.set(file, 'missing');
+        }
+        throw error;
+      }
+      const file = localFile(result.url);
+      if (file && !loaded.has(file)) loaded.set(file, 'missing');
+      return result;
+    },
+    load(url, context, next) {
+      // Hash the file before Node reads it: an edit after this point makes
+      // the recorded hash differ, so the next load sees the change.
+      const file = localFile(url);
+      if (file) loaded.set(file, hashFile(file));
+      return next(url, context);
+    },
+  });
+} catch {
+  // Discovery is best effort; loading still works.
+}
+
+const files = () => [...loaded];
+
+try {
+  const namespace = await import(pathToFileURL(workerData).href);
+  if (!Object.hasOwn(namespace, 'default')) {
+    parentPort.postMessage({ error: { kind: 'no-default' }, files: files() });
+  } else {
+    try {
+      parentPort.postMessage({ value: namespace.default, files: files() });
+    } catch (cause) {
+      // A value with functions or other uncloneable parts.
+      parentPort.postMessage({
+        error: { kind: 'uncloneable', message: cause?.message ?? String(cause) }, files: files(),
+      });
+    }
+  }
+} catch (cause) {
+  parentPort.postMessage({
+    error: { kind: 'load', name: cause?.name, message: cause?.message ?? String(cause), code: cause?.code },
+    files: files(),
+  });
+}

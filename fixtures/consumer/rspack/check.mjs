@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { spec } from '../hosts.mjs';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  groupsModule, importingGroupConfig,
   prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
 
@@ -20,6 +21,7 @@ const run = runIn(root, cleanEnv());
 const cli = join(root, 'node_modules/@rspack/cli/bin/rspack.js');
 const bin = join(root, 'node_modules/.bin/build-gates');
 const configFile = join(root, 'build-gates.config.js');
+const groupsFile = join(root, 'groups.js');
 const valueConfig = [
   "import { defineConfig } from 'build-gates/config';",
   `export default defineConfig({ environments: ${JSON.stringify(allNames)},`,
@@ -346,6 +348,18 @@ async function verifyWatch() {
       async stats => {
         assert.ok(!stats.hasErrors(), errors(stats));
         assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
+        // Issue #67: the group's members move to a file the config imports.
+        await replaceFile(groupsFile, groupsModule(['E2']));
+        await replaceFile(configFile, importingGroupConfig());
+      },
+      async stats => {
+        assert.ok(!stats.hasErrors(), errors(stats));
+        assert.equal(run([bundle]).stdout, 'E3: classic checkout');
+        await replaceFile(groupsFile, groupsModule(['E3']));
+      },
+      async stats => {
+        assert.ok(!stats.hasErrors(), errors(stats));
+        assert.equal(run([bundle]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
         await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
       },
       async stats => {
@@ -356,8 +370,9 @@ async function verifyWatch() {
   } finally {
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
-  console.log('rspack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
+  console.log('rspack watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt, also when only a file the config imports changed');
 
   // No module uses Build Gates, so only the plugin can fail the build.
   await writeFile(join(root, 'src/plain.js'), "console.log('plain');\n");

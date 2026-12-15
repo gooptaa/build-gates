@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  BuildGatesError, configDigest, environmentsOf, findConfig, loadConfig, resolveBuildGates,
+  BuildGatesError, configDigest, environmentsOf, findConfig, loadConfig, loadConfigGraph, resolveBuildGates,
   resolveBuildGatesFresh, validateConfig,
 } from '../src/index.js';
 
@@ -311,6 +313,117 @@ describe('resolveBuildGatesFresh', () => {
     const nested = project({ 'build-gates.config.mjs':
       "const f = async () => { await 0; };\nexport default { environments: ['E3'] };" });
     assert.equal((await resolveBuildGatesFresh({ cwd: nested, options: { target: 'E3' }, env: {} })).target, 'E3');
+  });
+
+  // Issue #67: a watch session reloads the files the config imports too.
+  const importing = {
+    esm: {
+      'package.json': { type: 'module' },
+      'groups.js': "export const early = ['E2'];",
+      'extra.json': '{ "late": ["E3"] }',
+      'build-gates.config.js': "import { early } from './groups.js';\n" +
+        "import extra from './extra.json' with { type: 'json' };\n" +
+        "export default { environments: ['E2', 'E3'], groups: { EARLY: early, LATE: extra.late } };",
+      edit: ['groups.js', "export const early = ['E3'];"],
+    },
+    cjs: {
+      'groups.cjs': "module.exports = { early: ['E2'] };",
+      'extra.json': '{ "late": ["E3"] }',
+      'build-gates.config.cjs': "const { early } = require('./groups.cjs');\nconst extra = require('./extra.json');\n" +
+        "module.exports = { environments: ['E2', 'E3'], groups: { EARLY: early, LATE: extra.late } };",
+      edit: ['groups.cjs', "module.exports = { early: ['E3'] };"],
+    },
+  };
+  for (const [name, { edit: [editFile, edited], ...files }] of Object.entries(importing)) {
+    test(`reloads and lists the files a ${name} config imports (#67)`, async () => {
+      const dir = project(files);
+      const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+      const configFile = join(dir, Object.keys(files).find(file => file.startsWith('build-gates.config')));
+      const before = await resolveBuildGatesFresh(inputs);
+      assert.deepEqual(before.config.groups.EARLY, ['E2']);
+      assert.deepEqual([...before.dependencies].sort(),
+        [configFile, join(dir, editFile), join(dir, 'extra.json')].sort());
+
+      writeFileSync(join(dir, editFile), edited);
+      const after = await resolveBuildGatesFresh(inputs);
+      assert.deepEqual(after.config.groups.EARLY, ['E3']);
+      assert.notEqual(after.cacheKey, before.cacheKey);
+
+      // A broken import fails with BG006 and lists it, so a host can watch it.
+      writeFileSync(join(dir, editFile), 'export const early = [');
+      await assert.rejects(resolveBuildGatesFresh(inputs),
+        error => fails('BG006')(error) && error.dependencies.includes(join(dir, editFile)));
+      writeFileSync(join(dir, editFile), edited);
+      assert.deepEqual((await resolveBuildGatesFresh(inputs)).config.groups.EARLY, ['E3']);
+    });
+  }
+
+  test('reuses a load while the config and its imports are unchanged', async () => {
+    const dir = project(importing.esm);
+    const found = findConfig({ cwd: dir });
+    const first = await loadConfigGraph(found);
+    assert.equal((await loadConfigGraph(found)).value, first.value, 'reloaded an unchanged config');
+    writeFileSync(join(dir, 'extra.json'), '{ "late": ["E2"] }');
+    const second = await loadConfigGraph(found);
+    assert.notEqual(second.value, first.value);
+    assert.deepEqual(second.value.groups.LATE, ['E2']);
+  });
+
+  test('sees an imported file that changed while the config was evaluating', async () => {
+    // The config rewrites the file it imported, after importing it: the value
+    // has the old members and the file the new ones. A hash taken after the
+    // load would match the new file and keep the old value.
+    const dir = project({
+      'package.json': { type: 'module' },
+      'groups.js': "export const early = ['E2'];",
+      'build-gates.config.js': "import { writeFileSync } from 'node:fs';\nimport { early } from './groups.js';\n" +
+        "writeFileSync(new URL('./groups.js', import.meta.url), \"export const early = ['E3'];\");\n" +
+        "export default { environments: ['E2', 'E3'], groups: { EARLY: early } };",
+    });
+    const found = findConfig({ cwd: dir });
+    const first = await loadConfigGraph(found);
+    assert.deepEqual(first.value.groups.EARLY, ['E2']);
+    // The hash a host compares against is the one read, not the file now.
+    const now = createHash('sha256').update(readFileSync(join(dir, 'groups.js'))).digest('hex');
+    assert.notEqual(first.hashes[join(dir, 'groups.js')], now);
+    assert.deepEqual((await loadConfigGraph(found)).value.groups.EARLY, ['E3'], 'kept a value older than its import');
+  });
+
+  test('keeps watching an import that was deleted, so restoring it recovers', async () => {
+    const dir = project(importing.esm);
+    const inputs = { cwd: dir, options: { target: 'E3' }, env: {} };
+    const groups = join(dir, 'groups.js');
+    await resolveBuildGatesFresh(inputs);
+    rmSync(groups);
+    await assert.rejects(resolveBuildGatesFresh(inputs),
+      error => fails('BG006')(error) && error.dependencies.includes(groups) && error.dependencies.includes(join(dir, 'extra.json')));
+    writeFileSync(groups, "export const early = ['E3'];");
+    assert.deepEqual((await resolveBuildGatesFresh(inputs)).config.groups.EARLY, ['E3']);
+  });
+
+  test('loads a config from a process started with --input-type and --eval', () => {
+    const dir = project({ 'build-gates.config.mjs': "export default { environments: ['E3'] };" });
+    const index = new URL('../src/index.js', import.meta.url).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `const { resolveBuildGatesFresh } = await import(${JSON.stringify(index)});\n` +
+      `console.log((await resolveBuildGatesFresh({ cwd: ${JSON.stringify(dir)}, options: { target: 'E3' }, env: {} })).target);`],
+    { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'E3');
+  });
+
+  test('lists the config alone for a package.json config, and on a validation error', async () => {
+    const dir = project({ 'package.json': { 'build-gates': { environments: ['E3'] } } });
+    assert.deepEqual((await resolveBuildGatesFresh({ cwd: dir, options: { target: 'E3' }, env: {} })).dependencies,
+      [join(dir, 'package.json')]);
+    const invalid = project({ ...importing.esm, 'groups.js': "export const early = ['E9'];" });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: invalid, options: { target: 'E3' }, env: {} }),
+      error => fails('BG003')(error) && error.dependencies.includes(join(invalid, 'groups.js')));
+  });
+
+  test('reports BG006 for a config value that is not plain data', async () => {
+    const dir = project({ 'build-gates.config.mjs': "export default { environments: ['E3'], f() {} };" });
+    await assert.rejects(resolveBuildGatesFresh({ cwd: dir, env: {} }), { code: 'BG006', message: /plain data/ });
   });
 
   test('reports BG006 for a broken or default-less module', async () => {

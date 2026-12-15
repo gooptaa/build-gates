@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
-  runIn,
+  allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, groupsModule, importingGroupConfig,
+  prepareConsumer, resolutionError, runIn,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -19,6 +19,7 @@ delete baseEnv.FORCE_COLOR;
 const root = await createRoot('vitest');
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
+const groupsFile = join(root, 'groups.js');
 const sourceFile = join(root, 'src/checkout.js');
 const passed = /Tests\s+1 passed/;
 let vitest;
@@ -171,6 +172,18 @@ async function verifyWatch() {
     await writeFile(configFile, groupConfig(['E1']));
     await writeFile(configFile, groupConfig(['E3']));
     await step;
+    // Issue #67: an edit to a file the config imports reruns the tests too.
+    // groups.js is not watched until the config imports it.
+    step = next(passed, 'config importing groups.js');
+    await writeFile(groupsFile, groupsModule(['E3']));
+    await writeFile(configFile, importingGroupConfig());
+    await step;
+    step = next(/expected 'classic checkout' to be 'new checkout'/, 'groups.js without E3');
+    await writeFile(groupsFile, groupsModule(['E2']));
+    await step;
+    step = next(passed, 'groups.js with E3 again');
+    await writeFile(groupsFile, groupsModule(['E3']));
+    await step;
     step = next(passed, 'source restored');
     await writeFile(sourceFile, source);
     await step;
@@ -181,8 +194,9 @@ async function verifyWatch() {
     child.kill();
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
-  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change, the second of two quick saves, and a source edit reran');
+  console.log('vitest watch: with the config outside the root, an edit (BG102), deletion (BG004), and recreation (BG102) reran the tests; restoring it passed; a group membership change, an edit to a file the config imports, the second of two quick saves, and a source edit reran');
 }
 
 /**

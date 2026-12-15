@@ -146,6 +146,18 @@ export const groupedCheckout = source => {
 };
 export const groupConfig = members => configSource(allNames, { NEW: members });
 
+/**
+ * Issue #67: the same config, but the NEW group's members come from
+ * ./groups.js, which `groupsModule` writes. A watch session must rebuild when
+ * only groups.js changes.
+ */
+export const importingGroupConfig = () => [
+  "import { defineConfig } from 'build-gates/config';",
+  "import { members } from './groups.js';",
+  `export default defineConfig({ environments: ${JSON.stringify(allNames)}, groups: { NEW: members } });`,
+].join('\n');
+export const groupsModule = members => `export const members = ${JSON.stringify(members)};\n`;
+
 export const expectedOutput = target =>
   `${target}: ${target === 'E3' ? 'new checkout' : 'classic checkout'}`;
 

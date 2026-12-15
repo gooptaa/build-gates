@@ -19,8 +19,9 @@ export default function buildGatesLoader(source, inputMap) {
     return;
   }
 
-  // Modules that use Build Gates depend on the config: editing it rebuilds them.
-  if (state.configFile) this.addDependency(state.configFile);
+  // Modules that use Build Gates depend on the config and its imports:
+  // editing one rebuilds them.
+  for (const file of state.files ?? []) this.addDependency(file);
   if (state.error) throw state.error;
 
   const result = transform(source, {

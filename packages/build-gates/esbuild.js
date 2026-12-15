@@ -42,7 +42,8 @@ function inlineMap(map) {
 export function buildGates(options = {}) {
   const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, getState } = createSession({ target, config });
-  const watchFiles = () => (getState().configFile ? [getState().configFile] : []);
+  // The config and the files it imports (issue #67).
+  const watchFiles = () => [...(getState().files ?? [])];
 
   return {
     name: 'build-gates',

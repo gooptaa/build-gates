@@ -161,7 +161,7 @@ sources, and the filesystem or memory cache.
 | Filesystem cache | The first build stores the cache with no `Caching failed` warning. A second build for the same target reuses its modules (`[cached]`); a build for another target rebuilds them. E2, E3, E2, E3 builds sharing one cache directory each produce the correct bundle. Editing the config to drop `E0`, or editing a file the config imports its environments from, fails with `BG102` despite the warm cache. A config whose groups come from an environment variable gives the other result when the variable changes, after a warm build reused the cache. Without the target or the config's digest in the cache version, or without the config build dependency, the suite fails. |
 | Node API cache | Through the Node API, with a `filesystem` cache that has no `buildDependencies`, the first build stores the cache with no warning and the second compiles no module. Webpack 5.111 and later store build dependencies as `{ dependency, optional }`, and with no entry to copy, the plugin chooses that form by Webpack's version. With the older form on 5.113, every store fails and the check fails. |
 | `build-gates test` | `build-gates test --all-targets -- webpack` with a config that pins `target: 'E0'` builds each target correctly, twice, with the filesystem cache: the CLI target outranks the option in the cache version too. |
-| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
+| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session started in the same process with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | RFC-001 profile (TS and TSX through a fixture transpiler) | All ten cases pass with the packed plugin, including the skipped case (`test: /\.feature$/`). |
 | A cache the plugin cannot key | Applied to stub compilers, the plugin fails with `BG301` for an unknown cache type, a `filesystem` cache whose `buildDependencies` is not an object, and a `persistent` cache whose `buildDependencies` is not an array or whose `version` is not a string. Webpack's schema rejects these configs before plugins run, so only a host change could produce one ([ADR 0015](adr/0015-host-behavior.md)). |
@@ -202,7 +202,7 @@ cache.
 | Source maps | In a development build, the token after a replaced `env()` call on the same line and the selected branch body map to their original line and column in `src/checkout.js`, with the original source content. |
 | Persistent cache | The first build stores the cache. A second build for the same target compiles no module; a build for another target compiles both. E2, E3, E2, E3 builds produce the correct bundle. Editing the config to drop `E0`, or editing a file the config imports its environments from, fails with `BG102` despite the warm cache. With a group, a warm build compiles nothing, and changing the group's members gives the other result. A config whose groups come from an environment variable gives the other result when the variable changes, after a warm build compiled nothing; without the config's digest in the cache version, the check fails. |
 | `build-gates test` | `build-gates test --all-targets -- rspack build` with a config that pins `target: 'E0'` builds each target correctly, twice, with the persistent cache. |
-| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes the bundle. Restoring the config, changing a group's members, and editing source each rebuild correctly. |
+| Watch | After the initial build, editing the config to drop names fails the rebuild with `BG102`, a duplicate-name config fails with `BG003`, and deleting the config fails with `BG004`. None writes the bundle. Restoring the config, changing a group's members, and editing source each rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 | Watch resolution errors | With an entry that never uses Build Gates and no target, the build fails with `BG001` and writes nothing. A session with a target missing from the config fails with `BG002`, then rebuilds correctly once the config is fixed. |
 | `doctor` | Reports the Rspack version in the tested range, and that `rspack.config.js` uses `build-gates/webpack`. |
 
@@ -246,7 +246,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 | Source maps | Without tree-shaking, the token after a replaced call on the same line and the branch body map to their original line and column, with the original source content. |
 | `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. A plugin after Build Gates can still request recompilation of a cached module. Without the cache-key check, the E3 build reused the E2 module. |
 | No Build Gates module, no target | Fails with `BG001` and no output. |
-| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. |
+| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 
 ## Vite adapter
 
@@ -265,10 +265,10 @@ the dev server, JavaScript sources.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
-| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, and so is the second of two config saves made within the watcher's 50 ms throttle. |
+| Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, as is an edit to a `./groups.js` the config imports (#67), and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
 | Target override | `vite build` with `BUILD_GATES_CLI_TARGET=E3` and `BUILD_GATES_TARGET=E2` builds E3, with a `BG007` warning that says how to remove the variables. Builds whose sources agree have no warning. |
-| `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
+| `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 
 Framework plugins (React, Vue) and SSR beyond the contract checks' Node build
 are not tested. The
@@ -295,7 +295,7 @@ watch mode, in the default Node environment, JavaScript sources.
 | Compiler diagnostic | A config without E2 fails the run with `BG102` at the source file and line. |
 | Stack traces | An error thrown on a line with a replaced call reports its original column. |
 | Required Vitest APIs | Given a Vitest context without `defineCacheKeyGenerator` or `watcher.onFileChange`, the plugin fails with `BG301` ([ADR 0015](adr/0015-host-behavior.md)). |
-| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, a group membership change and the second of two config saves within 50 ms rerun it, and a source edit reruns it. |
+| Watch mode | Run from a subdirectory, so the config is in the directory above, with modules already in the `fsModuleCache`. A config edit reruns the test and fails it with `BG102`, deleting the config fails it with `BG004`, recreating it without E2 fails it with `BG102`, restoring the config passes it, a group membership change, an edit to a `./groups.js` the config imports (#67), and the second of two config saves within 50 ms rerun it, and a source edit reruns it. |
 
 Findings from adding Vitest:
 
@@ -378,9 +378,9 @@ script and the esbuild API. Every build writes to a fresh output file.
 | Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
 | Compiler diagnostics | A config without E2 fails with `BG102` at `src/checkout.js` and the line of the `env('E2')` call. No output is written. |
 | Source maps | Unminified, the selected branch maps to its original line and column, with the original source content. |
-| `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. |
+| `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 | No Build Gates module, no target | Fails with `BG001` and no output. |
-| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output, and fixing recovers. An entry without Build Gates modules still rebuilds on a config edit. A first build without a target fails with `BG001`; recovering needs a restart. |
+| Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output, and fixing recovers. An entry without Build Gates modules still rebuilds on a config edit. A first build without a target fails with `BG001`; recovering needs a restart. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 
 Other `onLoad` plugins beyond the ordering check are not tested. The [contract checks](#contract-checks) cover TypeScript,
 TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
