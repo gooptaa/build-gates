@@ -25,10 +25,11 @@ let buildGates;
 const outfile = name => join(root, 'out', `${name}-${outputs++}`, 'main.js');
 
 /** Run a build script into a fresh output file and return its path. */
-function build({ script = 'build.mjs', args = [], env, fails } = {}) {
+function build({ script = 'build.mjs', args = [], env, fails, warns } = {}) {
   const file = outfile('cli');
   const { output } = run([script, '--outfile', file, ...args], { env, fails });
-  if (!fails) assert.doesNotMatch(output, /\[WARNING\]/);
+  if (warns) assert.match(output, warns);
+  else if (!fails) assert.doesNotMatch(output, /\[WARNING\]/);
   return file;
 }
 
@@ -75,8 +76,34 @@ async function verifyCli() {
   console.log('esbuild script: E2 and E3 builds passed');
 
   await verifyBundle(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'E2');
-  await verifyBundle(build({ args: ['--target', 'E3'], env: { BUILD_GATES_TARGET: 'E2' } }), 'E3');
-  console.log('esbuild script: BUILD_GATES_TARGET selects a target; the plugin option outranks it');
+  await verifyBundle(build({
+    args: ['--target', 'E3'], env: { BUILD_GATES_TARGET: 'E2' },
+    warns: /\[WARNING\] \[BG007\] Build Gates: the target "E3" from the adapter target option overrides "E2" from the BUILD_GATES_TARGET environment variable\.[^]*Remove one of them/,
+  }), 'E3');
+  await verifyBundle(build({ args: ['--target', 'E3'], env: { BUILD_GATES_TARGET: 'E3' } }), 'E3');
+  console.log('esbuild script: BUILD_GATES_TARGET selects a target; the plugin option outranks it, with a BG007 warning when they differ');
+
+  // A BUILD_GATES_CLI_TARGET left in the environment outranks the option (ADR 0008), with a warning (#63).
+  await verifyBundle(build({
+    args: ['--target', 'E3'], env: { BUILD_GATES_CLI_TARGET: 'E2' },
+    warns: /\[BG007\][^\n]*"E2" from the BUILD_GATES_CLI_TARGET environment variable overrides "E3" from the adapter target option[^]*env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/,
+  }), 'E2');
+
+  // Nested in build-gates test, a build pinned to E3 gets each outer target,
+  // and warns when it differs. Removing the variables test sets, as the
+  // warning says, builds E3 every time.
+  const cli = join(root, 'node_modules/build-gates/cli.js');
+  const pinned = outfile('nested');
+  let { output } = run([cli, 'test', '--all-targets', '--', process.execPath, 'build.mjs', '--target', 'E3', '--outfile', pinned]);
+  assert.equal(output.match(/\[BG007\]/g)?.length, allNames.length - 1, output);
+  assert.match(output, /"E0" from the BUILD_GATES_CLI_TARGET environment variable overrides "E3"/);
+  await verifyBundle(pinned, allNames.at(-1));
+  ({ output } = run([cli, 'test', '--all-targets', '--', 'env', '-u', 'BUILD_GATES_CLI_TARGET', '-u', 'BUILD_GATES_TARGET',
+    process.execPath, 'build.mjs', '--target', 'E3', '--outfile', pinned]));
+  assert.doesNotMatch(output, /\[BG007\]/);
+  assert.match(output, /Passed for every target\./);
+  await verifyBundle(pinned, 'E3');
+  console.log('esbuild script: BUILD_GATES_CLI_TARGET outranks the option with BG007; nested in build-gates test it warns, and env -u builds the pinned target');
 
   await assertMissing(build({ fails: /\[BG001\]/ }));
   await assertMissing(build({ args: ['--target', 'E9'], fails: /\[BG002\]/ }));
@@ -319,7 +346,19 @@ async function verifyManifest() {
 
   await assert.rejects(esbuild.build({ ...options, plugins: [buildGates({ target: 'E2', manifest: true })] }),
     /\[BG301\][^]*needs an outdir or outfile/);
-  console.log('esbuild: the manifest is in outputFiles with write: false; without an output path the build fails');
+  // An override is recorded in the manifest (#63), and reported as a warning.
+  process.env.BUILD_GATES_CLI_TARGET = 'E3';
+  try {
+    const overridden = await esbuild.build({ ...options, outdir, plugins: [buildGates({ target: 'E2', manifest: true })] });
+    const text = overridden.outputFiles.find(({ path }) => path === join(outdir, 'build-gates.json')).text;
+    const { target, targetSource, overridden: sources } = JSON.parse(text);
+    assert.deepEqual({ target, targetSource, sources }, { target: 'E3', targetSource: 'cli', sources: [{ source: 'option', target: 'E2' }] });
+    assert.match(overridden.warnings[0]?.text ?? '', /^\[BG007\] /);
+    assert.match(overridden.warnings[0].notes[0]?.text ?? '', /env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/);
+  } finally {
+    delete process.env.BUILD_GATES_CLI_TARGET;
+  }
+  console.log('esbuild: the manifest is in outputFiles with write: false; without an output path the build fails; an override is recorded');
 }
 
 try {

@@ -25,9 +25,12 @@ const configFile = join(root, 'build-gates.config.js');
 let outputs = 0;
 
 /** Run the rollup CLI into a fresh output file and return its path. */
-function build({ args = [], env, fails, config = 'rollup.config.js' } = {}) {
+function build({ args = [], env, fails, warns, config = 'rollup.config.js' } = {}) {
   const file = join(root, 'out', String(outputs++), 'main.js');
-  run([cli, '-c', config, '--file', file, ...args], { env, fails });
+  const { output } = run([cli, '-c', config, '--file', file, ...args], { env, fails });
+  // A target override is a warning (BG007) in the build's output.
+  if (warns) assert.equal(output.match(new RegExp(warns.source, 'g'))?.length, 1, output);
+  else if (!fails) assert.doesNotMatch(output, /\[BG007\]/);
   return file;
 }
 
@@ -63,8 +66,12 @@ async function verifyCli() {
   console.log('rollup CLI: E2 and E3 builds passed');
 
   await verifyBundle(build({ args: ['--environment', 'BUILD_GATES_TARGET:E2'] }), 'E2');
-  await verifyBundle(build({ args: ['--configTarget', 'E3'], env: { BUILD_GATES_TARGET: 'E2' } }), 'E3');
-  console.log('rollup CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it');
+  await verifyBundle(build({
+    args: ['--configTarget', 'E3'], env: { BUILD_GATES_TARGET: 'E2' },
+    // Rollup 4.70.2 labels it [plugin build-gates]; Rollup 4.0.0, Plugin build-gates:.
+    warns: /\(!\) (?:\[plugin build-gates\]|Plugin build-gates:) \[BG007\] Build Gates: the target "E3" from the adapter target option overrides "E2" from the BUILD_GATES_TARGET/,
+  }), 'E3');
+  console.log('rollup CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it, with a BG007 warning');
 
   await assertMissing(build({ fails: /\[BG001\]/ }));
   await assertMissing(build({ args: ['--configTarget', 'E9'], fails: /\[BG002\]/ }));

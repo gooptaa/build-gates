@@ -76,16 +76,25 @@ function jestConfig({ downstream, esm, gates = true, testMatch = ['<rootDir>/src
   });
 }
 
-function jestRun(profile, { target, fails, ...options } = {}) {
+function jestRun(profile, { target, fails, env = {}, ...options } = {}) {
   return run([
     ...(profile.esm ? ['--experimental-vm-modules'] : []),
     jest, '--ci', '--config', jestConfig({ ...profile, ...options }),
-  ], { env: target === undefined ? {} : { BUILD_GATES_TARGET: target }, fails }).output;
+  ], { env: { ...(target === undefined ? {} : { BUILD_GATES_TARGET: target }), ...env }, fails }).output;
 }
 
 async function verifyCustom() {
   const profile = { downstream: 'custom', esm: false };
-  for (const target of ['E2', 'E3']) assert.match(jestRun(profile, { target }), bothPassed, target);
+  for (const target of ['E2', 'E3']) {
+    const output = jestRun(profile, { target });
+    assert.match(output, bothPassed, target);
+    assert.doesNotMatch(output, /\[BG007\]/);
+  }
+
+  // A stray BUILD_GATES_CLI_TARGET outranks BUILD_GATES_TARGET: the test,
+  // which expects E2, gets code compiled for E3. The run says why (#63).
+  const output = jestRun(profile, { target: 'E2', env: { BUILD_GATES_CLI_TARGET: 'E3' }, fails: oneFailed });
+  assert.match(output, /\[BG007\] Build Gates: the target "E3" from the BUILD_GATES_CLI_TARGET environment variable overrides "E2" from the BUILD_GATES_TARGET[^]*env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/);
 }
 
 async function verifyProfile(profile) {
@@ -146,7 +155,7 @@ try {
     }
   }
   await verifyCustom();
-  console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3');
+  console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3; a stray BUILD_GATES_CLI_TARGET warned with BG007');
 } finally {
   await rm(root, { recursive: true, force: true });
 }

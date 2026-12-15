@@ -11,6 +11,8 @@ export const codes = Object.freeze({
   CONFIG_NOT_FOUND: 'BG004',
   AMBIGUOUS_CONFIG: 'BG005',
   CONFIG_LOAD_FAILED: 'BG006',
+  // A warning, not an error: a lower target source named another target.
+  TARGET_OVERRIDDEN: 'BG007',
   INVALID_ARGUMENT: 'BG101',
   UNKNOWN_ENVIRONMENT: 'BG102',
   UNSUPPORTED_USE: 'BG103',

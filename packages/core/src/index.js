@@ -95,7 +95,7 @@ export function locateConfig({ cwd = process.cwd(), cli = {}, options = {}, env 
 
 function finish(found, value, { cli = {}, options = {}, env = process.env }) {
   const config = validateConfig(value, found.file);
-  const { target, source, overridden } = resolveTarget(config, {
+  const { target, source, overridden, warnings } = resolveTarget(config, {
     cli: cli.target, option: options.target, env,
   });
   const digest = configDigest(config);
@@ -107,6 +107,8 @@ function finish(found, value, { cli = {}, options = {}, env = process.env }) {
     target,
     targetSource: source,
     overridden: Object.freeze(overridden),
+    // Messages hosts show as warnings, such as a target override (BG007).
+    warnings: Object.freeze(warnings),
     // Hosts fold this into every transform cache key so results never cross
     // targets, configs, or core versions.
     cacheKey: JSON.stringify(['build-gates', version, digest, target]),

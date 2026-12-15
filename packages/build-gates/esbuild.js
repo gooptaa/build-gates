@@ -66,8 +66,13 @@ export function buildGates(options = {}) {
             'the manifest option needs an outdir or outfile to write the manifest next to.')) };
         }
         await refresh();
-        const { error } = getState();
-        return error ? { errors: toMessages(error) } : undefined;
+        const { error, resolution } = getState();
+        if (error) return { errors: toMessages(error) };
+        // A target source that named another target (BG007).
+        const [warning] = resolution.warnings;
+        if (!warning) return undefined;
+        const [text, ...hint] = warning.split('\n');
+        return { warnings: [{ text, notes: hint.map(line => ({ text: line })) }] };
       });
 
       // The metafile lists the outputs, so the manifest cannot replace one.

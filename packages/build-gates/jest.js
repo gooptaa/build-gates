@@ -12,6 +12,7 @@ import {
 import { createSession } from './plugin-core.js';
 
 const optionKeys = new Set(['target', 'config', 'transformer', 'transformerOptions']);
+const warned = new Set();
 
 function parseOptions(options = {}) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
@@ -65,6 +66,13 @@ export async function createTransformer(options) {
   const session = createSession({ target, config });
   await session.refresh();
   const { resolution, error } = session.getState();
+  // Jest has no warning channel for transformers. Warn once per process: Jest
+  // creates a transformer for each test file.
+  for (const message of resolution?.warnings ?? []) {
+    if (warned.has(message)) continue;
+    warned.add(message);
+    console.warn(message);
+  }
   const downstream = await loadTransformer(name, transformerOptions);
 
   const uses = source => source.includes(COMPILE_TIME_SPECIFIER);

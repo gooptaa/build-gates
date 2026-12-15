@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A build now warns with `BG007` when a lower target source names a different
+  target than the one it used, in the host's own warning output, and its
+  manifest records `targetSource` and `overridden`. A `BUILD_GATES_CLI_TARGET`
+  left in a shell, or set by an outer `build-gates test`, silently replaced a
+  plugin's `target` option. The warning says how to build another target
+  inside `build-gates test` (#63).
 - Webpack's and Rspack's persistent caches are keyed by the config's value as
   well as the target. A config whose value changes without an edit, such as
   one that reads an environment variable or a file, restored modules compiled

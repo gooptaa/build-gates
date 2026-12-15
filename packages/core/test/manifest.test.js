@@ -54,6 +54,22 @@ describe('createManifest', () => {
     assert.notEqual(manifest.configDigest, resolution.configDigest);
   });
 
+  test('records the sources that named another target (#63)', () => {
+    const overridden = resolveBuildGates({
+      cwd: root, options: { target: 'E3' }, env: { BUILD_GATES_TARGET: 'E0', BUILD_GATES_CLI_TARGET: 'E0' },
+    });
+    const manifest = createManifest(overridden);
+    assert.deepEqual(Object.keys(manifest),
+      ['tool', 'schemaVersion', 'target', 'targetSource', 'overridden', 'environments', 'configDigest', 'compilerVersion']);
+    assert.equal(manifest.target, 'E0');
+    assert.equal(manifest.targetSource, 'cli');
+    // Only sources with another target: the environment agreed with the decision.
+    assert.deepEqual(manifest.overridden, [{ source: 'option', target: 'E3' }]);
+    // A source that agrees adds nothing.
+    const agreeing = resolveBuildGates({ cwd: root, options: { target: 'E3' }, env: { BUILD_GATES_TARGET: 'E3' } });
+    assert.equal(serializeManifest(createManifest(agreeing)), serializeManifest(createManifest(resolution)));
+  });
+
   test('serializes to the same bytes for the same inputs', () => {
     const text = serializeManifest(createManifest(resolution));
     assert.equal(text, serializeManifest(createManifest(resolution)));

@@ -24,7 +24,8 @@ export const configSource = (names, groups) => [
 
 /** The developer's shell must not choose targets for the checks. */
 export function cleanEnv() {
-  delete process.env.BUILD_GATES_TARGET;
+  // Also the variables an outer build-gates test passes, which outrank options.
+  for (const name of ['BUILD_GATES_TARGET', 'BUILD_GATES_CLI_TARGET', 'BUILD_GATES_CLI_CONFIG']) delete process.env[name];
   const env = { ...process.env };
   return env;
 }

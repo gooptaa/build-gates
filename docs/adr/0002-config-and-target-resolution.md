@@ -62,6 +62,14 @@ decides. An empty or non-string value fails instead of falling through to a
 lower source. Lower sources that were overridden are reported in the
 resolution so adapters and the CLI can show them. There is no default target.
 
+*Amended for issue #63.* When a lower source names a different target, the
+resolution's `warnings` holds a `BG007` message naming both, and every adapter
+shows it in its host's warning output: Webpack's and Rspack's compilation
+warnings, Rollup's and Vite's `this.warn`, esbuild's `onStart` warnings, and
+standard error under Jest, which has no warning channel for transformers. A
+`--target` flag passed in-process does not warn, since it is explicit. The
+build manifest records the override ([ADR 0009](0009-build-manifest.md)).
+
 ### Diagnostics
 
 Errors are `BuildGatesError` instances whose message starts with the code.
@@ -75,6 +83,7 @@ Hosts must report them as failed builds or test runs.
 | `BG004` | No config was found, or an explicit config path does not exist or lacks the package key. |
 | `BG005` | More than one config source exists in the deciding directory. |
 | `BG006` | A config source failed to load or parse, or has an unsupported file type or no default export. |
+| `BG007` | A warning, not an error: a lower target source named a different target (issue #63). |
 
 The config is validated before the target. Compiler diagnostics (`BG1xx`) are
 defined by the compiler work packages.
@@ -101,7 +110,8 @@ runtime module), and host integrations as subpaths such as
 
 - **Failing when target sources disagree.** Rejected in favor of an explicit
   ranking, so a CI wrapper can override a checked-in adapter option. Overridden
-  sources remain visible in the resolution.
+  sources remain visible in the resolution, and from issue #63 a disagreement
+  is a `BG007` warning.
 - **Ranking multiple config files in one directory.** Rejected because a stray
   file could silently change the environment set.
 - **Restricting names to a pattern.** Rejected; any non-empty string is
