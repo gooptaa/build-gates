@@ -9,9 +9,40 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 const TARGET_VARIABLE = 'BUILD_GATES_TARGET';
 
+/** JSON with comments and trailing commas, which Nx and Turborepo both accept, as plain JSON. */
+function stripJsonc(text) {
+  let out = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '"') {
+      let end = index + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      out += text.slice(index, end + 1);
+      index = end;
+    } else if (char === '/' && text[index + 1] === '/') {
+      while (index < text.length && text[index] !== '\n') index += 1;
+      out += '\n';
+    } else if (char === '/' && text[index + 1] === '*') {
+      const end = text.indexOf('*/', index + 2);
+      index = end < 0 ? text.length : end + 1;
+      out += ' ';
+    } else {
+      out += char;
+    }
+  }
+  // A comma before a closing bracket, outside strings (strings were copied whole above).
+  return out.replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (match, string, close) => string ?? close);
+}
+
 const readJson = file => {
+  let text;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+  try {
+    return JSON.parse(stripJsonc(text));
   } catch {
     return undefined;
   }
@@ -82,6 +113,47 @@ function covered(file, patterns) {
   return result;
 }
 
+/**
+ * Whether git ignores `file` (relative to `root`), from the .gitignore files
+ * (and `extra` files, such as .nxignore) between `root` and the file. Both
+ * runners leave ignored files out of what they hash by default. This follows
+ * the common rules: comments, negation, a trailing slash for directories, and
+ * a pattern with a slash anchored to its file's directory.
+ */
+function ignored(root, file, extra = []) {
+  const parts = file.split('/');
+  let result = false;
+  for (let depth = 0; depth < parts.length; depth += 1) {
+    const base = parts.slice(0, depth).join('/');
+    for (const name of ['.gitignore', ...extra]) {
+      let text;
+      try {
+        text = readFileSync(join(root, base, name), 'utf8');
+      } catch {
+        continue;
+      }
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.replace(/(?<!\\)\s+$/, '');
+        if (!line || line.startsWith('#')) continue;
+        const negated = line.startsWith('!');
+        let pattern = negated ? line.slice(1) : line;
+        const dirOnly = pattern.endsWith('/');
+        if (dirOnly) pattern = pattern.slice(0, -1);
+        const anchored = pattern.includes('/');
+        const regex = globToRegExp(anchored ? pattern.replace(/^\//, '') : `**/${pattern}`);
+        // The file itself, and each directory above it below this .gitignore.
+        const rest = parts.slice(depth);
+        for (let length = 1; length <= rest.length; length += 1) {
+          const isDir = length < rest.length;
+          if (dirOnly && !isDir) continue;
+          if (regex.test(rest.slice(0, length).join('/'))) result = !negated;
+        }
+      }
+    }
+  }
+  return result;
+}
+
 /** The files to cover: the config, and each file it loaded, with how it is used. */
 function describeFiles(configFile, dependencies) {
   return dependencies.map(file => ({ file, role: file === configFile ? 'the config' : 'imported by the config' }));
@@ -96,7 +168,7 @@ function nxProject(cwd, root) {
   const project = readJson(join(dir, 'project.json'));
   if (project) return { dir, project };
   const pkg = readJson(join(dir, 'package.json'));
-  return { dir, project: { name: pkg.name, ...pkg.nx } };
+  return pkg?.nx ? { dir, project: { name: pkg.name, ...pkg.nx } } : undefined;
 }
 
 /** Expand an Nx input list: named inputs recursively, into file patterns and env names. */
@@ -140,13 +212,16 @@ function checkNx(cwd, configFile, dependencies) {
   };
 
   const tasks = Object.entries(project.targets ?? {}).map(([name, target]) => {
-    const fallback = defaults[name] ?? defaults[target?.executor] ?? {};
+    // Nx applies the executor's defaults over the target name's.
+    const fallback = (target?.executor && defaults[target.executor]) ?? defaults[name] ?? {};
     const inputs = target?.inputs ?? fallback.inputs ?? ['default', '^default'];
     return { name, ...expandNxInputs(inputs, namedInputs) };
   }).filter(({ env }) => env.includes(TARGET_VARIABLE));
 
   return report('Nx', tasks, root, describeFiles(configFile, dependencies), {
     patterns: task => task.files.map(substitute),
+    // Nx hashes only the files in its project graph, which leaves out ignored files.
+    excluded: rel => ignored(root, rel, ['.nxignore']),
     suggest: file => {
       const inProject = inside(dir, file);
       return inProject !== undefined ? `"{projectRoot}/${inProject}"` : `"{workspaceRoot}/${inside(root, file)}"`;
@@ -159,8 +234,13 @@ function checkNx(cwd, configFile, dependencies) {
 
 // ---------------------------------------------------------------- Turborepo
 
-const matchesEnv = (patterns = []) => patterns.some(pattern => pattern === TARGET_VARIABLE
-  || (pattern.endsWith('*') && TARGET_VARIABLE.startsWith(pattern.slice(0, -1))));
+/** Whether an env list hashes the target variable: a pattern names it, and no `!` pattern removes it. */
+function matchesEnv(patterns = []) {
+  const test = pattern => pattern === TARGET_VARIABLE
+    || (pattern.endsWith('*') && TARGET_VARIABLE.startsWith(pattern.slice(0, -1)));
+  return patterns.some(pattern => !pattern.startsWith('!') && test(pattern))
+    && !patterns.some(pattern => pattern.startsWith('!') && test(pattern.slice(1)));
+}
 
 function checkTurbo(cwd, configFile, dependencies) {
   const root = findUp(cwd, dir => {
@@ -193,7 +273,7 @@ function checkTurbo(cwd, configFile, dependencies) {
       env: merge(base.env, over.env),
       inputs: over.inputs ? merge(base.inputs, over.inputs) : base.inputs,
     };
-  }).filter(task => matchesEnv(task.env) || matchesEnv(turbo.globalEnv));
+  }).filter(task => matchesEnv([...(turbo.globalEnv ?? []), ...(task.env ?? [])]));
 
   const inPackage = glob => (packagePath ? `${packagePath}/${glob}` : glob);
   return report('Turborepo', tasks, root, describeFiles(configFile, dependencies), {
@@ -207,6 +287,10 @@ function checkTurbo(cwd, configFile, dependencies) {
         return (negated ? '!' : '') + glob;
       }),
     ],
+    // $TURBO_DEFAULT$, and inputs left out, hash only the files git does not ignore.
+    defaultsExclude: task => !task.inputs || task.inputs.includes('$TURBO_DEFAULT$'),
+    excludedByDefault: rel => ignored(root, rel),
+    defaultGlob: inPackage('**'),
     suggest: file => {
       const inPkg = inside(dir, file);
       return inPkg !== undefined ? `"${inPkg}"` : `"$TURBO_ROOT$/${inside(root, file)}"`;
@@ -219,7 +303,19 @@ function checkTurbo(cwd, configFile, dependencies) {
 
 // ---------------------------------------------------------------- Report
 
-function report(runner, tasks, root, files, { patterns, suggest, noTasks }) {
+/**
+ * Whether the task's patterns cover `rel`. Turborepo's default inputs leave
+ * out ignored files, so a file only the default glob covers is covered only
+ * when git does not ignore it.
+ */
+function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaultGlob }) {
+  if (!covered(rel, list)) return false;
+  if (!defaultsExclude?.(task) || !excludedByDefault(rel)) return true;
+  return covered(rel, list.filter(pattern => pattern !== defaultGlob));
+}
+
+function report(runner, tasks, root, files, options) {
+  const { patterns, suggest, noTasks, excluded = () => false } = options;
   if (tasks.length === 0) return { status: 'warn', detail: noTasks };
   const problems = [];
   for (const task of tasks) {
@@ -228,7 +324,7 @@ function report(runner, tasks, root, files, { patterns, suggest, noTasks }) {
       const rel = inside(root, file);
       if (rel === undefined) {
         problems.push(`${task.name}: ${toPosix(file)}, ${role}, is outside the workspace, so no ${runner} input can name it`);
-      } else if (!covered(rel, list)) {
+      } else if (excluded(rel) || !coveredBy(rel, list, task, options)) {
         problems.push(`${task.name}: no input covers ${rel}, ${role}; add ${suggest(file)}`);
       }
     }

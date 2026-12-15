@@ -333,6 +333,33 @@ async function verifyRunnerInputs() {
   assert.match(output, /^warn\s+nx inputs\s+build: no input covers apps\/a\/names\.spec\.js, imported by the config; add "\{projectRoot\}\/names\.spec\.js"$/m);
   assert.doesNotMatch(output, /no input covers (?:config\/groups|apps\/a\/build-gates)/);
 
+  // project.json with comments and a trailing comma, and no package.json of
+  // its own. The executor's defaults apply over the target name's, and an
+  // ignored file is not hashed even when a glob covers it.
+  await write(join(nx, 'apps/c/project.json'), [
+    '{',
+    '  // A comment, as Nx allows.',
+    '  "name": "c",',
+    '  "targets": { "build": { "executor": "@acme/vite:build", }, },',
+    '}',
+  ].join('\n'));
+  await write(join(nx, 'apps/c/build-gates.config.js'), [
+    "import { names } from './generated/names.js';",
+    'export default { environments: names };',
+  ].join('\n'));
+  await write(join(nx, 'apps/c/generated/names.js'), "export const names = ['E2', 'E3'];\n");
+  await write(join(nx, 'apps/c/.gitignore'), 'generated/\n');
+  const nxJson = JSON.parse(await readFile(join(nx, 'nx.json'), 'utf8'));
+  nxJson.targetDefaults['@acme/vite:build'] = { inputs: ['{projectRoot}/**/*', { env: 'BUILD_GATES_TARGET' }] };
+  nxJson.targetDefaults.build.inputs = ['{workspaceRoot}/**/*', { env: 'BUILD_GATES_TARGET' }];
+  await write(join(nx, 'nx.json'), nxJson);
+  output = doctorIn(join(nx, 'apps/c'));
+  assert.match(output, /^warn\s+nx inputs\s+build: no input covers apps\/c\/generated\/names\.js, imported by the config/m);
+  assert.doesNotMatch(output, /no input covers apps\/c\/build-gates/);
+  nxJson.targetDefaults['@acme/vite:build'].inputs[0] = '{projectRoot}/src/**';
+  await write(join(nx, 'nx.json'), nxJson);
+  assert.match(doctorIn(join(nx, 'apps/c')), /^warn\s+nx inputs\s+build: no input covers apps\/c\/build-gates\.config\.js, the config/m);
+
   const turbo = join(root, 'runners/turbo');
   await shared(turbo);
   await write(join(turbo, 'turbo.json'), {
@@ -349,11 +376,31 @@ async function verifyRunnerInputs() {
   assert.match(output, /^warn\s+turborepo inputs\s+build: no input covers apps\/b\/names\.spec\.js, imported by the config; add "names\.spec\.js"$/m);
   assert.doesNotMatch(output, /no input covers (?:config\/groups|apps\/b\/build-gates)/);
 
+  // $TURBO_DEFAULT$ leaves out ignored files, and a `!` env pattern removes the target.
+  await write(join(turbo, 'apps/d/package.json'), { name: 'd', scripts: { build: 'vite build' } });
+  await write(join(turbo, 'apps/d/turbo.json'), [
+    '{ "extends": ["//"], // A comment, as Turborepo allows.',
+    '  "tasks": { "build": { "inputs": ["$TURBO_DEFAULT$"] } } }',
+  ].join('\n'));
+  await write(join(turbo, 'apps/d/build-gates.config.js'), [
+    "import { names } from './generated/names.js';",
+    'export default { environments: names };',
+  ].join('\n'));
+  await write(join(turbo, 'apps/d/generated/names.js'), "export const names = ['E2', 'E3'];\n");
+  await write(join(turbo, '.gitignore'), 'node_modules\ngenerated\n');
+  output = doctorIn(join(turbo, 'apps/d'));
+  assert.match(output, /^warn\s+turborepo inputs\s+build: no input covers apps\/d\/generated\/names\.js, imported by the config/m);
+  assert.doesNotMatch(output, /no input covers apps\/d\/build-gates/);
+  await write(join(turbo, 'apps/d/turbo.json'), {
+    extends: ['//'], tasks: { build: { env: ['BUILD_GATES_*', '!BUILD_GATES_TARGET'], inputs: ['$TURBO_DEFAULT$'] } },
+  });
+  assert.match(doctorIn(join(turbo, 'apps/d')), /^warn\s+turborepo inputs\s+no task for d in turbo\.json declares BUILD_GATES_TARGET/m);
+
   // Outside a workspace, doctor has no task-runner check.
   const plain = join(root, 'runners/plain');
   await write(join(plain, 'build-gates.config.cjs'), "module.exports = { environments: ['E3'] };\n");
   assert.doesNotMatch(doctorIn(plain), /inputs/);
-  console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards, and $TURBO_EXTENDS$');
+  console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards and negation, $TURBO_EXTENDS$, comments, executor defaults, and ignored files');
 }
 
 try {
