@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
@@ -35,7 +36,9 @@ Commands:
                          import, and for source maps that embed modules using it.
                          --allow-map-sources skips the source map check;
                          --forbid <text> also fails on that text, such as a
-                         string only another target's code contains.
+                         string only another target's code contains, in every
+                         file under the paths, including dot directories,
+                         node_modules, and .gz and .br files.
 
 Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
@@ -90,12 +93,17 @@ function resolveTargets({ target, 'all-targets': allTargets, config }) {
 
 const isDeclaration = file => /\.d\.[cm]?ts$/.test(file);
 
-/** Files under the given paths that `accept` takes, skipping node_modules and dot directories. */
-async function findFiles(paths, accept) {
+/**
+ * Files under the given paths that `accept` takes, skipping node_modules and
+ * dot directories, or with `everything`, only .git. Symbolic links are not
+ * followed.
+ */
+async function findFiles(paths, accept, { everything = false } = {}) {
   const files = [];
+  const skip = name => (everything ? name === '.git' : name === 'node_modules' || name.startsWith('.'));
   async function walk(dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      if (skip(entry.name)) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile() && accept(path)) files.push(path);
@@ -571,6 +579,27 @@ function positions(source, text) {
   return found;
 }
 
+/**
+ * Where `needle` occurs in a file's bytes, decompressing .gz and .br files:
+ * line and column in a text file, a byte offset in a binary one. Undefined if
+ * a compressed file cannot be decompressed.
+ */
+function bytePositions(file, bytes, needle) {
+  let data = bytes;
+  try {
+    if (file.endsWith('.gz')) data = gunzipSync(bytes);
+    else if (file.endsWith('.br')) data = brotliDecompressSync(bytes);
+  } catch {
+    return undefined;
+  }
+  const found = [];
+  for (let index = data.indexOf(needle); index >= 0; index = data.indexOf(needle, index + needle.length)) found.push(index);
+  if (found.length === 0) return [];
+  // A NUL byte marks a binary file, whose lines mean nothing.
+  if (data.includes(0)) return found.map(index => `byte ${index}`);
+  return positions(data.toString('utf8'), needle.toString('utf8'));
+}
+
 /** The sources a source map embeds, including in each section of an indexed map, as { name, content }. */
 function embeddedSources(map) {
   if (Array.isArray(map?.sections)) return map.sections.flatMap(section => embeddedSources(section?.map));
@@ -595,11 +624,20 @@ async function scan(args) {
   const forbidden = values.forbid ?? [];
   if (forbidden.some(text => text === '')) throw new UsageError('--forbid needs non-empty text.');
   for (const path of positionals) {
-    if (existsSync(path) && statSync(path).isFile() && !isOutput(path)) {
+    if (forbidden.length === 0 && existsSync(path) && statSync(path).isFile() && !isOutput(path)) {
       throw new UsageError(`${path} is not a .js, .mjs, .cjs, .html, .htm or .map file.`);
     }
   }
-  const files = await findFiles(positionals, isOutput);
+  // findFiles keeps a file named as a path whatever its type; with --forbid,
+  // such a file that is not a script, HTML or map, such as a .gz, is read below.
+  const files = (await findFiles(positionals, isOutput)).filter(isOutput);
+  // --forbid names the text, so it reads every file (issue #64): JSON
+  // catalogs, CSS, SVG, RSC payloads, .next and other dot directories, and
+  // server bundles under node_modules. The checks for the specifier and source
+  // maps keep to the output files above.
+  const others = forbidden.length === 0 ? []
+    : (await findFiles(positionals, () => true, { everything: true })).filter(file => !files.includes(file));
+  const unreadable = [];
   const checkMaps = !values['allow-map-sources'];
   const problems = [];
   const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
@@ -648,22 +686,48 @@ async function scan(args) {
     }
   }
 
-  const scanned = `${plural(files.length, 'file', 'files')} under ${positionals.join(', ')}`;
+  for (const file of others) {
+    const bytes = await readFile(file);
+    for (const text of forbidden) {
+      const found = bytePositions(file, bytes, Buffer.from(text, 'utf8'));
+      if (found === undefined) {
+        unreadable.push(file);
+        break;
+      }
+      for (const at of found) problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(text)}`);
+    }
+  }
+
+  const total = files.length + others.length;
+  const scanned = `${plural(total, 'file', 'files')} under ${positionals.join(', ')}`;
+  const notRead = unreadable.length === 0 ? ''
+    : ` --forbid could not decompress ${plural(unreadable.length, 'file', 'files')}: ${unreadable.map(display).join(', ')}.`;
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
-    console.error(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.`);
+    console.error(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.${notRead}`);
     if (checkMaps && problems.some(problem => problem.includes('embeds the source'))) {
       console.error('A map with sources publishes code the build removed: leave the sources out, keep the maps private, or pass --allow-map-sources.');
     }
     return 1;
   }
-  if (files.length === 0) {
-    console.error(`No .js, .mjs, .cjs, .html, .htm or .map file under ${positionals.join(', ')}: nothing to scan.`);
+  if (total === 0) {
+    console.error(`No ${forbidden.length === 0 ? '.js, .mjs, .cjs, .html, .htm or .map ' : ''}file under ${positionals.join(', ')}: nothing to scan.`);
+    return 1;
+  }
+  if (unreadable.length > 0) {
+    console.error(`Scanned ${scanned}.${notRead}`);
     return 1;
   }
   const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';
-  const texts = forbidden.length === 0 ? '' : `, and none of the forbidden text (${forbidden.map(text => JSON.stringify(text)).join(', ')})`;
-  console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${texts}${maps}.`);
+  if (forbidden.length === 0) {
+    console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.`);
+    return 0;
+  }
+  const texts = forbidden.map(text => JSON.stringify(text)).join(', ');
+  const outputs = files.length === 0
+    ? `None is a .js, .mjs, .cjs, .html, .htm or .map file, so ${COMPILE_TIME_SPECIFIER} and source maps were not checked.`
+    : `In the ${plural(files.length, 'output file', 'output files')}: no ${COMPILE_TIME_SPECIFIER}${maps}.`;
+  console.log(`Scanned ${scanned}, including dot directories and node_modules: none contains ${texts}.\n${outputs}`);
   return 0;
 }
 

@@ -165,12 +165,60 @@ async function verifyScan() {
   // the E2 code, but the map's sources still have it, and E2's own string is
   // found where it is.
   assert.match(cli(['scan', '--allow-map-sources', '--forbid', 'new checkout', 'out/gated']),
-    /no build-gates\/compile-time, and none of the forbidden text \("new checkout"\) \(source maps not checked\)\./);
+    /Scanned \d+ files under out\/gated, including dot directories and node_modules: none contains "new checkout"\.\nIn the \d+ output files: no build-gates\/compile-time \(source maps not checked\)\./);
   output = cli(['scan', '--forbid', 'new checkout', 'out/gated'], { fails: /embeds forbidden text "new checkout" in the source of [^\n]*src\/checkout\.js/ });
   output = cli(['scan', '--allow-map-sources', '--forbid', 'classic checkout', '--forbid', 'new checkout', 'out/gated'],
     { fails: /out\/gated\/assets\/[^:]+\.js:\d+:\d+: contains forbidden text "classic checkout"/ });
   assert.doesNotMatch(output, /"new checkout"/);
   cli(['scan', '--forbid', '', 'out/gated'], { fails: usageError });
+
+  // --forbid reads every file (#64): the text in each of these is found,
+  // beside a clean main.js. A file .gz or .br is decompressed first; one that
+  // cannot be is a failure, since it was not read. .git is skipped.
+  const forbidRoot = join(root, 'out/forbid');
+  const plant = async (path, contents) => {
+    await mkdir(join(forbidRoot, path, '..'), { recursive: true });
+    await writeFile(join(forbidRoot, path), contents);
+  };
+  const { gzipSync, brotliCompressSync } = await import('node:zlib');
+  await plant('main.js', 'console.log("classic checkout");\n');
+  const planted = {
+    'i18n/en.json': '{ "title": "new checkout" }',
+    'style.css': '.x::after { content: "new checkout"; }',
+    'icon.svg': '<svg><title>new checkout</title></svg>',
+    'page.rsc': '0:["$","div",null,{"children":"new checkout"}]',
+    'notes.txt': 'line one\nnew checkout',
+    'app.webmanifest': '{ "name": "new checkout" }',
+    'widget.jsx': 'export default () => "new checkout";',
+    '.next/server/app/page.js': 'module.exports = "new checkout";',
+    'standalone/node_modules/server/index.js': 'module.exports = "new checkout";',
+  };
+  for (const [path, text] of Object.entries(planted)) await plant(path, text);
+  await plant('bundle.js.gz', gzipSync('console.log("new checkout");'));
+  await plant('bundle.css.br', brotliCompressSync('a::after { content: "new checkout" }'));
+  await plant('image.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from('new checkout')]));
+  await plant('.git/objects/text', 'new checkout');
+  output = cli(['scan', '--forbid', 'new checkout', 'out/forbid'], { fails: /12 problems in 13 files under out\/forbid\./ });
+  for (const path of Object.keys(planted)) {
+    assert.match(output, new RegExp(`out/forbid/${path.replaceAll('.', '\\.')}:\\d+:\\d+: contains forbidden text "new checkout"`), path);
+  }
+  assert.match(output, /out\/forbid\/notes\.txt:2:1: /);
+  assert.match(output, /out\/forbid\/bundle\.js\.gz:1:14: /);
+  assert.match(output, /out\/forbid\/bundle\.css\.br:\d+:\d+: /);
+  assert.match(output, /out\/forbid\/image\.bin:byte 4: /);
+  assert.doesNotMatch(output, /\.git|main\.js/);
+  // A standalone directory with nothing but node_modules is scanned, not "nothing to scan".
+  assert.match(cli(['scan', '--forbid', 'new checkout', 'out/forbid/standalone'], { fails: /1 problem in 1 file/ }),
+    /standalone\/node_modules\/server\/index\.js:1:\d+: contains forbidden text/);
+  // A file given by name is read too, whatever its extension.
+  cli(['scan', '--forbid', 'new checkout', 'out/forbid/style.css'], { fails: /style\.css:1:\d+: contains forbidden text/ });
+  cli(['scan', '--forbid', 'new checkout', 'out/forbid/bundle.js.gz'], { fails: /bundle\.js\.gz:1:14: contains forbidden text/ });
+  // A compressed file that cannot be decompressed fails the scan.
+  await plant('broken/app.js.gz', 'not gzip');
+  assert.match(cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken'], { fails: /could not decompress 1 file/ }),
+    /out\/forbid\/broken\/app\.js\.gz/);
+  cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken/app.js.gz'], { fails: /could not decompress 1 file/ });
+  console.log('cli scan: --forbid found the text in JSON, CSS, SVG, RSC, text, manifest and JSX files, in .gz and .br files, in a binary file, under .next and node_modules; it skipped .git, and failed on a file it could not decompress');
 
   // Marking the specifier external lets a build without the plugin succeed;
   // scan finds the import it leaves.

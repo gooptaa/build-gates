@@ -345,13 +345,14 @@ BUILD_GATES_TARGET=E2 npm run build
 npx build-gates scan dist --forbid 'new checkout'
 ```
 
-Each `--forbid` fails on that exact text in a script or HTML file, with its
-line and column, and in the sources a source map embeds. It reads only the
-files `scan` reads, so it misses text in `.json`, `.css`, `.svg`, and other
-files, such as a message catalog or a stylesheet that a gated feature adds,
-and in a `node_modules` directory inside the output, such as a server bundle's.
-To scan a dot directory such as `.next`, pass it as the path:
-`build-gates scan .next`.
+Each `--forbid` fails on that exact text, with its line and column, and in
+the sources a source map embeds. It reads every file under the paths,
+whatever its type, so it finds text in a message catalog, a stylesheet, an
+SVG, or an RSC payload that a gated feature adds. That includes dot
+directories such as `.next` and `node_modules` directories inside the output,
+such as a server bundle's, but not `.git`, and it does not follow symbolic
+links. It decompresses `.gz` and `.br` files, and fails on one it cannot
+decompress. In a binary file it reports the byte offset.
 
 ## Recording the target in the output
 

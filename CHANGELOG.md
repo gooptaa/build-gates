@@ -14,6 +14,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   warns when the config it found is outside the project's git repository.
   A project without a config silently used one from a directory above it,
   and nothing recorded which file (#81).
+- `scan --forbid` now reads every file under the paths, whatever its type,
+  including dot directories and `node_modules` (but not `.git`), and `.gz`
+  and `.br` files decompressed. It read only scripts, HTML and source maps,
+  so text in a JSON catalog, CSS, SVG, an RSC payload, `.next`, or a server
+  bundle's `node_modules` passed. The specifier and source map checks are
+  unchanged (#64).
 - The Rollup, Vite and esbuild plugins now fail with `BG301` when added to
   the same build more than once, as the Webpack and Rspack plugin does. The
   build used the first plugin's target, and with esbuild a later plugin's
