@@ -34,7 +34,9 @@ if (env('E3')) startNewCheckout();
   conditions such as `{env('E3') && <NewPanel />}` all work.
 - Do not pass `env` around, call it through `?.`, `.call`, or `new`, re-export
   it, or `require()` or dynamically `import()` the specifier. These fail with
-  `BG103`, because the compiler could not replace every use.
+  `BG103`, because the compiler could not replace every use. A TypeScript
+  type-only re-export, such as `export type { env } from
+  'build-gates/compile-time'`, is fine: it is removed like the import.
 - A local variable, parameter, or object key named `env` is yours and is left
   alone. TypeScript type positions, such as `typeof env`, are left for
   TypeScript to erase.

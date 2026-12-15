@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A TypeScript type-only re-export of the specifier, such as
+  `export type { env } from 'build-gates/compile-time'`, no longer fails with
+  `BG103`; it is removed like an import. Left in place,
+  `export { type env } from` loads the specifier in esbuild and under
+  `verbatimModuleSyntax` (#71).
 - The Rollup, Vite and esbuild plugins now fail with `BG301` when added to
   the same build more than once, as the Webpack and Rspack plugin does. The
   build used the first plugin's target, and with esbuild a later plugin's
