@@ -100,17 +100,15 @@ function globToRegExp(glob) {
 
 /**
  * Whether `file` (relative to the workspace root) is covered: some pattern
- * matches it, and no later negated pattern excludes it. Patterns are
- * relative to the workspace root.
+ * matches it, and no negated pattern excludes it, wherever it appears in
+ * the list, as Nx's task hasher applies exclusions. Turborepo's are read the
+ * same way.
+ * Patterns are relative to the workspace root.
  */
 function covered(file, patterns) {
-  let result = false;
-  for (const pattern of patterns) {
-    const negated = pattern.startsWith('!');
-    const glob = (negated ? pattern.slice(1) : pattern).replace(/^\.?\//, '');
-    if (globToRegExp(glob).test(file)) result = !negated;
-  }
-  return result;
+  const test = pattern => globToRegExp(pattern.replace(/^\.?\//, '')).test(file);
+  return patterns.some(pattern => !pattern.startsWith('!') && test(pattern))
+    && !patterns.some(pattern => pattern.startsWith('!') && test(pattern.slice(1)));
 }
 
 /**
@@ -187,8 +185,15 @@ function expandNxInputs(inputs, namedInputs, seen = new Set()) {
         files.push(input);
       }
     } else if (input && typeof input === 'object') {
+      // Inputs of dependencies, or of other projects, do not cover this one.
+      if (input.dependencies === true || input.projects !== undefined) continue;
       if (typeof input.env === 'string') env.push(input.env);
       if (typeof input.fileset === 'string') files.push(input.fileset);
+      if (typeof input.input === 'string') {
+        const expanded = expandNxInputs([input.input], namedInputs, seen);
+        files.push(...expanded.files);
+        env.push(...expanded.env);
+      }
     }
   }
   return { files, env };
@@ -215,7 +220,7 @@ function checkNx(cwd, configFile, dependencies) {
     // Nx applies the executor's defaults over the target name's.
     const fallback = (target?.executor && defaults[target.executor]) ?? defaults[name] ?? {};
     const inputs = target?.inputs ?? fallback.inputs ?? ['default', '^default'];
-    return { name, ...expandNxInputs(inputs, namedInputs) };
+    return { name, cache: target?.cache ?? fallback.cache, ...expandNxInputs(inputs, namedInputs) };
   }).filter(({ env }) => env.includes(TARGET_VARIABLE));
 
   return report('Nx', tasks, root, describeFiles(configFile, dependencies), {
@@ -268,10 +273,13 @@ function checkTurbo(cwd, configFile, dependencies) {
   const tasks = [...taskNames].map(task => {
     const base = turbo.tasks?.[`${name}#${task}`] ?? turbo.tasks?.[task] ?? {};
     const over = local[task] ?? {};
+    const inputs = over.inputs ? merge(base.inputs, over.inputs) : base.inputs;
     return {
       name: task,
+      cache: over.cache ?? base.cache,
       env: merge(base.env, over.env),
-      inputs: over.inputs ? merge(base.inputs, over.inputs) : base.inputs,
+      // An empty list, like none, means the default inputs.
+      inputs: inputs?.length ? inputs : undefined,
     };
   }).filter(task => matchesEnv([...(turbo.globalEnv ?? []), ...(task.env ?? [])]));
 
@@ -279,7 +287,9 @@ function checkTurbo(cwd, configFile, dependencies) {
   return report('Turborepo', tasks, root, describeFiles(configFile, dependencies), {
     patterns: task => [
       ...(turbo.globalDependencies ?? []).map(glob => glob.replace(/^\$TURBO_ROOT\$\//, '')),
-      ...(task.inputs ?? ['$TURBO_DEFAULT$']).map(input => {
+      // Structured inputs (startup, JIT, and dependency outputs) are not
+      // files of this package, so they cover nothing here.
+      ...(task.inputs ?? ['$TURBO_DEFAULT$']).filter(input => typeof input === 'string').map(input => {
         const negated = input.startsWith('!');
         const body = negated ? input.slice(1) : input;
         const glob = body === '$TURBO_DEFAULT$' ? inPackage('**')
@@ -316,7 +326,13 @@ function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaul
 
 function report(runner, tasks, root, files, options) {
   const { patterns, suggest, noTasks, excluded = () => false } = options;
+  // `cache: false` always runs the task, so nothing stale can be restored.
+  const uncached = tasks.filter(task => task.cache === false).map(task => task.name);
   if (tasks.length === 0) return { status: 'warn', detail: noTasks };
+  tasks = tasks.filter(task => task.cache !== false);
+  if (tasks.length === 0) {
+    return { status: 'ok', detail: `${uncached.join(', ')}: cache is false, so ${runner} always runs it` };
+  }
   const problems = [];
   for (const task of tasks) {
     const list = patterns(task);
