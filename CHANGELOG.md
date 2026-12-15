@@ -9,6 +9,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Webpack's and Rspack's persistent caches are keyed by the config's value as
+  well as the target. A config whose value changes without an edit, such as
+  one that reads an environment variable or a file, restored modules compiled
+  under its old value, and `report --verify` accepted the build (#66).
+- Through the Webpack Node API, a `filesystem` cache without
+  `buildDependencies` now stores. On Webpack 5.111 and later every store
+  failed, so each build ran uncached (#68).
 - The setup guide's Nx and Turborepo inputs now cover an app that uses the
   workspace root's config. The per-app path they gave named no file there, so
   the runner restored builds compiled under an old config (#62).

@@ -20,6 +20,11 @@ const run = runIn(root, cleanEnv());
 const cli = join(root, 'node_modules/@rspack/cli/bin/rspack.js');
 const bin = join(root, 'node_modules/.bin/build-gates');
 const configFile = join(root, 'build-gates.config.js');
+const valueConfig = [
+  "import { defineConfig } from 'build-gates/config';",
+  `export default defineConfig({ environments: ${JSON.stringify(allNames)},`,
+  "  groups: { NEW: process.env.NEW_MEMBERS === 'E2' ? ['E2'] : ['E3'] } });",
+].join('\n');
 const sourceFile = join(root, 'src/checkout.js');
 const loads = join(root, 'loads.log');
 let outputs = 0;
@@ -146,9 +151,9 @@ async function verifySourceMap() {
 }
 
 /** A build with the counting loader: its bundle, and the modules it compiled. */
-async function counted(target, { fails } = {}) {
+async function counted(target, { fails, env } = {}) {
   await writeFile(loads, '');
-  const bundle = build({ config: 'rspack.counted.config.js', args: [`--env=target=${target}`], fails });
+  const bundle = build({ config: 'rspack.counted.config.js', args: [`--env=target=${target}`], fails, env });
   return { bundle, compiled: (await readFile(loads, 'utf8')).split('\n').filter(Boolean).sort() };
 }
 
@@ -201,11 +206,20 @@ async function verifyPersistentCache() {
     assert.deepEqual((await counted('E3')).compiled, [], 'the warm build with a group did not reuse the cache');
     await writeFile(configFile, groupConfig(['E2']));
     assert.equal(run([(await counted('E3')).bundle]).stdout, 'E3: classic checkout', 'a cached module ignored a group change');
+
+    // A config whose value changes without an edit, here through an
+    // environment variable, must not restore modules compiled under its old
+    // value: the config's digest is part of the cache version.
+    await writeFile(configFile, valueConfig);
+    assert.equal(run([(await counted('E3')).bundle]).stdout, 'E3: new checkout');
+    assert.deepEqual((await counted('E3')).compiled, [], 'the warm build with a value config did not reuse the cache');
+    const changed = await counted('E3', { env: { NEW_MEMBERS: 'E2' } });
+    assert.equal(run([changed.bundle]).stdout, 'E3: classic checkout', 'a cached module ignored a change in the config\'s value');
   } finally {
     await writeFile(sourceFile, checkout);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('rspack persistent cache: stored and reused for one target, not for another; alternating targets, a config edit, an edit to a file the config imports, and a group membership change produced fresh results');
+  console.log('rspack persistent cache: stored and reused for one target, not for another; alternating targets, a config edit, an edit to a file the config imports, a group membership change, and a change in the config\'s value produced fresh results');
 }
 
 // `build-gates test` passes its target above the plugin's target option, so

@@ -29,6 +29,11 @@ const configSource = names => [
   `export default defineConfig({ environments: ${JSON.stringify(names)} });`,
 ].join('\n');
 const allNames = ['E0', 'E1', 'E2', 'E3'];
+const valueConfig = [
+  "import { defineConfig } from 'build-gates/config';",
+  `export default defineConfig({ environments: ${JSON.stringify(allNames)},`,
+  "  groups: { NEW: process.env.NEW_MEMBERS === 'E2' ? ['E2'] : ['E3'] } });",
+].join('\n');
 let outputs = 0;
 
 function run(args, { env = {}, fails } = {}) {
@@ -162,9 +167,9 @@ async function verifySourceMap() {
 }
 
 /** Run the webpack CLI and return its output and bundle. */
-function buildWithOutput(args) {
+function buildWithOutput(args, env) {
   const dir = join(root, 'out', String(outputs++));
-  const { output } = run([cli, '--output-path', dir, ...args]);
+  const { output } = run([cli, '--output-path', dir, ...args], { env });
   assert.doesNotMatch(output, /Caching failed/, 'webpack could not store its cache');
   return { output, bundle: join(dir, 'main.cjs') };
 }
@@ -224,11 +229,60 @@ async function verifyPersistentCache() {
     await writeFile(join(root, 'build-gates.config.js'), groupConfig(['E2']));
     ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
     assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'a cached module ignored a group change');
+
+    // A config whose value changes without an edit, here through an
+    // environment variable, must not restore modules compiled under its old
+    // value: the config's digest is part of the cache version.
+    await writeFile(join(root, 'build-gates.config.js'), valueConfig);
+    ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
+    assert.equal(run([bundle]).stdout, 'E3: new checkout');
+    ({ output, bundle } = buildWithOutput(['--env', 'target=E3']));
+    assert.match(output, /\[cached\]/, 'the warm build with a value config did not reuse the cache');
+    ({ output, bundle } = buildWithOutput(['--env', 'target=E3'], { NEW_MEMBERS: 'E2' }));
+    assert.equal(run([bundle]).stdout, 'E3: classic checkout', 'a cached module ignored a change in the config\'s value');
   } finally {
     await writeFile(checkoutFile, checkout);
     await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
   }
-  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, a group membership change, and an edit to a file the config imports produced fresh results');
+  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, a group membership change, a change in the config\'s value, and an edit to a file the config imports produced fresh results');
+}
+
+// Through the Node API nothing adds a build dependency before the plugin
+// does, so it cannot copy the form of an existing entry. In the form this
+// Webpack does not normalize to, every store fails and nothing is cached.
+async function verifyNodeApiCache() {
+  const { default: factory } = await import(pathToFileURL(join(root, 'webpack.config.js')).href);
+  const cacheDirectory = join(root, 'node_modules/.cache/node-api');
+  await rm(cacheDirectory, { recursive: true, force: true });
+  const once = () => new Promise((resolve, reject) => {
+    const warnings = [];
+    const compiler = webpack({
+      ...factory({ target: 'E3' }),
+      context: root,
+      cache: { type: 'filesystem', cacheDirectory },
+      output: { path: join(root, 'out', 'node-api'), filename: 'main.cjs' },
+      infrastructureLogging: { level: 'none' },
+    });
+    compiler.hooks.infrastructureLog.tap('check', (origin, type, args) => {
+      if (type === 'warn' || type === 'error') warnings.push(`${origin}: ${args.join(' ')}`);
+    });
+    compiler.run((error, stats) => {
+      if (error) return reject(error);
+      const built = stats.toJson({ modules: true, all: false }).modules.filter(module => module.built).length;
+      const errors = stats.hasErrors() ? stats.toString('errors-only') : '';
+      compiler.close(closeError => (closeError ? reject(closeError) : resolve({ built, warnings, errors })));
+    });
+  });
+  const cold = await once();
+  assert.equal(cold.errors, '');
+  assert.deepEqual(cold.warnings, [], 'webpack could not store its cache');
+  assert.ok(cold.built > 0, 'the cold build compiled nothing');
+  await verifyBundle(join(root, 'out', 'node-api', 'main.cjs'), 'E3');
+  const warm = await once();
+  assert.deepEqual(warm.warnings, [], 'webpack could not store its cache');
+  assert.equal(warm.built, 0, 'the warm build did not reuse the cache');
+  await verifyBundle(join(root, 'out', 'node-api', 'main.cjs'), 'E3');
+  console.log('webpack Node API: a filesystem cache without build dependencies stored, and the next build reused it');
 }
 
 // `build-gates test` passes its target to Webpack above the plugin's target
@@ -439,6 +493,7 @@ try {
   await verifyCli();
   await verifySourceMap();
   await verifyPersistentCache();
+  await verifyNodeApiCache();
   await verifyCliMatrix();
   await verifyWatch();
   await verifyWatchResolutionErrors();

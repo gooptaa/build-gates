@@ -191,8 +191,10 @@ export default (env = {}) => ({
 ```
 
 `webpack --env target=E3` builds E3. The plugin adds its loader as a pre-loader,
-so it sees your source before `babel-loader`, `ts-loader`, or other loaders, and adds the config file
-to Webpack's persistent cache dependencies. Do not add the loader yourself.
+so it sees your source before `babel-loader`, `ts-loader`, or other loaders. It keys Webpack's
+persistent cache by the target and the config's value, and adds the config file to its build
+dependencies, so a config that reads an environment variable or a file is keyed by what it
+returns. Do not add the loader yourself.
 
 ## Rspack
 
@@ -211,9 +213,9 @@ export default (env = {}) => ({
 ```
 
 `rspack build --env=target=E3` builds E3; Rspack's CLI rejects
-`--env target=E3`. The plugin keys the persistent cache by the target and adds
-the config file to its build dependencies, so a build never reuses modules
-compiled for another target. See [examples/rspack](../../examples/rspack/README.md).
+`--env target=E3`. The plugin keys the persistent cache by the target and the
+config's value, and adds the config file to its build dependencies, so a build
+never reuses modules compiled for another target or config. See [examples/rspack](../../examples/rspack/README.md).
 
 ## Rollup
 

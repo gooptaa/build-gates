@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, coreVersion, createManifest, locateConfig, parseManifestOption,
-  resolveBuildGatesFresh, selectTarget, serializeManifest,
+  BuildGatesError, codes, configDigest, coreVersion, createManifest, loadConfig, locateConfig,
+  parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, validateConfig,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
@@ -18,6 +18,12 @@ const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'm
 // prefixes it, which neither host documents (ADR 0015).
 const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ?? error?.code ?? ''))
   || /\[BG\d{3}\] Build Gates: /.test(String(error?.message ?? ''));
+
+/** Whether this Webpack version normalizes build dependencies to { dependency, optional } (5.111 and later). */
+function normalizesToObjects(version) {
+  const [major, minor] = String(version ?? '').split('.').map(Number);
+  return major > 5 || (major === 5 && minor >= 111);
+}
 
 /**
  * Webpack integration for Build Gates. The plugin resolves the config and the
@@ -55,9 +61,21 @@ export class BuildGatesPlugin {
     const inputs = { cwd: compiler.context, options: { target, config } };
 
     // Locating the config does not load it, so it cannot see a stale module.
-    let configFile;
+    let found;
     try {
-      configFile = locateConfig(inputs).file;
+      found = locateConfig(inputs);
+    } catch {
+      // Reported when the run resolves.
+    }
+    const configFile = found?.file;
+    // The digest of the config's value, which can depend on environment
+    // variables or files the config reads, not only on its source. The cache
+    // options are read before the run, so the config is loaded here, from
+    // Node's module cache if this process loaded it before. An error is
+    // reported when the run resolves.
+    let digest = null;
+    try {
+      if (found) digest = configDigest(validateConfig(loadConfig(found), found.file));
     } catch {
       // Reported when the run resolves.
     }
@@ -65,7 +83,9 @@ export class BuildGatesPlugin {
     // The persistent cache must never return a module compiled for another
     // target, config, or Build Gates version. Webpack's filesystem cache and
     // Rspack's persistent cache track the config file and its imports as build
-    // dependencies; the target is part of the version.
+    // dependencies; the target and the config's digest are part of the
+    // version, so a config whose value changes without an edit, such as one
+    // that reads an environment variable, does not restore old modules.
     //
     // The plugin sets these options in apply(), after the host normalized them
     // and before its cache plugins read them. Neither host documents that
@@ -90,14 +110,16 @@ export class BuildGatesPlugin {
       }
     }
     if (cache && cache.type === 'filesystem') {
-      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected()]);
+      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected(), digest]);
       if (configFile) {
-        // Webpack has normalized the options by now. In Webpack 5.113 each
+        // Webpack has normalized the options by now. From Webpack 5.111 each
         // entry is { dependency, optional }, and a bare path makes storing
-        // the cache fail. Match the form of the entries already there.
+        // the cache fail. Match the form of the entries already there; with
+        // none, as through the Node API, go by the version.
         const sample = Object.values(cache.buildDependencies ?? {}).flat()[0];
-        const entry = typeof sample === 'object' && sample !== null
-          ? { dependency: configFile, optional: false } : configFile;
+        const objects = sample === undefined ? normalizesToObjects(compiler.webpack?.version)
+          : typeof sample === 'object' && sample !== null;
+        const entry = objects ? { dependency: configFile, optional: false } : configFile;
         cache.buildDependencies = { ...cache.buildDependencies, buildGates: [entry] };
       }
     }
@@ -105,7 +127,7 @@ export class BuildGatesPlugin {
     // array of build dependencies. Without this it restores a module compiled
     // for another target.
     if (cache && cache.type === 'persistent') {
-      cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected()]);
+      cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected(), digest]);
       if (configFile) cache.buildDependencies = [...(cache.buildDependencies ?? []), configFile];
     }
 
