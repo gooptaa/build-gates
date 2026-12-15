@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Build Gates parses standard decorators with `accessor` in TypeScript,
+  decorators in JavaScript, and import attributes in their older `assert`
+  form, which the hosts build and Build Gates rejected with `BG104`. A
+  module it cannot parse that only mentions the specifier in a comment is now
+  left to the host instead of failing the build (#70).
 - The Rollup, Vite and esbuild plugins now fail with `BG301` when added to
   the same build more than once, as the Webpack and Rspack plugin does. The
   build used the first plugin's target, and with esbuild a later plugin's

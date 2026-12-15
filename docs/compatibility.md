@@ -266,6 +266,7 @@ the dev server, JavaScript sources.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
 | Plugin added twice, `E2` then `E3` | `vite build` fails with `BG301`, naming the count, and writes no output. `createServer` rejects with it (#77). |
+| Syntax the host builds (#70) | An SSR `vite build` of a `.ts` module with a standard `@dec accessor` field and an `assert { type: 'json' }` import compiles for E3 with no specifier or `env(` left. |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, as is an edit to a `./groups.js` the config imports (#67), and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
@@ -380,6 +381,7 @@ script and the esbuild API. Every build writes to a fresh output file.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
 | Plugin added twice, `E2` then `E3`, each with `manifest: true` | Fails with `BG301`, naming the count. No output or manifest is written (#77). |
+| Syntax the host builds (#70) | A module with a TC39 class decorator and an `assert { type: 'json' }` import compiles for E2 and E3, and runs with each target's value after esbuild lowers the decorators (`target: 'es2022'`). A decorated module that only mentions the specifier in a comment builds. |
 | Compiler diagnostics | A config without E2 fails with `BG102` at `src/checkout.js` and the line of the `env('E2')` call. No output is written. |
 | Source maps | Unminified, the selected branch maps to its original line and column, with the original source content. |
 | `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |

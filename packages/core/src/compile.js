@@ -14,15 +14,28 @@ export const COMPILE_TIME_SPECIFIER = 'build-gates/compile-time';
 
 const API = 'env';
 
+// Syntax the hosts build that Babel parses only on request (issue #70):
+// decorators, and import attributes in their older `assert` form. Babel's
+// legacy and standard decorators cannot be enabled together, and each
+// rejects a form the other accepts: legacy rejects `accessor` fields,
+// standard rejects parameter decorators (NestJS, Angular). So a module is
+// parsed with each in turn, the one a file of that kind more likely uses
+// first: legacy for TypeScript, where experimentalDecorators is common, and
+// standard for JavaScript.
+const legacy = ['decorators-legacy'];
+const standard = [['decorators', {}], 'decoratorAutoAccessors'];
+const javascript = [['jsx', ...standard], ['jsx', ...legacy]];
+const typescript = [['typescript', ...legacy], ['typescript', ...standard]];
+const tsx = typescript.map(plugins => ['jsx', ...plugins]);
 const parserPlugins = {
-  '.js': ['jsx'],
-  '.jsx': ['jsx'],
-  '.mjs': ['jsx'],
-  '.cjs': ['jsx'],
-  '.ts': ['typescript', 'decorators-legacy'],
-  '.mts': ['typescript', 'decorators-legacy'],
-  '.cts': ['typescript', 'decorators-legacy'],
-  '.tsx': ['typescript', 'jsx', 'decorators-legacy'],
+  '.js': javascript,
+  '.jsx': javascript,
+  '.mjs': javascript,
+  '.cjs': javascript,
+  '.ts': typescript,
+  '.mts': typescript,
+  '.cts': typescript,
+  '.tsx': tsx,
 };
 
 /** File extensions the compiler can parse. */
@@ -45,22 +58,42 @@ function excerpt(source, node) {
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }
 
+/** `assert {` after a static import's or re-export's module specifier. */
+const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
+
 function parseModule(source, filename) {
-  const plugins = parserPlugins[extname(filename).toLowerCase()];
-  if (!plugins) {
+  const variants = parserPlugins[extname(filename).toLowerCase()];
+  if (!variants) {
     throw new BuildGatesError(codes.PARSE_FAILED,
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
       { file: filename });
   }
-  try {
-    return parse(source, { sourceType: 'unambiguous', sourceFilename: filename, plugins });
-  } catch (cause) {
-    const { line, column } = cause.loc ?? {};
-    throw new BuildGatesError(codes.PARSE_FAILED, `could not parse the module: ${cause.message}`, {
-      file: filename, line, column: column === undefined ? undefined : column + 1, cause,
-    });
+  // Babel 8 parses import attributes only in their `with` form; the hosts
+  // still build `assert`. Parse a copy with `assert` written as `with` and
+  // padded to the same length, so every position matches the original.
+  const parsed = source.replace(assertAttributes, (match, before, quote, after) => `${before}with  ${after}`);
+  // Report the error from the variant this kind of file more likely uses.
+  let cause;
+  for (const plugins of variants) {
+    try {
+      return parse(parsed, { sourceType: 'unambiguous', sourceFilename: filename, plugins });
+    } catch (error) {
+      cause ??= error;
+    }
   }
+  const { line, column } = cause.loc ?? {};
+  throw new BuildGatesError(codes.PARSE_FAILED, `could not parse the module: ${cause.message}`, {
+    file: filename, line, column: column === undefined ? undefined : column + 1, cause,
+  });
 }
+
+/**
+ * Whether the source names the specifier as a quoted string anywhere. A
+ * module can only import, re-export, or require it that way, so a module
+ * that mentions it only otherwise, such as in a comment, does not use it,
+ * even if it cannot be parsed (issue #70).
+ */
+const quotesSpecifier = source => ['\'', '"', '`'].some(quote => source.includes(`${quote}${COMPILE_TIME_SPECIFIER}${quote}`));
 
 function isSpecifierLiteral(node) {
   if (node?.type === 'StringLiteral') return node.value === COMPILE_TIME_SPECIFIER;
@@ -113,7 +146,8 @@ function otherModuleReferences(ast) {
 /**
  * Whether a module refers to the compile-time API: an import, re-export,
  * dynamic import, require, or import-equals of it, not just a mention in a
- * comment or string. A module that cannot be parsed counts as referring to it.
+ * comment or string. A module that cannot be parsed counts as referring to it
+ * if it names the specifier as a quoted string.
  *
  * @param {string} source
  * @param {string} filename
@@ -124,7 +158,7 @@ export function referencesCompileTime(source, filename) {
   try {
     ast = parseModule(source, filename);
   } catch {
-    return true;
+    return quotesSpecifier(source);
   }
   return ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).length > 0;
@@ -156,7 +190,15 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
   }
   if (!source.includes(COMPILE_TIME_SPECIFIER)) return null;
 
-  const ast = parseModule(source, filename);
+  let ast;
+  try {
+    ast = parseModule(source, filename);
+  } catch (error) {
+    // Syntax Build Gates cannot parse, in a module that only mentions the
+    // specifier, is the host's to build or reject.
+    if (!quotesSpecifier(source)) return null;
+    throw error;
+  }
   const problems = [];
   const report = (code, node, message) => problems.push({
     code, message, file: filename, line: node.loc.start.line, column: node.loc.start.column + 1,

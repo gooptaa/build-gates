@@ -30,13 +30,32 @@ host dependencies.
 
 | Extension | Syntax |
 | --- | --- |
-| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript and JSX |
-| `.ts`, `.mts`, `.cts` | TypeScript with legacy decorator syntax |
-| `.tsx` | TypeScript, JSX, and legacy decorator syntax |
+| `.js`, `.jsx`, `.mjs`, `.cjs` | JavaScript and JSX, with standard or legacy decorators |
+| `.ts`, `.mts`, `.cts` | TypeScript, with legacy or standard decorators |
+| `.tsx` | TypeScript and JSX, with legacy or standard decorators |
 
-Other extensions fail with `BG104` if they mention the specifier. JavaScript
-decorators are not enabled. Modules are parsed as ES modules when they use
-`import` or `export`, and as scripts otherwise.
+Other extensions fail with `BG104` if they mention the specifier. Modules are
+parsed as ES modules when they use `import` or `export`, and as scripts
+otherwise.
+
+*Amended for issue #70.* The compiler parses the syntax the hosts build:
+
+- **Decorators.** Babel cannot enable legacy and standard decorators together,
+  and each rejects a form the other accepts: legacy rejects `accessor`
+  fields, and standard rejects parameter decorators, which NestJS and Angular
+  use. A module is parsed with one, then the other: legacy first for
+  TypeScript, where `experimentalDecorators` is common, and standard
+  decorators with auto-accessors first for JavaScript. A parse error names
+  the first.
+- **Import attributes in the older `assert` form.** Babel 8 parses only
+  `with`. The compiler parses a copy in which each `assert {` after an import
+  or re-export's specifier is written `with   {`, the same length, so every
+  position matches the source the edits apply to.
+- **A module that mentions the specifier only outside a string**, such as in
+  a comment, is left to the host when it does not parse: an import, re-export
+  or `require` names the specifier as a quoted string, so the module cannot
+  use it. `referencesCompileTime` does not count it either. A module that
+  quotes the specifier and does not parse still fails with `BG104`.
 
 ### Semantics
 

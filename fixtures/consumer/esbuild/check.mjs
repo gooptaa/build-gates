@@ -2,7 +2,7 @@
 // package into a copy of examples/esbuild and drives its build script, the
 // context().rebuild() API, and watch mode.
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -350,6 +350,41 @@ async function verifyWatch() {
   console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; a plain entry watches the config; a first build without a target failed with BG001');
 }
 
+/**
+ * Syntax esbuild builds that Build Gates parsed only on request (#70): TC39
+ * decorators and import attributes in their older assert form, in modules
+ * that use env(), and a module that only mentions the specifier in a comment.
+ */
+async function verifySyntax() {
+  const dir = join(root, 'syntax');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'data.json'), '{ "label": "from json" }\n');
+  await writeFile(join(dir, 'panel.js'), [
+    '// Feature flags come from build-gates/compile-time in other modules.',
+    'function dec(value) { return value; }',
+    '@dec class Panel {}',
+    'export const panel = new Panel();',
+  ].join('\n'));
+  await writeFile(join(dir, 'main.js'), [
+    "import { env } from 'build-gates/compile-time';",
+    "import data from './data.json' assert { type: 'json' };",
+    "import { panel } from './panel.js';",
+    'function dec(value) { return value; }',
+    "@dec class Gate { on = env('E3') ? 'E3 on' : 'E3 off'; }",
+    'console.log(new Gate().on, data.label, typeof panel);',
+  ].join('\n'));
+  for (const target of ['E2', 'E3']) {
+    const outfile = join(root, 'out', `syntax-${outputs++}.mjs`);
+    await esbuild.build({
+      absWorkingDir: root, entryPoints: [join(dir, 'main.js')], outfile, bundle: true, platform: 'node', format: 'esm',
+      // Node does not run decorators yet, so esbuild lowers them.
+      target: 'es2022', logLevel: 'silent', plugins: [buildGates({ target })],
+    });
+    assert.equal(run([outfile]).stdout, `${target === 'E3' ? 'E3 on' : 'E3 off'} from json object`);
+  }
+  console.log('esbuild: TC39 decorators and assert import attributes compiled, and a decorated module that only mentions the specifier in a comment built');
+}
+
 const cwd = process.cwd();
 /** The manifest option with write: false, and without an output path. */
 async function verifyManifest() {
@@ -403,6 +438,7 @@ try {
   await prepare();
   await verifyCli();
   await verifyManifest();
+  await verifySyntax();
   await verifySourceMap();
   process.chdir(root);
   await verifyRebuild();

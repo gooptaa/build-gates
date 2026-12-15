@@ -45,7 +45,7 @@ Build Gates, which is the failure this design exists to prevent.
 | `BG101` | `env()` has no arguments, an argument that is not a string literal, or the same name twice. | `env(name)`, `env('E' + n)`, `env()`, `env('DEV', ...names)`, `env('QA', 'QA')` | Write each name as a literal, once. To choose at run time, use an ordinary variable instead of `env()`. |
 | `BG102` | The name is not in `environments` or `groups`. | `env('E9')`, `env('e3')` | Correct the name, or add it to the config. |
 | `BG103` | `env` or the specifier is used in a way the compiler cannot replace. | `const f = env`, `env?.('E3')`, `export { env }`, `import * as gates from 'build-gates/compile-time'`, `require('build-gates/compile-time')` | Import `env` by name and call it directly. See [the rules](semantics.md#the-rules-for-env). |
-| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax. Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`. |
+| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax. Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`, including standard and legacy decorators and `assert` import attributes. A module that only mentions the specifier in a comment is not parsed into an error. |
 
 The compiler reports every problem in a module together, in source order.
 

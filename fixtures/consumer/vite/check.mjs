@@ -2,7 +2,7 @@
 // package into a copy of examples/vite and drives `vite build` and the dev
 // server.
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -350,6 +350,40 @@ async function verifySessionFingerprint() {
   console.log('vite plugin session: a file the config imported and changed while loading made the session reload');
 }
 
+/**
+ * Syntax Vite builds that Build Gates parsed only on request (#70): a
+ * TypeScript 5 standard decorator with an auto-accessor, and import
+ * attributes in their older assert form. Node cannot run decorators yet, so
+ * the output is read, not run.
+ */
+async function verifySyntax() {
+  const dir = join(root, 'syntax');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'data.json'), '{ "label": "from json" }\n');
+  await writeFile(join(dir, 'main.ts'), [
+    "import { env } from 'build-gates/compile-time';",
+    "import data from './data.json' assert { type: 'json' };",
+    'function dec<T>(value: T): T { return value; }',
+    "export class Gate { @dec accessor on = env('E3') ? 'E3 on' : 'E3 off'; }",
+    'export const label: string = data.label;',
+  ].join('\n'));
+  const outDir = join(root, 'out', String(outputs++));
+  process.env.BUILD_GATES_TARGET = 'E3';
+  try {
+    await viteBuild({
+      root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
+      build: { ssr: join(dir, 'main.ts'), outDir, emptyOutDir: true, minify: false },
+    });
+  } finally {
+    delete process.env.BUILD_GATES_TARGET;
+  }
+  const [file] = (await readdir(outDir)).filter(name => name.endsWith('.js'));
+  const code = await readFile(join(outDir, file), 'utf8');
+  assert.match(code, /true \? "E3 on" : "E3 off"|"E3 on"/);
+  assert.doesNotMatch(code, /build-gates\/compile-time|env\(/);
+  console.log('vite build: a TypeScript accessor decorator and assert import attributes compiled');
+}
+
 /** The plugin added twice, as a shared preset and an app config can (#77). */
 async function verifyTwice() {
   await writeFile(join(root, 'vite.twice.config.js'), [
@@ -369,6 +403,7 @@ try {
   await verifyBuildSourceMap();
   await verifySessionFingerprint();
   await verifyTwice();
+  await verifySyntax();
   await verifyDevServer();
   await verifyBuildWatch();
 } finally {

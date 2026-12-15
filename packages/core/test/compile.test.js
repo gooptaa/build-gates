@@ -324,6 +324,34 @@ describe('transform: diagnostics', () => {
     assert.match(error.message, /\n {2}\[BG101\] .*\(module\.ts:3:11\)\n {2}\[BG103\] /);
   });
 
+  test('parses the syntax the hosts build (#70)', () => {
+    const cases = [
+      // TypeScript 5 standard decorators with an auto-accessor, and legacy parameter decorators.
+      ['a.ts', `${IMPORT}class A { @dec accessor x = env('E3'); }`, "class A { @dec accessor x = true; }"],
+      ['a.ts', `${IMPORT}class A { constructor(@Inject() x: string) { log(env('E3')); } }`,
+        "class A { constructor(@Inject() x: string) { log(true); } }"],
+      ['a.tsx', `${IMPORT}class A { @dec accessor x = <i>{env('E2')}</i>; }`, 'class A { @dec accessor x = <i>{false}</i>; }'],
+      // TC39 decorators in JavaScript.
+      ['a.js', `${IMPORT}@dec class Panel { on = env('E3'); }`, '@dec class Panel { on = true; }'],
+      ['a.mjs', `${IMPORT}class P { @dec accessor on = env('E3'); }`, 'class P { @dec accessor on = true; }'],
+      // Import attributes, in the older assert form as well.
+      ['a.js', `${IMPORT}import data from './a.json' assert { type: 'json' };\nlog(env('E3'), data);`,
+        "import data from './a.json' assert { type: 'json' }; log(true, data);"],
+      ['a.ts', `${IMPORT}import data from './a.json' with { type: 'json' };\nlog(env('E3'), data);`,
+        "import data from './a.json' with { type: 'json' }; log(true, data);"],
+    ];
+    for (const [filename, source, expected] of cases) {
+      assert.equal(squash(compile(source, { filename }).code), expected, `${filename}: ${source}`);
+    }
+  });
+
+  test('leaves a module it cannot parse alone if it only mentions the specifier (#70)', () => {
+    const source = '// Feature flags come from build-gates/compile-time in other modules.\nconst = ;';
+    assert.equal(compile(source, { filename: 'a.js' }), null);
+    // Quoted, it may be an import, so the parse failure is reported.
+    assert.equal(diagnostics("// see 'build-gates/compile-time'\nconst = ;", { filename: 'a.js' }).code, 'BG104');
+  });
+
   test('reports parse failures and unsupported extensions with BG104', () => {
     const parseError = diagnostics(`${IMPORT}const = ;`);
     assert.equal(parseError.code, 'BG104');
@@ -385,7 +413,10 @@ describe('referencesCompileTime', () => {
     assert.equal(refers('export const a = 1;'), false);
   });
 
-  test('counts a module it cannot parse as a reference', () => {
+  test('counts a module it cannot parse as a reference if it quotes the specifier (#70)', () => {
     assert.equal(refers("import { env } from 'build-gates/compile-time'; const = ;"), true);
+    assert.equal(refers('const x = require("build-gates/compile-time"); const = ;'), true);
+    // Only mentioned in a comment: not a reference, whatever else fails to parse.
+    assert.equal(refers('// flags come from build-gates/compile-time\nconst = ;'), false);
   });
 });
