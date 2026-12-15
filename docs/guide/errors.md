@@ -31,7 +31,7 @@ Build Gates, which is the failure this design exists to prevent.
 | Code | Meaning | Fix |
 | --- | --- | --- |
 | `BG001` | No target was supplied, or it is empty or not a string. | Pass `--target`, the plugin's `target` option, or `BUILD_GATES_TARGET`. |
-| `BG002` | The target is not in `environments`, or is a group. | Check the spelling and case: `e3` is not `E3`. A group is not a target: choose one of its environments. |
+| `BG002` | The target is not in `environments`, or is a group. | Check the spelling and case: `e3` is not `E3`. A name with characters outside printable ASCII is also shown escaped, so a look-alike letter is visible. A group is not a target: choose one of its environments. |
 | `BG003` | The config is malformed: not an object, an unknown key, missing or empty `environments`, an empty or non-string name, or a duplicate. In `groups`: not an object, a group named like an environment, an empty group, a member that is not an environment or is another group, or a member listed twice. | Correct the config. Unknown keys are rejected so a misspelled key cannot pass silently; a version of Build Gates before groups rejects `groups` this way. |
 | `BG004` | No config was found in the working directory or any parent, or an explicit config path does not exist. | Add `build-gates.config.js`, or check the `config` option or `--config`. |
 | `BG005` | One directory has more than one config, such as `build-gates.config.js` and a `"build-gates"` key in `package.json`. | Keep one. |
@@ -43,7 +43,7 @@ Build Gates, which is the failure this design exists to prevent.
 | Code | Meaning | Example | Fix |
 | --- | --- | --- | --- |
 | `BG101` | `env()` has no arguments, an argument that is not a string literal, or the same name twice. | `env(name)`, `env('E' + n)`, `env()`, `env('DEV', ...names)`, `env('QA', 'QA')` | Write each name as a literal, once. To choose at run time, use an ordinary variable instead of `env()`. |
-| `BG102` | The name is not in `environments` or `groups`. | `env('E9')`, `env('e3')` | Correct the name, or add it to the config. |
+| `BG102` | The name is not in `environments` or `groups`. | `env('E9')`, `env('e3')`, `env('qа')` with a Cyrillic `а`, shown as `"qа" ("q\u0430")` | Correct the name, or add it to the config. |
 | `BG103` | `env` or the specifier is used in a way the compiler cannot replace. | `const f = env`, `env?.('E3')`, `export { env }`, `import * as gates from 'build-gates/compile-time'`, `require('build-gates/compile-time')` | Import `env` by name and call it directly. See [the rules](semantics.md#the-rules-for-env). |
 | `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax. Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`. |
 

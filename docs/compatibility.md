@@ -380,6 +380,7 @@ script and the esbuild API. Every build writes to a fresh output file.
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
 | Plugin added twice, `E2` then `E3`, each with `manifest: true` | Fails with `BG301`, naming the count. No output or manifest is written (#77). |
+| `env('Eа')` with a Cyrillic `а` | Fails with `BG102`, showing the name as `"Eа" ("E\u0430")` (#80). |
 | Compiler diagnostics | A config without E2 fails with `BG102` at `src/checkout.js` and the line of the `env('E2')` call. No output is written. |
 | Source maps | Unminified, the selected branch maps to its original line and column, with the original source content. |
 | `context().rebuild()` | Config edits fail with `BG102` and `BG003`, deleting the config fails with `BG004`, and none writes output. Restoring the config and editing source rebuild correctly. A target from `BUILD_GATES_TARGET` that changes between rebuilds fails with `BG301`. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |

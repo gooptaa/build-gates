@@ -350,6 +350,23 @@ async function verifyWatch() {
   console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; a plain entry watches the config; a first build without a target failed with BG001');
 }
 
+/** BG102 for a name with a look-alike character shows it escaped (#80), as the issue's repro builds it. */
+async function verifyLookAlike() {
+  const file = join(root, 'src/look-alike.js');
+  // The second letter is U+0430 CYRILLIC SMALL LETTER A, not "a".
+  await writeFile(file, "import { env } from 'build-gates/compile-time';\nconsole.log(env('E\u0430'));\n");
+  try {
+    const error = await esbuild.build({
+      absWorkingDir: root, entryPoints: [file], bundle: true, platform: 'node', write: false, logLevel: 'silent',
+      plugins: [buildGates({ target: 'E2' })],
+    }).then(() => undefined, caught => caught);
+    assert.match(error?.errors?.[0]?.text ?? '', /\[BG102\] Build Gates: "E\u0430" \("E\\u0430"\) is not a configured environment\. Configured: "E0", /);
+  } finally {
+    await rm(file);
+  }
+  console.log('esbuild: BG102 for a name with a Cyrillic look-alike letter shows it escaped');
+}
+
 const cwd = process.cwd();
 /** The manifest option with write: false, and without an output path. */
 async function verifyManifest() {
@@ -403,6 +420,7 @@ try {
   await prepare();
   await verifyCli();
   await verifyManifest();
+  await verifyLookAlike();
   await verifySourceMap();
   process.chdir(root);
   await verifyRebuild();
