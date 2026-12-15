@@ -1,12 +1,12 @@
 import { createRequire } from 'node:module';
 
 import { BuildGatesError, codes } from './diagnostics.js';
-import { configDigest, findConfig, loadConfig, loadConfigFresh, validateConfig } from './config.js';
+import { configDigest, findConfig, loadConfig, loadConfigGraph, validateConfig } from './config.js';
 import { CLI_CONFIG_ENV_VAR, resolveTarget } from './target.js';
 
 export { BuildGatesError, codes } from './diagnostics.js';
 export {
-  PACKAGE_KEY, configDigest, configFileNames, environmentsOf, findConfig, loadConfig, loadConfigFresh,
+  PACKAGE_KEY, configDigest, configFileNames, environmentsOf, findConfig, loadConfig, loadConfigFresh, loadConfigGraph,
   validateConfig,
 } from './config.js';
 export {
@@ -56,24 +56,37 @@ export function resolveBuildGates(inputs = {}) {
 }
 
 /**
- * Like `resolveBuildGates`, but reads the current config file contents,
- * bypassing Node's module caches. Use it to re-resolve after a watched config
- * file changes.
+ * Like `resolveBuildGates`, but reads the current contents of the config file
+ * and the files it imports, bypassing Node's module caches. Use it to
+ * re-resolve after one of the resolution's `dependencies` changes. A
+ * resolution error carries the files known so far in `dependencies` too.
  *
  * @param {Parameters<typeof resolveBuildGates>[0]} [inputs]
  */
 export async function resolveBuildGatesFresh(inputs = {}) {
   const found = locateConfig(inputs);
-  return withConfigFile(found, async () => finish(found, await loadConfigFresh(found), inputs));
+  return withConfigFile(found, async () => {
+    const { value, dependencies } = await loadConfigGraph(found);
+    try {
+      return finish(found, value, inputs, dependencies);
+    } catch (error) {
+      if (error instanceof BuildGatesError) error.dependencies ??= dependencies;
+      throw error;
+    }
+  });
 }
 
 /**
  * Once the config is located, every resolution error carries its path as
- * `configFile`, so watch-mode hosts can rebuild when the config is fixed.
+ * `configFile`, and the files to watch as `dependencies`, so watch-mode hosts
+ * can rebuild when the config is fixed.
  */
 function withConfigFile(found, resolve) {
   const tag = error => {
-    if (error instanceof BuildGatesError) error.configFile = found.file;
+    if (error instanceof BuildGatesError) {
+      error.configFile = found.file;
+      error.dependencies ??= Object.freeze([found.file]);
+    }
     throw error;
   };
   try {
@@ -93,7 +106,7 @@ export function locateConfig({ cwd = process.cwd(), cli = {}, options = {}, env 
   return findConfig({ cwd, configFile: selectConfigFile(cli.config ?? env[CLI_CONFIG_ENV_VAR], options.config) });
 }
 
-function finish(found, value, { cli = {}, options = {}, env = process.env }) {
+function finish(found, value, { cli = {}, options = {}, env = process.env }, dependencies = [found.file]) {
   const config = validateConfig(value, found.file);
   const { target, source, overridden, warnings } = resolveTarget(config, {
     cli: cli.target, option: options.target, env,
@@ -112,7 +125,8 @@ function finish(found, value, { cli = {}, options = {}, env = process.env }) {
     // Hosts fold this into every transform cache key so results never cross
     // targets, configs, or core versions.
     cacheKey: JSON.stringify(['build-gates', version, digest, target]),
-    // Files whose changes must invalidate watch and persistent caches.
-    dependencies: Object.freeze([found.file]),
+    // Files whose changes must invalidate watch and persistent caches: the
+    // config, and from a fresh resolution the local files it imports.
+    dependencies: Object.freeze([...dependencies]),
   });
 }

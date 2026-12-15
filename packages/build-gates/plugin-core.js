@@ -10,14 +10,19 @@ import {
 const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
 const defaults = { include: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/ };
 
-/** A content hash of the config file, or 'missing'. */
-function fingerprint(file) {
-  if (!file) return undefined;
+/** A content hash of one file, or 'missing'. */
+function hashFile(file) {
   try {
     return createHash('sha256').update(readFileSync(file)).digest('hex');
   } catch {
     return 'missing';
   }
+}
+
+/** A content hash of the config and the files it imports. */
+function fingerprint(files) {
+  if (!files?.length) return undefined;
+  return files.map(file => `${file}\0${hashFile(file)}`).join('\n');
 }
 
 function toMatcher(condition, name) {
@@ -61,28 +66,32 @@ function originalDiagnostic(error, file, code, resolution) {
  * @param {{ target?: string, config?: string }} options
  */
 export function createSession({ target, config }) {
-  // { resolution, configFile, fingerprint } after a successful resolution,
-  // otherwise { error, configFile, fingerprint } with the last known config
-  // file. The fingerprint is the config's content hash when it was read.
+  // { resolution, configFile, files, fingerprint } after a successful
+  // resolution, otherwise { error, configFile, files, fingerprint } with the
+  // last known config file. `files` are the config and the local files it
+  // imports (issue #67); the fingerprint is their contents when they were read.
   let state = {};
   const context = { cwd: process.cwd() };
   let inflight;
 
   async function resolveNow() {
     // Hash before reading, so an edit during the read is seen as a change.
-    const before = { file: state.configFile, hash: fingerprint(state.configFile) };
-    const hashOf = file => (file === before.file ? before.hash : fingerprint(file));
+    const before = { files: state.files, hash: fingerprint(state.files) };
+    const sameFiles = files => before.files?.length === files.length && files.every((file, index) => before.files[index] === file);
+    const hashOf = files => (sameFiles(files) ? before.hash : fingerprint(files));
     try {
       const resolution = await resolveBuildGatesFresh({ cwd: context.cwd, options: { target, config } });
       if (state.resolution && resolution.target !== state.resolution.target) {
-        throw new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+        throw Object.assign(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
           'the target changed during a watch session; restart the build.',
-          { file: resolution.configFile });
+          { file: resolution.configFile }), { dependencies: resolution.dependencies });
       }
-      state = { resolution, configFile: resolution.configFile, fingerprint: hashOf(resolution.configFile) };
+      const files = [...resolution.dependencies];
+      state = { resolution, configFile: resolution.configFile, files, fingerprint: hashOf(files) };
     } catch (error) {
       const configFile = error.configFile ?? error.file ?? state.configFile;
-      state = { error, configFile, fingerprint: hashOf(configFile) };
+      const files = error.dependencies ? [...error.dependencies] : configFile ? [configFile] : (state.files ?? []);
+      state = { error, configFile, files, fingerprint: hashOf(files) };
     }
   }
 
@@ -93,17 +102,18 @@ export function createSession({ target, config }) {
   }
 
   /**
-   * Re-resolve if the config file's contents changed since it was read. This
+   * Re-resolve if the contents of the config or a file it imports changed
+   * since they were read. This
    * keeps long-lived dev servers correct without relying on watcher events.
    */
   async function ensureCurrent() {
     if (inflight) await inflight;
-    if (state.configFile && fingerprint(state.configFile) !== state.fingerprint) await refresh();
+    if (!isCurrent()) await refresh();
   }
 
-  /** Whether the config file still has the contents that were read. */
+  /** Whether the config and the files it imports still have the contents that were read. */
   function isCurrent() {
-    return !state.configFile || fingerprint(state.configFile) === state.fingerprint;
+    return !state.files?.length || fingerprint(state.files) === state.fingerprint;
   }
 
   return { context, refresh, ensureCurrent, isCurrent, getState: () => state };
@@ -169,7 +179,7 @@ export function createPlugin(options, { name }) {
     async buildStart() {
       await refresh();
       const state = getState();
-      if (state.configFile) this.addWatchFile(state.configFile);
+      for (const file of state.files ?? []) this.addWatchFile(file);
       if (state.error) this.error(state.error);
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
@@ -196,8 +206,9 @@ export function createPlugin(options, { name }) {
       compiled.add(id);
       await ensureCurrent();
       const state = getState();
-      // Modules that use Build Gates depend on the config: editing it rebuilds them.
-      if (state.configFile) this.addWatchFile(state.configFile);
+      // Modules that use Build Gates depend on the config and its imports:
+      // editing one rebuilds them.
+      for (const file of state.files ?? []) this.addWatchFile(file);
       if (state.error) this.error(state.error);
       if (!state.resolution) {
         this.error(new BuildGatesError(codes.CONFLICTING_INTEGRATION,

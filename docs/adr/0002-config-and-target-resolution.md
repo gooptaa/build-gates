@@ -124,6 +124,15 @@ runtime module), and host integrations as subpaths such as
 - A config with top-level await or a TypeScript config fails with `BG006`.
 - Node caches a loaded config module for the process. Reloading a changed
   config in watch mode is part of the watch and cache work package.
+- *Amended for issue #67.* `resolveBuildGatesFresh` loads the config in a new
+  worker thread, so the files it imports are evaluated again too, and lists
+  them, with the config, in the resolution's `dependencies` (and in a failed
+  resolution's error). The worker finds them with Node's `module.registerHooks`
+  ([ADR 0015](0015-host-behavior.md)). A load is reused while the config and
+  every file it loaded keep their contents, so an unchanged config costs no
+  worker. The value is copied out of the worker, so it must be plain data: a
+  config with a function in it fails with `BG006`. Adapters watch every file
+  in `dependencies`.
 - Discovery can reach a config above the project root. The resolution reports
   the chosen file.
 - The CLI passes `--target` and `--config` to host processes it starts in

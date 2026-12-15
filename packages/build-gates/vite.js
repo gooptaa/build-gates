@@ -24,6 +24,8 @@ export function buildGates(options = {}) {
   let vitest;
   /** The dev server's file watcher, when there is one. */
   let watcher;
+  /** Whether a file is the config or one of the files it imports. */
+  const isConfigInput = file => (getState().files ?? []).includes(file);
 
   /**
    * Run `reload` again, after the watcher's throttle window, if the config's
@@ -68,13 +70,13 @@ export function buildGates(options = {}) {
     },
 
     // The config is located in buildStart, after configureServer. Watch it
-    // even when it is outside the root, such as at a monorepo's top level.
+    // and the files it imports even when they are outside the root, such as
+    // at a monorepo's top level.
     async buildStart(...args) {
       try {
         await plugin.buildStart.apply(this, args);
       } finally {
-        const { configFile } = getState();
-        if (watcher && configFile) watcher.add(configFile);
+        if (watcher) for (const file of getState().files ?? []) watcher.add(file);
       }
     },
 
@@ -101,12 +103,12 @@ export function buildGates(options = {}) {
 
     configureServer(server) {
       ({ watcher } = server);
-      // Vitest turns off HMR, so hotUpdate does not run. When the config is
-      // edited, deleted, or recreated, report every compiled module as changed
-      // instead. Its transform re-reads the config.
+      // Vitest turns off HMR, so hotUpdate does not run. When the config or a
+      // file it imports is edited, deleted, or recreated, report every
+      // compiled module as changed instead. Its transform re-reads the config.
       const configEvents = new Set(['change', 'unlink', 'add']);
       watcher.on('all', (event, file) => {
-        if (!configEvents.has(event) || file !== getState().configFile) return;
+        if (!configEvents.has(event) || !isConfigInput(file)) return;
         // On Linux the watcher drops a deleted file outside the watched root.
         // Adding the missing path again watches for it to be recreated.
         if (event === 'unlink') watcher.add(file);
@@ -114,9 +116,9 @@ export function buildGates(options = {}) {
       });
     },
 
-    // A config edit changes every compiled module.
+    // An edit to the config or a file it imports changes every compiled module.
     async hotUpdate({ file }) {
-      if (file !== getState().configFile) return;
+      if (!isConfigInput(file)) return;
       await reloadConfig(this.environment);
       return [];
     },

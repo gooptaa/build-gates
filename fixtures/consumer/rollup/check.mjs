@@ -11,6 +11,7 @@ import { rollup, watch } from 'rollup';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
+  groupsModule, importingGroupConfig,
   prepareConsumer,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
@@ -210,6 +211,7 @@ async function verifyManifestOutputs() {
 async function verifyWatch() {
   const file = join(root, 'out', 'watch', 'main.js');
   const sourceFile = join(root, 'src/checkout.js');
+  const groupsFile = join(root, 'groups.js');
   const source = await readFile(sourceFile, 'utf8');
   const steps = [
     async () => {
@@ -251,6 +253,16 @@ async function verifyWatch() {
     },
     async () => {
       assert.equal(run([file]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
+      // Issue #67: the group's members move to a file the config imports.
+      await writeFile(groupsFile, groupsModule(['E2']));
+      await writeFile(configFile, importingGroupConfig());
+    },
+    async () => {
+      assert.equal(run([file]).stdout, 'E3: classic checkout');
+      await writeFile(groupsFile, groupsModule(['E3']));
+    },
+    async () => {
+      assert.equal(run([file]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
       await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
     },
     async () => {
@@ -286,8 +298,9 @@ async function verifyWatch() {
     await watcher.close();
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
+    await rm(groupsFile, { force: true });
   }
-  console.log('rollup watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt');
+  console.log('rollup watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; a group membership change rebuilt, also when only a file the config imports changed');
 }
 
 const cwd = process.cwd();

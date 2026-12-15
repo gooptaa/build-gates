@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
@@ -157,41 +157,112 @@ function usesTopLevelAwait(source) {
   return found;
 }
 
+/** A content hash of a file, or 'missing'. */
+function contentHash(file) {
+  try {
+    return createHash('sha256').update(readFileSync(file)).digest('hex');
+  } catch {
+    return 'missing';
+  }
+}
+
+/** The last fresh load of each config file: { hashes, value, dependencies }. */
+const freshLoads = new Map();
+
+/** Evaluate a config module in a new worker thread, which has its own module caches. */
+function loadInWorker(file) {
+  return new Promise((resolvePromise, reject) => {
+    const worker = new Worker(new URL('./config-worker.js', import.meta.url), { workerData: file });
+    worker.once('message', message => {
+      resolvePromise(message);
+      void worker.terminate();
+    });
+    worker.once('error', reject);
+    worker.once('exit', code => reject(new Error(`the config module exited the worker with code ${code}.`)));
+  });
+}
+
 /**
- * Read the current config value, bypassing Node's module caches. Watch-mode
- * hosts call this after the config file changes. Modules are keyed by a
- * content hash, so an unchanged config reuses the loaded module. Modules the
- * config imports are not reloaded.
+ * Read the current config value, and the local files it imports, bypassing
+ * Node's module caches (issue #67). Watch-mode hosts call this after the
+ * config file, or a file it imports, changes. The module is evaluated in a
+ * fresh worker thread, so the files it imports are read again too. The result
+ * is reused while the config and every file it loaded keep their contents, as
+ * the module cache did for an unchanged config before.
+ *
+ * `dependencies` lists the config file and every local file (outside
+ * `node_modules`) that it imported or required, as absolute paths. A load that
+ * fails carries the files known so far in the error's `dependencies`, so a
+ * host can watch them and retry when one is fixed.
+ *
+ * @param {{ file: string, kind: 'module' | 'package.json' }} found
+ * @returns {Promise<{ value: unknown, dependencies: readonly string[] }>}
+ */
+export async function loadConfigGraph({ file, kind }) {
+  if (kind === 'package.json') return { value: readPackageJson(file)[PACKAGE_KEY], dependencies: [file] };
+
+  const previous = freshLoads.get(file);
+  // Hash before reading, so an edit during the load is seen as a change.
+  const before = new Map([file, ...(previous?.dependencies ?? [])].map(path => [path, contentHash(path)]));
+  if (previous && [...previous.hashes].every(([path, hash]) => before.get(path) === hash)) {
+    return { value: previous.value, dependencies: previous.dependencies };
+  }
+
+  const fail = (message, { hint, cause, dependencies = [file] } = {}) =>
+    Object.assign(new BuildGatesError(codes.CONFIG_LOAD_FAILED, message, { file, hint, cause }),
+      { dependencies: Object.freeze([...new Set([file, ...dependencies])]) });
+
+  let source;
+  try {
+    source = readFileSync(file, 'utf8');
+  } catch (cause) {
+    throw fail(`could not load the config module: ${cause.message}`, { cause });
+  }
+  if (extname(file) !== '.cjs' && usesTopLevelAwait(source)) {
+    throw fail('the config module uses top-level await.', { hint: asyncHint });
+  }
+
+  let result;
+  try {
+    result = await loadInWorker(file);
+  } catch (cause) {
+    throw fail(`could not load the config module: ${cause?.message ?? cause}`, { cause });
+  }
+  const dependencies = Object.freeze([file, ...result.dependencies]);
+  if (result.error) {
+    const { kind: reason, message, name, code } = result.error;
+    if (reason === 'no-default') throw fail('an ES module config must have a default export.', { dependencies });
+    if (reason === 'uncloneable') {
+      throw fail(`the config value must be plain data: ${message}`, { dependencies });
+    }
+    const cause = Object.assign(new Error(message), { name, code });
+    throw fail(`could not load the config module: ${message}`, { cause, dependencies });
+  }
+
+  // Let the synchronous loader see the edit too: Node caches CommonJS modules
+  // under their resolved real path, which differs from `file` when the file
+  // or a parent directory is a symlink.
+  delete loadModule.cache[file];
+  try {
+    delete loadModule.cache[loadModule.resolve(file)];
+  } catch {
+    // Not resolvable as CommonJS; nothing cached.
+  }
+
+  const hashes = new Map(dependencies.map(path => [path, before.get(path) ?? contentHash(path)]));
+  freshLoads.set(file, { hashes, value: result.value, dependencies });
+  return { value: result.value, dependencies };
+}
+
+/**
+ * Read the current config value, bypassing Node's module caches, including
+ * for the files the config imports. See `loadConfigGraph`.
  *
  * @param {{ file: string, kind: 'module' | 'package.json' }} found
  * @returns {Promise<unknown>}
  */
-export async function loadConfigFresh({ file, kind }) {
-  if (kind === 'package.json') return readPackageJson(file)[PACKAGE_KEY];
-
-  let namespace;
-  try {
-    const source = readFileSync(file);
-    if (extname(file) !== '.cjs' && usesTopLevelAwait(source.toString('utf8'))) {
-      throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
-        'the config module uses top-level await.', { file, hint: asyncHint });
-    }
-    const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
-    // Node caches CommonJS modules under their resolved real path, which
-    // differs from `file` when the file or a parent directory is a symlink.
-    delete loadModule.cache[file];
-    delete loadModule.cache[loadModule.resolve(file)];
-    namespace = await import(`${pathToFileURL(file).href}?build-gates=${hash}`);
-  } catch (cause) {
-    if (cause instanceof BuildGatesError) throw cause;
-    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
-      `could not load the config module: ${cause?.message ?? cause}`, { file, cause });
-  }
-  if (!Object.hasOwn(namespace, 'default')) {
-    throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
-      'an ES module config must have a default export.', { file });
-  }
-  return namespace.default;
+export async function loadConfigFresh(found) {
+  return (await loadConfigGraph(found)).value;
 }
 
 function invalid(message, file) {

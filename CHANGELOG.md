@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Watch sessions and dev servers now rebuild when a local file the config
+  imports or requires changes, with the new values. Webpack, Rspack, Rollup,
+  esbuild, Vite and Vitest kept compiling with the old ones until restarted.
+  The config is loaded afresh in a worker thread, and only when it or a file
+  it loaded changed. A config value must be plain data (#67).
 - A build now warns with `BG007` when a lower target source names a different
   target than the one it used, in the host's own warning output, and its
   manifest records `targetSource` and `overridden`. A `BUILD_GATES_CLI_TARGET`
@@ -30,8 +35,6 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
     for one target passes every check inside an app built for another (#61);
   - that `BUILD_GATES_CLI_TARGET` outranks the plugin option, including in
     builds nested inside `build-gates test` (#63);
-  - that watch sessions and dev servers need a restart after an edit to a
-    file the config imports (#67);
   - which files `scan --forbid` reads (#64).
 
 ## 0.1.0-beta.1

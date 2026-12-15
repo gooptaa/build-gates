@@ -38,6 +38,13 @@ of these that works:
 Dependencies whose change would fail loudly, or would affect only a message or
 the manifest, are recorded but not otherwise protected.
 
+### Node (the core)
+
+| Reliance | Status | Load-bearing | Protection |
+| --- | --- | --- | --- |
+| `module.registerHooks`, in the worker that loads the config afresh, to list the local files the config imports or requires (#67) | Experimental: Stability 1.1 on Node 22, and on Node 24 before 24.13.1; 1.2, release candidate, from 24.13.1 | Yes: an edit to an imported file must rebuild a watch session | Feature-checked: without it only the config file is watched, as before #67. The core and watch checks of every host, on the oldest and newest Node of each line, fail if discovery is disabled |
+| A worker thread has its own module caches, and gets a copy of `process.env` when it starts | Documented | Yes: a fresh load evaluates the config and its imports again | Core and watch checks |
+
 ### Webpack and Rspack (`build-gates/webpack`)
 
 | Reliance | Status | Load-bearing | Protection |
