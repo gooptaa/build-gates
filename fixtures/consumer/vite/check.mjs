@@ -350,11 +350,25 @@ async function verifySessionFingerprint() {
   console.log('vite plugin session: a file the config imported and changed while loading made the session reload');
 }
 
+/** The plugin added twice, as a shared preset and an app config can (#77). */
+async function verifyTwice() {
+  await writeFile(join(root, 'vite.twice.config.js'), [
+    "import { buildGates } from 'build-gates/vite';",
+    "export default { plugins: [buildGates({ target: 'E2' }), buildGates({ target: 'E3' })] };",
+  ].join('\n'));
+  await assertMissing(build({ config: 'vite.twice.config.js', fails: /\[BG301\][^]*added 2 times to the same Vite build/ }));
+  await assert.rejects(createServer({
+    root, configFile: join(root, 'vite.twice.config.js'), logLevel: 'silent', server: { port: 0, ws: false },
+  }), /\[BG301\][^]*added 2 times to the same Vite build/);
+  console.log('vite: the plugin added twice failed vite build without output, and the dev server, with BG301');
+}
+
 try {
   await prepare();
   await verifyCli();
   await verifyBuildSourceMap();
   await verifySessionFingerprint();
+  await verifyTwice();
   await verifyDevServer();
   await verifyBuildWatch();
 } finally {

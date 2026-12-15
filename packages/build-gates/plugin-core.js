@@ -126,6 +126,26 @@ export function createSession({ target, config }) {
 }
 
 /** The error for a manifest file name that an output already uses. */
+/**
+ * Marks each plugin object the adapters return, so that a build can count
+ * its Build Gates plugins, whichever copy of the package made them.
+ */
+export const PLUGIN = Symbol.for('build-gates.plugin');
+
+/**
+ * BG301 for a build with more than one Build Gates plugin (issue #77). Each
+ * resolves its own target, and the first one to transform a module wins, so
+ * the others' targets would be ignored, and their manifests would name them.
+ */
+export function duplicatePlugins(host, plugins) {
+  const count = (plugins ?? []).filter(plugin => plugin?.[PLUGIN]).length;
+  if (count < 2) return undefined;
+  return new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+    `the Build Gates plugin is added ${count} times to the same ${host} build, so only the first one's ` +
+    'target would be used. Keep one, and set the target there, such as in the app config rather than a ' +
+    'shared preset.');
+}
+
 export function manifestCollision(fileName) {
   return new BuildGatesError(codes.CONFLICTING_INTEGRATION,
     `the manifest file name ${JSON.stringify(fileName)} is already an output of this build; choose another fileName.`);
@@ -158,7 +178,7 @@ export function parseOptions(options) {
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} options
  * @param {{ name: string }} host
  */
-export function createPlugin(options, { name }) {
+export function createPlugin(options, { name, host }) {
   const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
@@ -179,10 +199,13 @@ export function createPlugin(options, { name }) {
 
   const plugin = {
     name,
+    [PLUGIN]: true,
 
     // Every build, and every watch rebuild, reads the current config and fails
     // before transforming anything if the config or target is invalid.
-    async buildStart() {
+    async buildStart(inputOptions) {
+      const duplicate = duplicatePlugins(host, inputOptions?.plugins);
+      if (duplicate) this.error(duplicate);
       await refresh();
       const state = getState();
       for (const file of state.files ?? []) this.addWatchFile(file);
