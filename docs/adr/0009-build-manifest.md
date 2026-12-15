@@ -32,6 +32,13 @@ returns:
 }
 ```
 
+*Amended for issue #63.* When a lower target source named a different target,
+the manifest adds `targetSource`, the source that decided (`cli`, `option`,
+or `env`), and `overridden`, a list of `{ "source", "target" }` for each such
+source, after `target`. Without such a source neither appears, so other
+manifests are unchanged. A manifest with them differs from what `report`
+prints for the same target, since `report` was not overridden.
+
 It is serialized as two-space JSON with a final newline, without timestamps,
 so the same inputs give the same bytes. The digest is the same one used in
 cache keys (ADR 0002).

@@ -23,10 +23,13 @@ const configFile = join(root, 'build-gates.config.js');
 let outputs = 0;
 
 /** Run `vite build` into a fresh directory and return it. */
-function build({ args = [], env, fails, config = 'vite.config.js' } = {}) {
+function build({ args = [], env, fails, warns, config = 'vite.config.js' } = {}) {
   const outDir = join(root, 'out', String(outputs++));
-  run([cli, 'build', '--config', config, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn', ...args],
+  const { output } = run([cli, 'build', '--config', config, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'warn', ...args],
     { env, fails });
+  // A target override is a warning (BG007) in the build's output.
+  if (warns) assert.match(output, warns);
+  else if (!fails) assert.doesNotMatch(output, /\[BG007\]/);
   return outDir;
 }
 
@@ -73,6 +76,12 @@ async function verifyCli() {
     await verifyBuild(build({ env: { BUILD_GATES_TARGET: target } }), target);
   }
   console.log('vite build: E2 and E3 builds passed');
+
+  await verifyBuild(build({
+    env: { BUILD_GATES_TARGET: 'E2', BUILD_GATES_CLI_TARGET: 'E3' },
+    warns: /\[BG007\] Build Gates: the target "E3" from the BUILD_GATES_CLI_TARGET environment variable overrides "E2" from the BUILD_GATES_TARGET[^]*env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/,
+  }), 'E3');
+  console.log('vite build: BUILD_GATES_CLI_TARGET outranks BUILD_GATES_TARGET, with a BG007 warning');
 
   const outDir = build({ config: 'vite.manifest.config.js', env: { BUILD_GATES_TARGET: 'E2' } });
   await verifyBuild(outDir, 'E2');

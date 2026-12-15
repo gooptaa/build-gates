@@ -171,6 +171,8 @@ export function createPlugin(options, { name }) {
       const state = getState();
       if (state.configFile) this.addWatchFile(state.configFile);
       if (state.error) this.error(state.error);
+      // A target source that named another target (BG007).
+      for (const message of state.resolution.warnings) this.warn(message);
     },
 
     // A compile-time import that reaches resolution came from a module the

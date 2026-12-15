@@ -82,10 +82,18 @@ so that a config with `target: 'E0'` cannot turn
 `build-gates test --all-targets` into four runs of E0
 ([ADR 0008](../adr/0008-cli.md)). So a build nested inside
 `build-gates test`, such as a test that builds a fixture for one environment,
-gets the run's target, not the one it names. Build it with
-`BUILD_GATES_CLI_TARGET` removed from its environment. Don't set the variable
-yourself either: left in a shell, it overrides the target of every build run
-from there. Builds don't yet report which source they overrode.
+gets the run's target, not the one it names. Build it with both variables that
+`build-gates test` sets removed, for example
+`env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET node build.mjs`, and give
+it its own target. Don't set `BUILD_GATES_CLI_TARGET` yourself either: left in
+a shell, it overrides the target of every build run from there.
+
+When a lower source names a different target than the one that decides, the
+build warns with `BG007` and names both, in the host's own warning output.
+That includes a plugin option that overrides `BUILD_GATES_TARGET`, so a build
+in `build-gates test` with a pinned option warns for each target that differs.
+A `--target` flag doesn't warn: you passed it. The
+[manifest](#recording-the-target-in-the-output) records the override too.
 
 ## Monorepos and task-runner caches
 
@@ -343,7 +351,10 @@ To scan a dot directory such as `.next`, pass it as the path:
 Pass `manifest: true` to any plugin to write `build-gates.json` into the output
 directory. It names the target, the environments, the groups if the config has
 any, a digest of the config, and the Build Gates compiler version, plus a source revision if you pass one
-(`manifest: { sourceRevision }`), so a deployment can check what it received with
+(`manifest: { sourceRevision }`). When another source named a different target,
+it also records `targetSource`, the source that decided, and `overridden`, each
+source it overrode with the target it named. Otherwise neither field appears.
+A deployment can check what it received with
 `build-gates report --verify dist/build-gates.json --target E3`. Always name the
 target you expect: without `--target` or `BUILD_GATES_TARGET`, `--verify`
 checks only that the manifest matches the config and that its target is a

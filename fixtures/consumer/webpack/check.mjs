@@ -52,9 +52,12 @@ function run(args, { env = {}, fails } = {}) {
 }
 
 /** Run the webpack CLI into a fresh output directory and return the bundle path. */
-function build({ args = [], env, fails, config = 'webpack.config.js' } = {}) {
+function build({ args = [], env, fails, warns, config = 'webpack.config.js' } = {}) {
   const dir = join(root, 'out', String(outputs++));
-  run([cli, '--config', config, '--output-path', dir, ...args], { env, fails });
+  const { output } = run([cli, '--config', config, '--output-path', dir, ...args], { env, fails });
+  // A target override is a warning (BG007) in the build's output.
+  if (warns) assert.match(output, warns);
+  else if (!fails) assert.doesNotMatch(output, /\[BG007\]/);
   return join(dir, 'main.cjs');
 }
 
@@ -112,8 +115,15 @@ async function verifyCli() {
   console.log('webpack CLI: E2 and E3 production builds passed');
 
   await verifyBundle(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'E2');
-  await verifyBundle(build({ args: ['--env', 'target=E3'], env: { BUILD_GATES_TARGET: 'E2' } }), 'E3');
-  console.log('webpack CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it');
+  await verifyBundle(build({
+    args: ['--env', 'target=E3'], env: { BUILD_GATES_TARGET: 'E2' },
+    warns: /WARNING[^]*\[BG007\] Build Gates: the target "E3" from the adapter target option overrides "E2" from the BUILD_GATES_TARGET/,
+  }), 'E3');
+  await verifyBundle(build({
+    args: ['--env', 'target=E3'], env: { BUILD_GATES_CLI_TARGET: 'E2' },
+    warns: /WARNING[^]*\[BG007\][^\n]*"E2" from the BUILD_GATES_CLI_TARGET environment variable overrides "E3"[^]*env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/,
+  }), 'E2');
+  console.log('webpack CLI: BUILD_GATES_TARGET selects a target; the plugin option outranks it; BUILD_GATES_CLI_TARGET outranks the option; each override warns with BG007');
 
   await assertMissing(build({ fails: /\[BG001\]/ }));
   await assertMissing(build({ args: ['--env', 'target=E9'], fails: /\[BG002\]/ }));

@@ -15,8 +15,18 @@ export const targetSources = Object.freeze(['cli', 'option', 'env']);
 
 const describe = {
   cli: 'the build-gates --target flag',
+  // The CLI source when no flag was given in-process: build-gates test sets it.
+  cliVariable: `the ${CLI_TARGET_ENV_VAR} environment variable`,
   option: 'the adapter target option',
   env: `the ${TARGET_ENV_VAR} environment variable`,
+};
+
+const overrideHints = {
+  cliVariable: `build-gates test sets ${CLI_TARGET_ENV_VAR} and ${TARGET_ENV_VAR} for the commands it runs, so ` +
+    'that a pinned target cannot replace the targets it tests. To build another target inside it, remove both ' +
+    `for that build, for example with env -u ${CLI_TARGET_ENV_VAR} -u ${TARGET_ENV_VAR}. ` +
+    'If no build-gates test is running, unset the variable.',
+  option: `The adapter target option outranks ${TARGET_ENV_VAR}. Remove one of them, or make them agree.`,
 };
 
 const hint = `Pass --target, set the adapter's target option, or set ${TARGET_ENV_VAR}.`;
@@ -34,7 +44,7 @@ const hint = `Pass --target, set the adapter's target option, or set ${TARGET_EN
  * @param {{ cli?: unknown, option?: unknown, env?: Record<string, string | undefined> }} inputs
  *   `env` defaults to `process.env`.
  * @returns {{ target: string, source: 'cli' | 'option' | 'env',
- *   overridden: { source: string, value: unknown }[] }}
+ *   overridden: { source: string, value: unknown }[], warnings: string[] }}
  */
 export function resolveTarget(config, inputs = {}) {
   const selected = selectTarget(inputs);
@@ -43,25 +53,43 @@ export function resolveTarget(config, inputs = {}) {
   }
 
   const { value: target, source, overridden } = selected;
+  const label = source === 'cli' && inputs.cli === undefined ? 'cliVariable' : source;
   if (typeof target !== 'string' || target === '') {
     throw new BuildGatesError(codes.MISSING_TARGET,
-      `${describe[source]} must be a non-empty string; received ${JSON.stringify(target) ?? String(target)}.`,
+      `${describe[label]} must be a non-empty string; received ${JSON.stringify(target) ?? String(target)}.`,
       { hint });
   }
   if (config.groups && Object.hasOwn(config.groups, target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
-      `target ${JSON.stringify(target)} from ${describe[source]} is a group, not an environment: ` +
+      `target ${JSON.stringify(target)} from ${describe[label]} is a group, not an environment: ` +
       `a build has one target. Its environments: ${config.groups[target].map(name => JSON.stringify(name)).join(', ')}.`,
       { hint: 'Choose one of its environments. build-gates test --all-targets runs a command for each environment.' });
   }
   if (!config.environments.includes(target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
-      `target ${JSON.stringify(target)} from ${describe[source]} is not a configured environment. ` +
+      `target ${JSON.stringify(target)} from ${describe[label]} is not a configured environment. ` +
       `Configured: ${config.environments.map(name => JSON.stringify(name)).join(', ')}.`,
       { hint: 'Environment names are case-sensitive and match exactly.' });
   }
 
-  return { target, source, overridden };
+  return { target, source, overridden, warnings: overrideWarnings(target, label, overridden) };
+}
+
+/**
+ * A warning when a lower source named a different target than the one that
+ * decided (issue #63). The ranking is deliberate (ADR 0002, ADR 0008), but an
+ * override should not be silent. A --target flag given in-process is explicit,
+ * so it does not warn.
+ *
+ * @returns {string[]} The `BG007` message, or none.
+ */
+function overrideWarnings(target, label, overridden) {
+  const differing = overridden.filter(({ value }) => value !== target);
+  if (label === 'cli' || differing.length === 0) return [];
+  const names = differing.map(({ source, value }) =>
+    `${JSON.stringify(value) ?? String(value)} from ${describe[source]}`);
+  return [`[${codes.TARGET_OVERRIDDEN}] Build Gates: the target ${JSON.stringify(target)} from ` +
+    `${describe[label]} overrides ${names.join(' and ')}.\n${overrideHints[label]}`];
 }
 
 /**

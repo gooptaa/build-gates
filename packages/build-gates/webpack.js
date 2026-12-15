@@ -178,6 +178,10 @@ export class BuildGatesPlugin {
     compiler.hooks.thisCompilation.tap(NAME, compilation => {
       if (state.configFile) compilation.fileDependencies.add(state.configFile);
       if (state.error) compilation.errors.push(state.error);
+      // A target source that named another target (BG007) is a warning.
+      for (const message of state.resolution?.warnings ?? []) {
+        compilation.warnings.push(Object.assign(new Error(message), { name: 'BuildGatesWarning' }));
+      }
       // With the manifest option, name the target in the output.
       if (!manifest) return;
       compilation.hooks.processAssets.tap({

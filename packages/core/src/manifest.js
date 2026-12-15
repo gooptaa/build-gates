@@ -10,13 +10,17 @@ export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
  * Build metadata that names the target an artifact was compiled for. It is
  * provenance, not an attestation: nothing signs it. It holds no timestamps, so
  * the same inputs give the same bytes. `groups` appears only when the config
- * has groups, so other manifests are unchanged (ADR 0013).
+ * has groups, so other manifests are unchanged (ADR 0013). `targetSource` and
+ * `overridden` appear only when a lower source named another target.
  *
  * @param {{ target: string, config: { environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> },
- *   configDigest: string }} resolution
+ *   configDigest: string, targetSource?: string, overridden?: readonly { source: string, value: unknown }[] }} resolution
  * @param {{ sourceRevision?: string }} [details]
  */
 export function createManifest(resolution, { sourceRevision } = {}) {
+  // Sources that named another target than the one built (issue #63). Only
+  // when there are some, so other manifests are unchanged.
+  const overridden = (resolution.overridden ?? []).filter(({ value }) => value !== resolution.target);
   if (sourceRevision !== undefined && (typeof sourceRevision !== 'string' || sourceRevision === '')) {
     throw new TypeError('The Build Gates manifest sourceRevision must be a non-empty string.');
   }
@@ -24,6 +28,10 @@ export function createManifest(resolution, { sourceRevision } = {}) {
     tool: 'build-gates',
     schemaVersion: 1,
     target: resolution.target,
+    ...(overridden.length > 0 && {
+      targetSource: resolution.targetSource,
+      overridden: overridden.map(({ source, value }) => ({ source, target: value })),
+    }),
     environments: [...resolution.config.environments],
     ...(resolution.config.groups && {
       groups: Object.fromEntries(Object.entries(resolution.config.groups).map(([name, members]) => [name, [...members]])),

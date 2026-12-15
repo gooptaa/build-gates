@@ -36,6 +36,7 @@ Build Gates, which is the failure this design exists to prevent.
 | `BG004` | No config was found in the working directory or any parent, or an explicit config path does not exist. | Add `build-gates.config.js`, or check the `config` option or `--config`. |
 | `BG005` | One directory has more than one config, such as `build-gates.config.js` and a `"build-gates"` key in `package.json`. | Keep one. |
 | `BG006` | The config failed to load: a syntax error, an unsupported file type, no default export, or top-level `await`. | Fix the config module. The error includes the cause. |
+| `BG007` | A warning, not an error: a lower target source named a different target than the one the build used. For example, the plugin's `target` option overrides `BUILD_GATES_TARGET`, or `BUILD_GATES_CLI_TARGET`, which `build-gates test` sets, overrides the option. | Make the sources agree, or remove the one you didn't mean. To build another target inside `build-gates test`, run that build with `env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET`. See [the target](setup.md#the-target). |
 
 ## Your code: `BG1xx`
 

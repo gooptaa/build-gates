@@ -152,7 +152,7 @@ sources, and the filesystem or memory cache.
 | Check | Result |
 | --- | --- |
 | E2 and E3 production builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. The minifier removes the unselected branch. |
-| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3. |
+| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3, and the output has a `BG007` warning that names both. With `BUILD_GATES_CLI_TARGET=E2` instead, the bundle is E2, and the warning says how to remove the variables. Builds whose sources agree have no warning. |
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed, production | Fails resolving `build-gates/compile-time`. No output is written. |
 | Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
@@ -193,7 +193,7 @@ cache.
 | Check | Result |
 | --- | --- |
 | E2 and E3 production builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. The minifier removes the unselected branch. |
-| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env=target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3. |
+| Target sources | `BUILD_GATES_TARGET` alone selects E2. With `--env=target=E3` and `BUILD_GATES_TARGET=E2`, the bundle is E3, and the output has a `BG007` warning that names both. With `BUILD_GATES_CLI_TARGET=E2` instead, the bundle is E2, and the warning says how to remove the variables. Builds whose sources agree have no warning. |
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed, production | Fails resolving `build-gates/compile-time`. No output is written. |
 | Build Gates error, development | A config without `E0`–`E2` fails with `BG102`. No output is written. |
@@ -238,7 +238,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 | Check | Result |
 | --- | --- |
 | E2 and E3 builds | Exit 0. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. Tree-shaking removes the unselected branch. |
-| Target sources | `--environment BUILD_GATES_TARGET:E2` selects E2. `--configTarget E3` outranks `BUILD_GATES_TARGET=E2`. |
+| Target sources | `--environment BUILD_GATES_TARGET:E2` selects E2. `--configTarget E3` outranks `BUILD_GATES_TARGET=E2`, with one `BG007` warning. Builds whose sources agree have no warning. |
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed, supported profile | Fails on the unresolved `build-gates/compile-time` import. No output is written. |
 | Plugin excluding the sources, stock warnings | The plugin fails resolution with `BG301`. No output is written. |
@@ -267,6 +267,7 @@ the dev server, JavaScript sources.
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
+| Target override | `vite build` with `BUILD_GATES_CLI_TARGET=E3` and `BUILD_GATES_TARGET=E2` builds E3, with a `BG007` warning that says how to remove the variables. Builds whose sources agree have no warning. |
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. |
 
 Framework plugins (React, Vue) and SSR beyond the contract checks' Node build
@@ -346,7 +347,10 @@ test environment: four profiles.
 
 A transformer exported as a plain object, with no `createTransformer`, that
 reads its options from `transformerConfig` in `process`, also passes E2 and E3
-in CommonJS mode. The RFC-001 Jest cases now run the packed transformer before
+in CommonJS mode. With that transformer, `BUILD_GATES_CLI_TARGET=E3` outranks
+`BUILD_GATES_TARGET=E2`: the checkout test, which expects E2, fails, and the
+run prints a `BG007` warning that names both variables. Jest has no warning
+channel for transformers, so it is printed to standard error, once in each worker. The RFC-001 Jest cases now run the packed transformer before
 the fixture's TypeScript transpiler, in both modes.
 
 With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
@@ -368,7 +372,7 @@ script and the esbuild API. Every build writes to a fresh output file.
 | Check | Result |
 | --- | --- |
 | E2 and E3 builds | Exit 0 with no warnings. Bundles print the expected result and contain neither `build-gates/compile-time` nor an `env(` call. Minification removes the unselected branch. |
-| Target sources | `BUILD_GATES_TARGET=E2` selects E2. The `target` option E3 outranks `BUILD_GATES_TARGET=E2`. |
+| Target sources | `BUILD_GATES_TARGET=E2` selects E2. The `target` option E3 outranks `BUILD_GATES_TARGET=E2`, with a `BG007` warning. `BUILD_GATES_CLI_TARGET=E2` outranks the option E3, with a warning that says how to remove the variables. In `build-gates test --all-targets`, a build pinned to E3 builds each target and warns for the three that differ; run with `env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET`, it builds E3 every time, without a warning. With `write: false`, the warning is in the result's `warnings`, and the manifest records `targetSource` and the overridden option. |
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Sources excluded, loaded first by another plugin, or `bundle: false` | Fails with `BG301`. No output is written. |
@@ -512,6 +516,11 @@ writes `build-gates.json`. `npm run test:esbuild` checks that with
 `write: false` the manifest is in `outputFiles` and not on disk, and that the
 option without `outdir` or `outfile` fails with `BG301`. The result has no
 `metafile` unless the build asks for one.
+
+When a lower target source named another target, the manifest also records
+`targetSource` and `overridden` (#63). `npm run test:core` checks the fields,
+and that a source that agrees adds nothing; `npm run test:esbuild` checks
+them in a build.
 
 `npm run test:rollup` writes one bundle to an ES and a CommonJS output
 directory, and each gets a manifest for the target. Watch-mode manifests are

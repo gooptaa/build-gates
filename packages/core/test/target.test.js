@@ -16,21 +16,50 @@ const fails = code => error => error instanceof BuildGatesError && error.code ==
 describe('resolveTarget', () => {
   test('selects one target from a single source', () => {
     assert.deepEqual(resolveTarget(config, { cli: 'E1', env: {} }),
-      { target: 'E1', source: 'cli', overridden: [] });
+      { target: 'E1', source: 'cli', overridden: [], warnings: [] });
     assert.deepEqual(resolveTarget(config, { option: 'E2', env: {} }),
-      { target: 'E2', source: 'option', overridden: [] });
+      { target: 'E2', source: 'option', overridden: [], warnings: [] });
     assert.deepEqual(resolveTarget(config, { env: env('E3') }),
-      { target: 'E3', source: 'env', overridden: [] });
+      { target: 'E3', source: 'env', overridden: [], warnings: [] });
   });
 
   test('ranks the CLI flag over the adapter option over the environment', () => {
     assert.deepEqual(resolveTarget(config, { cli: 'E1', option: 'E2', env: env('E3') }), {
       target: 'E1', source: 'cli',
-      overridden: [{ source: 'option', value: 'E2' }, { source: 'env', value: 'E3' }],
+      overridden: [{ source: 'option', value: 'E2' }, { source: 'env', value: 'E3' }], warnings: [],
     });
-    assert.deepEqual(resolveTarget(config, { option: 'E2', env: env('E3') }), {
-      target: 'E2', source: 'option', overridden: [{ source: 'env', value: 'E3' }],
-    });
+    const { warnings, ...rest } = resolveTarget(config, { option: 'E2', env: env('E3') });
+    assert.deepEqual(rest, { target: 'E2', source: 'option', overridden: [{ source: 'env', value: 'E3' }] });
+    assert.equal(warnings.length, 1);
+  });
+
+  test('warns with BG007 when a lower source names another target (#63)', () => {
+    const [optionOverEnv] = resolveTarget(config, { option: 'E2', env: env('E3') }).warnings;
+    assert.match(optionOverEnv, /^\[BG007\] Build Gates: the target "E2" from the adapter target option overrides "E3" from the BUILD_GATES_TARGET environment variable\.\n/);
+    assert.match(optionOverEnv, /Remove one of them/);
+
+    // build-gates test passes its target in BUILD_GATES_CLI_TARGET; a nested
+    // build that pins another target is told how to leave it.
+    const [nested] = resolveTarget(config, {
+      option: 'E2', env: { ...env('E1'), [CLI_TARGET_ENV_VAR]: 'E0' },
+    }).warnings;
+    assert.match(nested, /the target "E0" from the BUILD_GATES_CLI_TARGET environment variable overrides "E2" from the adapter target option and "E1" from the BUILD_GATES_TARGET/);
+    assert.match(nested, /env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET\./);
+
+    // No warning when every source agrees, or for an in-process --target flag.
+    assert.deepEqual(resolveTarget(config, { option: 'E2', env: { ...env('E2'), [CLI_TARGET_ENV_VAR]: 'E2' } }).warnings, []);
+    assert.deepEqual(resolveTarget(config, { cli: 'E1', option: 'E2', env: env('E3') }).warnings, []);
+    // Only differing sources are named.
+    const [some] = resolveTarget(config, { option: 'E0', env: { ...env('E2'), [CLI_TARGET_ENV_VAR]: 'E0' } }).warnings;
+    assert.doesNotMatch(some, /adapter target option/);
+    assert.match(some, /overrides "E2" from the BUILD_GATES_TARGET environment variable\./);
+  });
+
+  test('names BUILD_GATES_CLI_TARGET in errors when it decides', () => {
+    assert.throws(() => resolveTarget(config, { env: { [CLI_TARGET_ENV_VAR]: 'E9' } }),
+      { message: /"E9" from the BUILD_GATES_CLI_TARGET environment variable is not a configured/ });
+    assert.throws(() => resolveTarget(config, { cli: 'E9', env: {} }),
+      { message: /"E9" from the build-gates --target flag/ });
   });
 
   test('reports a missing target with BG001 and never defaults', () => {
