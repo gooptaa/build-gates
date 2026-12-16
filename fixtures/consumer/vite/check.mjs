@@ -71,6 +71,7 @@ async function prepare() {
   await variant('vite.no-plugin.config.js', '[]');
   await variant('vite.skipped.config.js', '[buildGates({ exclude: /src/ })]');
   await variant('vite.manifest.config.js', '[buildGates({ manifest: true })]');
+  await variant('vite.no-manifest.config.js', '[buildGates({ manifest: false })]');
 }
 
 async function verifyCli() {
@@ -88,8 +89,10 @@ async function verifyCli() {
   const outDir = build({ config: 'vite.manifest.config.js', env: { BUILD_GATES_TARGET: 'E2' } });
   await verifyBuild(outDir, 'E2');
   assert.equal(JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8')).target, 'E2');
-  await assertMissing(join(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'build-gates.json'));
-  console.log('vite build: the manifest option writes build-gates.json for the target');
+  // On by default (ADR 0016); manifest: false writes none.
+  assert.equal(JSON.parse(await readFile(join(build({ env: { BUILD_GATES_TARGET: 'E2' } }), 'build-gates.json'), 'utf8')).target, 'E2');
+  await assertMissing(join(build({ config: 'vite.no-manifest.config.js', env: { BUILD_GATES_TARGET: 'E2' } }), 'build-gates.json'));
+  console.log('vite build: build-gates.json names the target by default, and manifest: false writes none');
 
   for (const [env, code] of [[{}, 'BG001'], [{ BUILD_GATES_TARGET: 'E9' }, 'BG002'],
     [{ BUILD_GATES_TARGET: 'e3' }, 'BG002']]) {

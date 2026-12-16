@@ -453,6 +453,18 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 | Compiler diagnostic | A config without E2 fails with `BG102` at the entry's file and the line of the `env('E2')` call. No output is written. |
 | Group | With the entry's `env('E0', 'E1')` written as `env('EARLY')` and `EARLY: ['E0', 'E1']` in the config, E1 and E2 builds run with the same results, and their manifests record the group and pass `report --verify`. The group as the target fails with `BG002`, without output. |
 | Source map | The selected branch shares a line with the replaced call, and maps to its original line and column, with the original source content. |
+| Manifest | Written by default, as `build-gates report` writes it plus the build's `stamp` and its outputs. With `manifest: false`, no manifest and no stamp comment. |
+
+**Compiled for another target (ADR 0016).** A library compiled for E2 by the
+esbuild plugin, unminified, is bundled by each host's JavaScript entry in
+three forms: beside its `build-gates.json`, without it, so only its stamp
+comment records the target, and installed as a package under `node_modules`.
+For each, an E3 build fails with `BG302`: from the manifest, naming `"E2"`
+and the manifest's path, or from the comment. An E2 build passes and runs
+the library. Without the plugin, the E3 build ships the library's E2 code,
+which is the gap the check closes. The Vite profile is an SSR build, which
+leaves `node_modules` packages external, so it bundles the installed library
+with `ssr.noExternal`; an external dependency is never checked.
 
 Findings from adding these profiles:
 

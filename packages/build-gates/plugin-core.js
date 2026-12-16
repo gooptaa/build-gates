@@ -1,10 +1,11 @@
 // The Rollup-compatible plugin shared by build-gates/rollup and build-gates/vite.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isAbsolute, posix } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, mentionsSpecifier, parseManifestOption,
-  resolveBuildGatesFresh, serializeManifest, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, createProvenanceCheck, mentionsSpecifier,
+  parseManifestOption, resolveBuildGatesFresh, serializeManifest, targetStamp, transform,
 } from '#core';
 
 const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
@@ -182,6 +183,12 @@ export function createPlugin(options, { name, host }) {
   const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
+  // The stamp compiled modules carry while the build writes a manifest, and
+  // is part of the cache key, so toggling the manifest recompiles (ADR 0016).
+  const stampOf = resolution => (manifest ? targetStamp(resolution) : undefined);
+  const cacheKeyOf = resolution => `${resolution.cacheKey}${manifest ? ':stamped' : ''}`;
+  /** Per build: the provenance check, and whether this build compiled a module. */
+  let provenance;
 
   /**
    * A cache key for a module's transformed code, for hosts that cache it
@@ -194,7 +201,7 @@ export function createPlugin(options, { name, host }) {
       return undefined;
     }
     const { resolution } = getState();
-    return resolution && isCurrent() ? `build-gates:${resolution.cacheKey}` : false;
+    return resolution && isCurrent() ? `build-gates:${cacheKeyOf(resolution)}` : false;
   }
 
   const plugin = {
@@ -212,6 +219,20 @@ export function createPlugin(options, { name, host }) {
       if (state.error) this.error(state.error);
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
+      provenance = { check: createProvenanceCheck(state.resolution), compiledAny: false };
+    },
+
+    // Every module the build bundles, its own and node_modules alike: fail
+    // on one compiled ahead of time for another target or config, and note
+    // whether the build compiled any itself (ADR 0016). Rollup calls this for
+    // cached modules too; Vite's dev server does not call it.
+    moduleParsed(info) {
+      if (!provenance || info.id.startsWith('\0') || typeof info.code !== 'string') return;
+      const file = info.id.split('?', 1)[0];
+      if (!isAbsolute(file)) return;
+      const result = provenance.check(file, info.code);
+      if (result === 'own') provenance.compiledAny = true;
+      else if (result) this.error(result);
     },
 
     // A compile-time import that reaches resolution came from a module the
@@ -245,14 +266,14 @@ export function createPlugin(options, { name, host }) {
       }
       let result;
       try {
-        result = transform(code, { filename: file, resolution: state.resolution });
+        result = transform(code, { filename: file, resolution: state.resolution, stamp: stampOf(state.resolution) });
       } catch (error) {
         this.error(originalDiagnostic(error, file, code, state.resolution));
       }
       // null: a module that only mentions the specifier and that Build Gates
       // cannot parse is left to the host and later plugins (#70).
       if (!result) return null;
-      return { code: result.code, map: result.map, meta: { buildGates: { cacheKey: state.resolution.cacheKey } } };
+      return { code: result.code, map: result.map, meta: { buildGates: { cacheKey: cacheKeyOf(state.resolution) } } };
     },
 
     // Rollup's cache option reuses transformed modules across builds. Never
@@ -262,10 +283,12 @@ export function createPlugin(options, { name, host }) {
     // null otherwise, so later plugins can still request recompilation.
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
-      return cacheKey !== undefined && cacheKey !== getState().resolution?.cacheKey ? true : null;
+      const { resolution } = getState();
+      return cacheKey !== undefined && (!resolution || cacheKey !== cacheKeyOf(resolution)) ? true : null;
     },
 
-    // With the manifest option, name the target in each output. buildStart
+    // Name the target in each output: a manifest, on unless the option is
+    // false, with the stamp and outputs when the build compiled a module. buildStart
     // failed the build if the resolution did. Run last: Vite's own
     // generateBundle drops assets from builds that do not emit them, such as
     // SSR builds, and the manifest describes the code, not an asset.
@@ -276,9 +299,13 @@ export function createPlugin(options, { name, host }) {
         if (!manifest || !resolution) return;
         // Rollup only warns when an emitted file replaces another.
         if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
+        const base = posix.dirname(manifest.fileName);
+        const outputs = Object.values(bundle).filter(file => file.type === 'chunk')
+          .map(file => posix.relative(base, file.fileName));
+        const stamped = provenance?.compiledAny ? { stamp: targetStamp(resolution), outputs } : {};
         this.emitFile({
           type: 'asset', fileName: manifest.fileName,
-          source: serializeManifest(createManifest(resolution, { ...manifest, cwd: context.cwd })),
+          source: serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd })),
         });
       },
     },

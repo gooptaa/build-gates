@@ -5,8 +5,8 @@ import { join, sep } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  DEFAULT_MANIFEST_FILE, coreVersion, createManifest, parseManifestOption, resolveBuildGates,
-  serializeManifest,
+  DEFAULT_MANIFEST_FILE, coreVersion, createManifest, createProvenanceCheck, parseManifestOption, resolveBuildGates,
+  serializeManifest, stampComment, stampsIn, targetStamp, transform,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-manifest-')));
@@ -91,7 +91,10 @@ describe('createManifest', () => {
 
 describe('parseManifestOption', () => {
   test('accepts true, a file name, or an object', () => {
-    for (const off of [undefined, false]) assert.equal(parseManifestOption(off), undefined);
+    // On by default from ADR 0016; implicit, so a host without an output
+    // directory skips it.
+    assert.deepEqual(parseManifestOption(undefined), { fileName: DEFAULT_MANIFEST_FILE, implicit: true });
+    assert.equal(parseManifestOption(false), undefined);
     assert.deepEqual(parseManifestOption(true), { fileName: DEFAULT_MANIFEST_FILE });
     assert.deepEqual(parseManifestOption('meta/target.json'), { fileName: 'meta/target.json' });
     assert.deepEqual(parseManifestOption({ sourceRevision: 'abc' }),
@@ -103,5 +106,69 @@ describe('parseManifestOption', () => {
       { fileName: 2 }, { sourceRevision: '' }, { other: 1 }]) {
       assert.throws(() => parseManifestOption(bad), TypeError, JSON.stringify(bad));
     }
+  });
+});
+
+describe('provenance (ADR 0016)', () => {
+  const other = resolveBuildGates({ cwd: root, env: {}, options: { target: 'E0' } });
+  const stamp = targetStamp(resolution);
+
+  test('the stamp depends on the target and the config digest only', () => {
+    assert.match(stamp, /^bg1:[0-9a-f]{16}$/);
+    assert.equal(targetStamp({ target: 'E3', configDigest: resolution.configDigest }), stamp);
+    assert.notEqual(targetStamp(other), stamp);
+    assert.notEqual(targetStamp({ target: 'E3', configDigest: 'sha256:other' }), stamp);
+  });
+
+  test('a manifest records the stamp and sorted outputs only when given them', () => {
+    assert.equal('stamp' in createManifest(resolution), false);
+    const manifest = createManifest(resolution, { stamp, outputs: ['b.js', 'a.js', 'b.js'] });
+    assert.equal(manifest.stamp, stamp);
+    assert.deepEqual(manifest.outputs, ['a.js', 'b.js']);
+    assert.deepEqual(Object.keys(manifest).slice(-2), ['stamp', 'outputs']);
+  });
+
+  test('the compiler appends the stamp after the last statement, without moving a mapping', () => {
+    const source = "import { env } from 'build-gates/compile-time';\nexport const on = env('E3');";
+    const plain = transform(source, { filename: join(root, 'a.js'), resolution });
+    const stamped = transform(source, { filename: join(root, 'a.js'), resolution, stamp });
+    assert.equal(stamped.code, `${plain.code}\n${stampComment(stamp)}\n`);
+    assert.equal(stamped.map.mappings.replace(/;+$/, ''), plain.map.mappings.replace(/;+$/, ''));
+    assert.deepEqual(stampsIn(stamped.code), [stamp]);
+    assert.deepEqual(stampsIn(plain.code), []);
+  });
+
+  test('flags a module stamped for another target, by comment or by the manifest beside it', () => {
+    const check = createProvenanceCheck(resolution);
+    const lib = join(root, 'lib');
+    mkdirSync(join(lib, 'dist'), { recursive: true });
+    writeFileSync(join(lib, 'package.json'), '{}');
+    const file = join(lib, 'dist', 'main.js');
+
+    assert.equal(check(file, 'export {};'), undefined);
+    assert.equal(check(file, `export {};\n${stampComment(stamp)}`), 'own');
+    const byComment = check(file, `export {};\n${stampComment(targetStamp(other))}`);
+    assert.equal(byComment?.code, 'BG302');
+    assert.match(byComment.message, /another target or config/);
+
+    const manifestFile = join(lib, 'dist', DEFAULT_MANIFEST_FILE);
+    writeFileSync(manifestFile, serializeManifest(createManifest(other, { stamp: targetStamp(other), outputs: ['main.js'] })));
+    const fresh = createProvenanceCheck(resolution);
+    const byManifest = fresh(file, 'export {};');
+    assert.equal(byManifest?.code, 'BG302');
+    assert.match(byManifest.message, /compiled by Build Gates for "E0", as .*build-gates\.json records, but this build is for "E3"/);
+    // A module the manifest does not list is not its output.
+    assert.equal(fresh(join(lib, 'dist', 'other.js'), 'export {};'), undefined);
+    // The search stops at the package's root.
+    const nested = join(lib, 'dist', 'pkg');
+    mkdirSync(nested);
+    writeFileSync(join(nested, 'package.json'), '{}');
+    assert.equal(createProvenanceCheck(resolution)(join(nested, 'main.js'), 'export {};'), undefined);
+
+    // The same target under another config.
+    writeFileSync(manifestFile, serializeManifest(createManifest(resolution, { stamp: 'bg1:0000000000000000', outputs: ['main.js'] })));
+    const sameTarget = createProvenanceCheck({ ...resolution, configDigest: 'sha256:other' })(file, 'export {};');
+    assert.match(sameTarget.message, /for "E3" under another config/);
+    rmSync(manifestFile);
   });
 });

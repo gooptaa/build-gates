@@ -6,6 +6,7 @@ import MagicString from 'magic-string';
 
 import { environmentsOf } from './config.js';
 import { BuildGatesError, codes, quoteName } from './diagnostics.js';
+import { stampComment } from './provenance.js';
 
 const traverse = traverseModule.default ?? traverseModule;
 
@@ -313,10 +314,12 @@ export function referencesCompileTime(source, filename) {
  *   filename: string,
  *   resolution: { config: { environments: readonly string[] }, target: string },
  *   sourceMap?: boolean,
- * }} options `resolution` is the result of `resolveBuildGates`.
+ *   stamp?: string,
+ * }} options `resolution` is the result of `resolveBuildGates`. `stamp`, from
+ *   `targetStamp`, is appended as a legal comment (ADR 0016).
  * @returns {{ code: string, map: object | null } | null}
  */
-export function transform(source, { filename, resolution, sourceMap = true }) {
+export function transform(source, { filename, resolution, sourceMap = true, stamp }) {
   const { config, target } = resolution;
   const { environments } = config;
   if (!environments.includes(target)) {
@@ -465,6 +468,8 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     throw new BuildGatesError(first.code, first.message, { ...first, diagnostics: problems });
   }
 
+  // After the last statement, so no mapping moves (ADR 0016).
+  if (stamp !== undefined) edits.append(`${source.endsWith('\n') ? '' : '\n'}${stampComment(stamp)}\n`);
   const code = edits.toString();
   assertNoResidualImport(code, filename);
   return {

@@ -1,6 +1,7 @@
 import { BuildGatesError, codes, mentionsSpecifier, transform } from '#core';
 
 const STATE = Symbol.for('build-gates.webpack.state');
+const STAMP = Symbol.for('build-gates.webpack.stamp');
 
 /**
  * The pre-loader that BuildGatesPlugin adds. It is not meant to be configured
@@ -25,7 +26,7 @@ export default function buildGatesLoader(source, inputMap) {
   if (state.error) throw state.error;
 
   const result = transform(source, {
-    filename: this.resourcePath, resolution: state.resolution, sourceMap: this.sourceMap,
+    filename: this.resourcePath, resolution: state.resolution, sourceMap: this.sourceMap, stamp: this[STAMP],
   });
   // null: a module that only mentions the specifier and that Build Gates
   // cannot parse is passed on unchanged (#70).

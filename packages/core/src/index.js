@@ -15,6 +15,7 @@ export {
 export {
   DEFAULT_MANIFEST_FILE, createManifest, parseManifestOption, serializeManifest,
 } from './manifest.js';
+export { createProvenanceCheck, stampComment, stampsIn, targetStamp } from './provenance.js';
 export {
   COMPILE_TIME_SPECIFIER, mentionsSpecifier, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';

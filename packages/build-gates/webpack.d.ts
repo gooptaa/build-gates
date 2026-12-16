@@ -17,8 +17,11 @@ export interface BuildGatesPluginOptions {
   /** Modules to skip. Defaults to node_modules. */
   exclude?: RuleCondition;
   /**
-   * Write a manifest that names the target into the output directory:
-   * `true` for build-gates.json, a relative file name, or an object.
+   * The manifest that names the target, written into the output directory
+   * by default as build-gates.json: a relative file name or an object to
+   * name it otherwise, or `false` to write none. A build that compiled a
+   * module also records its stamp there and in each compiled module, so a
+   * later build can tell what it was compiled for (ADR 0016).
    */
   manifest?: boolean | string | BuildGatesManifestOptions;
 }

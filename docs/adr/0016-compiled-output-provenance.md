@@ -1,7 +1,8 @@
 # ADR 0016 — Detecting output compiled for another target
 
 **Status:** Accepted (issue #61); the maintainer settled the open questions
-on 2026-12-16, below. Not implemented yet. Will amend
+on 2026-12-16, below. Items 1–3 are implemented, as the implementation notes
+below record; `scan` (item 4) and the `doctor` warning are not yet. Amends
 [ADR 0003](0003-compiler-transform.md), [ADR 0008](0008-cli.md), and
 [ADR 0009](0009-build-manifest.md).
 
@@ -135,6 +136,30 @@ for its own target.
    plugin. That is the unsafe pattern, and the warning links to "compile
    libraries in the app" in the setup guide. It is a heuristic, so it stays in
    `doctor` and never fails a build (Principle 4).
+
+## Implementation notes
+
+- **A manifest names its outputs.** A manifest records `outputs`, the
+  build's JavaScript files relative to it, and a later build checks a module
+  against the nearest `build-gates.json` only when that manifest lists the
+  module. Without the list, a project whose output directory is its own root
+  would find its last build's manifest above every source file, and fail when
+  the target changes. Only the default name, `build-gates.json`, is read.
+- **Which modules a build compiled.** A manifest has a stamp only when the
+  build compiled a module. Rollup, Vite, Webpack, and Rspack see that from
+  the stamp comment in the code their module hook reads, which also covers
+  modules a cache restored; esbuild counts its own `onLoad` results.
+- **The hooks.** Webpack and Rspack check in `finishModules`, with each
+  module's source after its loaders; Rollup and Vite in `moduleParsed`;
+  esbuild reads each file in its metafile's inputs in `onEnd`
+  ([ADR 0015](0015-host-behavior.md)). The manifest is checked first, so the
+  error can say which of the target and the config differs.
+- **Not checked.** A dependency the host leaves external, as a Vite SSR
+  build does with `node_modules`, is loaded at run time and never seen.
+  Vite's dev server, Vitest, and Jest don't bundle, so they don't check.
+- **Cache keys.** Whether the manifest is on changes what a module compiles
+  to, the stamp comment, so it is part of the Webpack and Rspack cache version
+  and the Rollup and Vitest cache keys.
 
 ## Alternatives considered
 

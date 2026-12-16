@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { isAbsolute, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, configDigest, coreVersion, createManifest, loadConfig, locateConfig,
-  parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, validateConfig,
+  BuildGatesError, codes, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig, locateConfig,
+  parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, targetStamp, validateConfig,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
 export const STATE = Symbol.for('build-gates.webpack.state');
+/** The stamp the loader appends to each compiled module, when the build writes a manifest (ADR 0016). */
+export const STAMP = Symbol.for('build-gates.webpack.stamp');
 const APPLIED = Symbol.for('build-gates.webpack.applied');
 const NAME = 'BuildGatesPlugin';
 const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
@@ -118,7 +120,7 @@ export class BuildGatesPlugin {
       }
     }
     if (cache && cache.type === 'filesystem') {
-      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected(), digest]);
+      cache.version = JSON.stringify([cache.version ?? null, 'build-gates', coreVersion, selected(), digest, Boolean(manifest)]);
       if (configFile) {
         // Webpack has normalized the options by now. From Webpack 5.111 each
         // entry is { dependency, optional }, and a bare path makes storing
@@ -135,7 +137,7 @@ export class BuildGatesPlugin {
     // array of build dependencies. Without this it restores a module compiled
     // for another target.
     if (cache && cache.type === 'persistent') {
-      cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected(), digest]);
+      cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected(), digest, Boolean(manifest)]);
       if (configFile) cache.buildDependencies = [...(cache.buildDependencies ?? []), configFile];
     }
 
@@ -206,7 +208,10 @@ export class BuildGatesPlugin {
 
     compiler.hooks.compilation.tap(NAME, compilation => {
       compiler.webpack.NormalModule.getCompilationHooks(compilation).loader
-        .tap(NAME, context => { context[STATE] = state; });
+        .tap(NAME, context => {
+          context[STATE] = state;
+          context[STAMP] = manifest && state.resolution ? targetStamp(state.resolution) : undefined;
+        });
     });
 
     // Fail the compilation itself on a resolution error, even when no module
@@ -218,10 +223,30 @@ export class BuildGatesPlugin {
       for (const message of state.resolution?.warnings ?? []) {
         compilation.warnings.push(Object.assign(new Error(message), { name: 'BuildGatesWarning' }));
       }
-      // With the manifest option, name the target in the output.
+      // Every module the build bundles, its own and node_modules alike: fail
+      // on one compiled ahead of time for another target or config, and note
+      // whether the build compiled any itself (ADR 0016).
+      let compiledAny = false;
+      compilation.hooks.finishModules.tap(NAME, modules => {
+        if (!state.resolution) return;
+        const check = createProvenanceCheck(state.resolution);
+        for (const module of modules) {
+          const file = typeof module.resource === 'string' ? module.resource.split('?', 1)[0] : undefined;
+          if (!file || !isAbsolute(file)) continue;
+          const code = module.originalSource?.()?.source?.();
+          if (typeof code !== 'string') continue;
+          const result = check(file, code);
+          if (result === 'own') compiledAny = true;
+          else if (result) compilation.errors.push(result);
+        }
+      });
+
+      // Name the target in the output: a manifest, on unless the option is
+      // false. At the report stage, after the hosts settle the outputs' names,
+      // so the manifest can list them.
       if (!manifest) return;
       compilation.hooks.processAssets.tap({
-        name: NAME, stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL,
+        name: NAME, stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
       }, () => {
         if (!state.resolution) return;
         if (compilation.getAsset(manifest.fileName)) {
@@ -229,8 +254,12 @@ export class BuildGatesPlugin {
             `the manifest file name ${JSON.stringify(manifest.fileName)} is already an output of this build; choose another fileName.`));
           return;
         }
+        const base = posix.dirname(manifest.fileName);
+        const outputs = compilation.getAssets().map(({ name }) => name).filter(name => /\.[cm]?js$/.test(name))
+          .map(name => posix.relative(base, name));
+        const stamped = compiledAny ? { stamp: targetStamp(state.resolution), outputs } : {};
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
-          serializeManifest(createManifest(state.resolution, { ...manifest, cwd: compiler.context }))));
+          serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }))));
       });
     });
 

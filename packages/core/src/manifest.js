@@ -18,10 +18,15 @@ export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
  *
  * @param {{ target: string, config: { environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> },
  *   configDigest: string, targetSource?: string, overridden?: readonly { source: string, value: unknown }[] }} resolution
- * @param {{ sourceRevision?: string, cwd?: string }} [details] `cwd`: the build's
- *   working directory, which configFile is relative to.
+ * `stamp` and `outputs` (ADR 0016) appear only for a build that compiled a
+ * module: the build's stamp, and its JavaScript outputs relative to the
+ * manifest's directory, sorted, so a later build that bundles one of them can
+ * tell what it was compiled for. `build-gates report` writes neither.
+ *
+ * @param {{ sourceRevision?: string, cwd?: string, stamp?: string, outputs?: readonly string[] }} [details]
+ *   `cwd`: the build's working directory, which configFile is relative to.
  */
-export function createManifest(resolution, { sourceRevision, cwd } = {}) {
+export function createManifest(resolution, { sourceRevision, cwd, stamp, outputs } = {}) {
   // Sources that named another target than the one built (issue #63). Only
   // when there are some, so other manifests are unchanged.
   const overridden = (resolution.overridden ?? []).filter(({ value }) => value !== resolution.target);
@@ -44,6 +49,7 @@ export function createManifest(resolution, { sourceRevision, cwd } = {}) {
     ...(resolution.configFile && cwd && { configFile: relative(cwd, resolution.configFile).split(sep).join('/') }),
     compilerVersion: version,
     ...(sourceRevision !== undefined && { sourceRevision }),
+    ...(stamp !== undefined && { stamp, outputs: [...new Set(outputs ?? [])].sort() }),
   };
 }
 
@@ -53,13 +59,16 @@ export const serializeManifest = manifest => `${JSON.stringify(manifest, null, 2
 /**
  * Validate an adapter `manifest` option: `true` for the default file name, a
  * file name relative to the output directory, or `{ fileName?, sourceRevision? }`.
- * Returns undefined when the manifest is off.
+ * Without the option the manifest is on, with the default file name, and
+ * `implicit`, so a host that has no output directory skips it instead of
+ * failing (ADR 0016). Returns undefined when the manifest is off: `false`.
  *
  * @param {unknown} option
- * @returns {{ fileName: string, sourceRevision?: string } | undefined}
+ * @returns {{ fileName: string, sourceRevision?: string, implicit?: true } | undefined}
  */
 export function parseManifestOption(option) {
-  if (option === undefined || option === false) return undefined;
+  if (option === false) return undefined;
+  if (option === undefined) return { fileName: DEFAULT_MANIFEST_FILE, implicit: true };
   const value = option === true ? {} : typeof option === 'string' ? { fileName: option } : option;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError('The Build Gates manifest option must be true, a file name, or { fileName, sourceRevision }.');
