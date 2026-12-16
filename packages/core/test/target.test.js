@@ -105,6 +105,13 @@ describe('resolveTarget', () => {
       { code: 'BG002', message: /"E99" from the build-gates --target flag.*Configured: "E0", "E1", "E2", "E3"/ });
   });
 
+  test('escapes a target with a look-alike character in BG002 (#80)', () => {
+    assert.throws(() => resolveTarget(config, { option: 'E\u0433', env: {} }),
+      { code: 'BG002', message: /target "E\u0433" \("E\\u0433"\) from the adapter target option is not a configured environment\. Configured: "E0", "E1"/ });
+    // A printable ASCII name is quoted as before.
+    assert.throws(() => resolveTarget(config, { option: 'E9', env: {} }), { message: /target "E9" from/ });
+  });
+
   test('rejects a group as the target with BG002, from every source, naming its environments', () => {
     const grouped = validateConfig({ environments: ['DEV', 'E3-A', 'E3-B'], groups: { E3: ['E3-A', 'E3-B'] } });
     for (const inputs of [{ cli: 'E3', env: {} }, { option: 'E3', env: {} }, { env: env('E3') }]) {

@@ -5,7 +5,7 @@ import traverseModule from '@babel/traverse';
 import MagicString from 'magic-string';
 
 import { environmentsOf } from './config.js';
-import { BuildGatesError, codes } from './diagnostics.js';
+import { BuildGatesError, codes, quoteName } from './diagnostics.js';
 
 const traverse = traverseModule.default ?? traverseModule;
 
@@ -163,7 +163,7 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
   const { environments } = config;
   if (!environments.includes(target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
-      `target ${JSON.stringify(target)} is not a configured environment.`, { file: filename });
+      `target ${quoteName(target)} is not a configured environment.`, { file: filename });
   }
   if (!source.includes(COMPILE_TIME_SPECIFIER)) return null;
 
@@ -273,7 +273,7 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
           const unknown = args.filter((_, index) => expanded[index] === undefined);
           for (const argument of unknown) {
             const value = values[args.indexOf(argument)];
-            report(codes.UNKNOWN_ENVIRONMENT, argument, `${JSON.stringify(value)} is not a configured ${
+            report(codes.UNKNOWN_ENVIRONMENT, argument, `${quoteName(value)} is not a configured ${
               config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
           }
           if (unknown.length > 0) continue;
@@ -307,7 +307,7 @@ const moduleSyntax = new Set([
 
 /** The configured names, for a diagnostic. */
 function configured({ environments, groups }) {
-  const list = names => names.map(name => JSON.stringify(name)).join(', ');
+  const list = names => names.map(quoteName).join(', ');
   return `Configured: ${list(environments)}.${groups ? ` Groups: ${list(Object.keys(groups))}.` : ''}`;
 }
 
