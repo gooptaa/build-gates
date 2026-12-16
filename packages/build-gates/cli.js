@@ -376,6 +376,14 @@ function checkTypeScriptCli(tsconfig, version) {
   };
 }
 
+/** The nearest directory from `start` up that `accept` returns true for. */
+function findUpDir(start, accept) {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    if (accept(dir)) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
 async function doctor(args) {
   const { values, positionals } = parse(args, { target: { type: 'string' }, config: { type: 'string' } });
   if (values.help) return help('doctor [--target <name>] [--config <path>]');
@@ -388,10 +396,20 @@ async function doctor(args) {
   try {
     ({ config, file: configFile } = readConfig(values.config));
     const groups = Object.entries(config.groups ?? {}).map(([name, members]) => `${name} (${members.join(', ')})`);
-    report('config', {
-      status: 'ok',
-      detail: `${display(configFile)}: ${config.environments.join(', ')}${groups.length ? `; groups ${groups.join(', ')}` : ''}`,
-    });
+    const summary = `${display(configFile)}: ${config.environments.join(', ')}${groups.length ? `; groups ${groups.join(', ')}` : ''}`;
+    // Discovery walks to the filesystem root (ADR 0002), so a project without
+    // a config of its own uses one above it, even outside its repository (#81).
+    const repository = findUpDir(process.cwd(), dir => existsSync(join(dir, '.git')));
+    const named = values.config !== undefined || Boolean(process.env[CLI_CONFIG_ENV_VAR]);
+    const outside = !named && repository && relative(repository, configFile).startsWith('..');
+    report('config', outside
+      ? {
+        status: 'warn',
+        detail: `${summary}\nThis config is outside the repository at ${repository}: no config was found ` +
+          'inside it, so the search went on to the directories above. Add a config to the project, or name ' +
+          'this one with the config option or --config if it is meant.',
+      }
+      : { status: 'ok', detail: summary });
   } catch (error) {
     if (!(error instanceof BuildGatesError)) throw error;
     report('config', { status: 'fail', detail: error.message });
@@ -509,7 +527,9 @@ async function verifyManifest(file, values) {
     return 1;
   }
   const checked = expected === undefined ? 'the config (no target selected to compare)' : `the config and target ${expected}`;
-  console.log(`${display(file)}: built for ${manifest.target}; matches ${checked}.`);
+  // Where the build found its config (issue #81), relative to its working directory.
+  const from = typeof manifest.configFile === 'string' ? ` Built with the config ${manifest.configFile}.` : '';
+  console.log(`${display(file)}: built for ${manifest.target}; matches ${checked}.${from}`);
   return 0;
 }
 
@@ -531,7 +551,7 @@ async function report(args) {
   }
   if (values['source-revision'] === '') throw new UsageError('--source-revision must not be empty.');
   const resolution = resolveBuildGates({ cli: { target: values.target, config: values.config } });
-  const text = serializeManifest(createManifest(resolution, { sourceRevision: values['source-revision'] }));
+  const text = serializeManifest(createManifest(resolution, { sourceRevision: values['source-revision'], cwd: process.cwd() }));
   if (values.output === undefined) {
     process.stdout.write(text);
     return 0;

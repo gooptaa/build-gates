@@ -128,8 +128,9 @@ async function verifyTest() {
 async function verifyReport() {
   const manifest = JSON.parse(cli(['report', '--target', 'E3']));
   assert.deepEqual(Object.keys(manifest),
-    ['tool', 'schemaVersion', 'target', 'environments', 'configDigest', 'compilerVersion']);
+    ['tool', 'schemaVersion', 'target', 'environments', 'configDigest', 'configFile', 'compilerVersion']);
   assert.equal(manifest.target, 'E3');
+  assert.equal(manifest.configFile, 'build-gates.config.js');
   assert.deepEqual(manifest.environments, ['E0', 'E1', 'E2', 'E3']);
   assert.match(manifest.configDigest, /^sha256:[0-9a-f]{64}$/);
   assert.equal(JSON.parse(cli(['report'], { target: 'E2' })).target, 'E2');
@@ -295,7 +296,7 @@ async function verifyGroups() {
     cli(['report', '--target', 'E1', '--output', 'dist/meta/groups.json']);
     const written = JSON.parse(await readFile(join(root, 'dist/meta/groups.json'), 'utf8'));
     assert.deepEqual(Object.keys(written),
-      ['tool', 'schemaVersion', 'target', 'environments', 'groups', 'configDigest', 'compilerVersion']);
+      ['tool', 'schemaVersion', 'target', 'environments', 'groups', 'configDigest', 'configFile', 'compilerVersion']);
     assert.deepEqual(written.groups, { EARLY: ['E0', 'E1'] });
     assert.match(cli(['report', '--verify', 'dist/meta/groups.json', '--target', 'E1']), /matches the config and target E1/);
     await writeFile(configFile, configSource(allNames, { EARLY: ['E0'] }));
@@ -519,6 +520,33 @@ async function verifyRunnerInputs() {
   console.log('cli doctor: the Nx and Turborepo input checks read named inputs, target defaults, package.json projects, negated patterns, globalDependencies, env wildcards and negation, $TURBO_EXTENDS$, comments, executor defaults, ignored files, exclusions in any order, dependency filesets, empty and structured inputs, uncached tasks, merged Nx project files, global dependencies, and package.json');
 }
 
+/**
+ * Issue #81: a project without a config of its own uses one found above it,
+ * even outside its repository. doctor warns about it, the manifest records
+ * the path, and report --verify prints it.
+ */
+async function verifyStrayConfig() {
+  const stray = join(root, 'stray');
+  const app = join(stray, 'projects/app');
+  await mkdir(join(app, '.git'), { recursive: true });
+  await writeFile(join(stray, 'package.json'), '{ "type": "module" }\n');
+  await writeFile(join(stray, 'build-gates.config.js'),
+    "export default { environments: ['qa', 'prod'], groups: { live: ['qa', 'prod'] } };\n");
+  await writeFile(join(app, 'package.json'), '{ "type": "module" }\n');
+  const inApp = runIn(app, baseEnv);
+  const doctorOutput = inApp([bin, 'doctor', '--target', 'qa']).stdout;
+  assert.match(doctorOutput, /^warn\s+config\s+[^\n]*stray\/build-gates\.config\.js: qa, prod; groups live \(qa, prod\)\n\s+This config is outside the repository at [^\n]*stray\/projects\/app/m);
+  // Named explicitly, it is meant: no warning.
+  assert.match(inApp([bin, 'doctor', '--target', 'qa', '--config', '../../build-gates.config.js']).stdout, /^ok\s+config\s/m);
+  // The manifest records which file it was, relative to the working directory.
+  const manifest = JSON.parse(inApp([bin, 'report', '--target', 'qa']).stdout);
+  assert.equal(manifest.configFile, '../../build-gates.config.js');
+  inApp([bin, 'report', '--target', 'qa', '--output', 'dist/build-gates.json']);
+  assert.match(inApp([bin, 'report', '--verify', 'dist/build-gates.json', '--target', 'qa']).stdout,
+    /built for qa; matches the config and target qa\. Built with the config \.\.\/\.\.\/build-gates\.config\.js\./);
+  console.log('cli: a config from above the repository is a doctor warning, unless named; the manifest records its path, and report --verify prints it');
+}
+
 try {
   await prepare();
   await verifyValidate();
@@ -528,6 +556,7 @@ try {
   await verifyScan();
   await verifyDoctor();
   await verifyRunnerInputs();
+  await verifyStrayConfig();
 } finally {
   await rm(root, { recursive: true, force: true });
 }

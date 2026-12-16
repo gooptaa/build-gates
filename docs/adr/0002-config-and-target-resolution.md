@@ -44,6 +44,14 @@ fail with `BG005` instead of being ranked. An explicit path is resolved against
 the working directory and skips discovery. The CLI `--config` flag outranks the
 adapter `config` option.
 
+*Amended for issue #81.* Discovery still walks to the filesystem root, so a
+project without a config uses one above it, even outside its repository.
+Stopping at the repository root was not adopted: it would reverse this
+decision for workspaces whose config is above a nested repository. Instead,
+the manifest records the config's path (ADR 0009), and `build-gates doctor`
+warns when a discovered config is outside the git repository of the
+directory it runs in.
+
 Config modules load synchronously so that Webpack loaders and Jest transformers
 can resolve without async hooks. `.js` follows the nearest `package.json`
 `type`. ES module configs need a default export and cannot use top-level await.
