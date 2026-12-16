@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, mentionsSpecifier, serializeManifest, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, createProvenanceCheck, mentionsSpecifier,
+  serializeManifest, targetStamp, transform,
 } from '#core';
 
 import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
@@ -44,6 +45,8 @@ export function buildGates(options = {}) {
   const { context, refresh, getState } = createSession({ target, config });
   // The config and the files it imports (issue #67).
   const watchFiles = () => [...(getState().files ?? [])];
+  // Whether this build compiled a module, for the manifest's stamp (ADR 0016).
+  let compiledAny = false;
 
   return {
     name: 'build-gates',
@@ -65,10 +68,12 @@ export function buildGates(options = {}) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the esbuild plugin requires bundle: true, so that every compile-time import is checked.')) };
         }
-        if (manifest && !outputDir()) {
+        // The manifest is on by default; only an explicit option needs a place.
+        if (manifest && !manifest.implicit && !outputDir()) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the manifest option needs an outdir or outfile to write the manifest next to.')) };
         }
+        compiledAny = false;
         await refresh();
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error) };
@@ -79,25 +84,64 @@ export function buildGates(options = {}) {
         return { warnings: [{ text, notes: hint.map(line => ({ text: line })) }] };
       });
 
-      // The metafile lists the outputs, so the manifest cannot replace one.
-      // Remove it from the result again if only the manifest asked for it.
-      const addedMetafile = Boolean(manifest) && !build.initialOptions.metafile;
+      // The metafile lists the inputs, for the provenance check, and the
+      // outputs, so the manifest cannot replace one. Remove it from the
+      // result again if only Build Gates asked for it.
+      const addedMetafile = !build.initialOptions.metafile;
       if (addedMetafile) build.initialOptions.metafile = true;
 
-      // With the manifest option, name the target next to the output of a
-      // build that succeeded: on disk, or in outputFiles with write: false.
       build.onEnd(async result => {
-        const outputs = result.metafile ? Object.keys(result.metafile.outputs) : [];
+        const inputs = result.metafile ? Object.keys(result.metafile.inputs) : [];
+        // JavaScript outputs, whatever their extension: esbuild lists exports
+        // for those and for their source maps, each named after its output.
+        const metaOutputs = result.metafile?.outputs ?? {};
+        const allOutputs = Object.keys(metaOutputs);
+        const outputs = allOutputs
+          .filter(output => metaOutputs[output].exports && !(output.endsWith('.map') && output.slice(0, -4) in metaOutputs));
         if (addedMetafile) delete result.metafile;
         const { resolution } = getState();
-        if (!manifest || !resolution || result.errors.length > 0) return undefined;
+        if (!resolution || result.errors.length > 0) return undefined;
+
+        // Every file the build bundled, its own and node_modules alike: fail
+        // on one compiled ahead of time for another target or config (ADR
+        // 0016). esbuild has written its outputs by now. The inputs are paths
+        // relative to the working directory, or namespace-prefixed.
+        const check = createProvenanceCheck(resolution);
+        const mismatched = [];
+        for (const input of inputs) {
+          if (/^[\w-]+:/.test(input) && !isAbsolute(input)) continue;
+          const file = resolve(context.cwd, input);
+          let code;
+          try {
+            code = await readFile(file, 'utf8');
+          } catch {
+            continue;
+          }
+          const found = check(file, code);
+          // A module compiled for this target elsewhere: record the stamp, so
+          // the provenance survives this bundle.
+          if (found === 'own') compiledAny = true;
+          else if (found) mismatched.push(...toMessages(found));
+        }
+        if (mismatched.length > 0) return { errors: mismatched };
+
+        // Name the target next to the output of a build that succeeded: on
+        // disk, or in outputFiles with write: false. The manifest is on unless
+        // the option is false, and skipped by default without an output path.
+        if (!manifest || !outputDir()) return undefined;
         const path = resolve(outputDir(), manifest.fileName);
         const taken = new Set([
-          ...outputs.map(output => resolve(context.cwd, output)),
+          // Every output, CSS and source maps included, can collide.
+          ...allOutputs.map(output => resolve(context.cwd, output)),
           ...(result.outputFiles ?? []).map(file => file.path),
         ]);
         if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
-        const text = serializeManifest(createManifest(resolution, { ...manifest, cwd: context.cwd }));
+        const base = dirname(path);
+        const stamped = compiledAny ? {
+          stamp: targetStamp(resolution),
+          outputs: outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/')),
+        } : {};
+        const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
         if (build.initialOptions.write === false) {
           result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
           return undefined;
@@ -149,10 +193,13 @@ export function buildGates(options = {}) {
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error), watchFiles: watchFiles() };
         try {
-          const result = transform(source, { filename: path, resolution });
+          const result = transform(source, {
+            filename: path, resolution, stamp: manifest ? targetStamp(resolution) : undefined,
+          });
           // null: a module that only mentions the specifier and that Build
           // Gates cannot parse is esbuild's to load (#70).
           if (!result) return undefined;
+          compiledAny = true;
           return {
             contents: result.code + (result.map ? inlineMap(result.map) : ''),
             loader: loaders[extname(path).toLowerCase()],

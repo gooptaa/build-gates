@@ -1,0 +1,134 @@
+// Detecting code compiled ahead of time for another target or config
+// (ADR 0016, issue #61). A build records what it compiled for as a stamp, in
+// its manifest and in a comment on each compiled module. A later build that
+// bundles that output compares the stamp with its own and fails on a
+// mismatch.
+import { createHash } from 'node:crypto';
+
+import { parse } from '@babel/parser';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
+
+import { BuildGatesError, codes, quoteName } from './diagnostics.js';
+import { DEFAULT_MANIFEST_FILE } from './manifest.js';
+
+/**
+ * The stamp for a resolution: a scheme version and a truncated digest of the
+ * target and the config digest. It names the pair without printing the
+ * target, which can identify a customer, in shipped code.
+ *
+ * @param {{ target: string, configDigest: string }} resolution
+ */
+export function targetStamp({ target, configDigest }) {
+  const digest = createHash('sha256').update(JSON.stringify([target, configDigest])).digest('hex');
+  return `bg1:${digest.slice(0, 16)}`;
+}
+
+/** The legal comment the compiler appends to a module it compiled. */
+export const stampComment = stamp => `/*! build-gates ${stamp} */`;
+
+const commentText = /^! build-gates (bg1:[0-9a-f]{16}) $/;
+const onItsOwnLine = /^[ \t]*\/\*! build-gates (bg1:[0-9a-f]{16}) \*\/[ \t]*$/gm;
+const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
+
+/**
+ * The stamps in a module's code, from the comments Build Gates appended: only
+ * comments, so the same text in a string or a template is not a stamp. The
+ * code is parsed only when the text appears, which is rare. Code that no
+ * variant parses, such as JSON, counts a stamp only on a line of its own, as
+ * the compiler writes it.
+ */
+export function stampsIn(code) {
+  if (typeof code !== 'string' || !code.includes('/*! build-gates bg1:')) return [];
+  for (const plugins of parseVariants) {
+    let ast;
+    try {
+      ast = parse(code, {
+        sourceType: 'unambiguous', plugins, errorRecovery: true,
+        allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true,
+      });
+    } catch {
+      continue;
+    }
+    return ast.comments.filter(comment => comment.type === 'CommentBlock')
+      .map(comment => commentText.exec(comment.value)?.[1]).filter(Boolean);
+  }
+  return [...code.matchAll(onItsOwnLine)].map(match => match[1]);
+}
+
+/** Whether a parsed manifest records compiled outputs with a stamp. */
+const isStampedManifest = value => value?.tool === 'build-gates' && value.schemaVersion === 1
+  && typeof value.stamp === 'string' && Array.isArray(value.outputs)
+  && typeof value.target === 'string' && typeof value.configDigest === 'string';
+
+/**
+ * A check for each module a build bundles. It returns undefined, `'own'` for
+ * a module compiled for this build's target and config, by this build or by
+ * one whose manifest or comment records the same stamp, or a BG302 error for
+ * a module compiled for another target or config. A build that bundles an
+ * `'own'` module records its stamp, so that provenance survives a rebundle. A module is from another build when it carries
+ * another stamp's comment, or when a `build-gates.json` in its directory or
+ * an ancestor, up to the nearest package.json, lists it as an output and
+ * records another stamp.
+ *
+ * @param {{ target: string, configDigest: string }} resolution
+ */
+export function createProvenanceCheck(resolution) {
+  const own = targetStamp(resolution);
+  /** Each directory's manifest, or null; and whether it holds a package.json. */
+  const directories = new Map();
+
+  function directory(dir) {
+    let entry = directories.get(dir);
+    if (!entry) {
+      let manifest = null;
+      const file = join(dir, DEFAULT_MANIFEST_FILE);
+      if (existsSync(file)) {
+        try {
+          const value = JSON.parse(readFileSync(file, 'utf8'));
+          if (isStampedManifest(value)) manifest = { file, value, outputs: new Set(value.outputs) };
+        } catch {
+          // Not a manifest Build Gates wrote.
+        }
+      }
+      entry = { manifest, isPackage: existsSync(join(dir, 'package.json')) };
+      directories.set(dir, entry);
+    }
+    return entry;
+  }
+
+  function fromManifest(file) {
+    for (let dir = dirname(file); ; dir = dirname(dir)) {
+      const { manifest, isPackage } = directory(dir);
+      if (manifest && manifest.outputs.has(relative(dir, file).split(sep).join('/'))) return manifest;
+      if (isPackage || dirname(dir) === dir) return undefined;
+    }
+  }
+
+  const mismatch = (file, detail) => new BuildGatesError(codes.MISMATCHED_OUTPUT,
+    `this module was compiled by Build Gates ${detail}, but this build is for ${quoteName(resolution.target)}. ` +
+    'Compile the library in this build instead: publish or link it with its env() calls in place.',
+    { file });
+
+  /**
+   * @param {string} file the module's absolute path
+   * @param {string} code its source as the host loaded it
+   * @returns {undefined | 'own' | BuildGatesError}
+   */
+  return function check(file, code) {
+    // The manifest first: it records the target and the config in clear, so
+    // the error can say which differs. A comment holds only the digest.
+    const manifest = fromManifest(file);
+    if (manifest && manifest.value.stamp !== own) {
+      const { target, configDigest } = manifest.value;
+      const detail = target !== resolution.target
+        ? `for ${quoteName(target)}`
+        : `for ${quoteName(target)} under another config (${configDigest}, not ${resolution.configDigest})`;
+      return mismatch(file, `${detail}, as ${manifest.file} records`);
+    }
+    const stamps = stampsIn(code);
+    const other = stamps.find(stamp => stamp !== own);
+    if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
+    return manifest || stamps.length > 0 ? 'own' : undefined;
+  };
+}

@@ -49,6 +49,9 @@ the manifest, are recorded but not otherwise protected.
 
 | Reliance | Status | Load-bearing | Protection |
 | --- | --- | --- | --- |
+| The loader context's `_module.buildInfo` is the module's, writable from a loader, and kept by the persistent caches, to record that Build Gates compiled the module when a later loader removes its stamp comment (#61) | Undocumented: `_module` is deprecated in Webpack's loader API; Rspack exposes it too | Yes: otherwise such a build's manifest has no stamp | A probe on Webpack 5.113 and Rspack 2.3.7, cold and warm cache; the contract's strip cases on both hosts |
+| `compilation.hooks.finishModules`, and each module's `resource` and `originalSource()`, the source after its loaders, to check every bundled module's provenance (#61). Webpack documents the hook; `originalSource()` is in both hosts' module API and types but not their guides | Hook documented; `originalSource()` typed, not described | Yes: a library compiled for another target must fail with `BG302` | The contract's provenance cases fail on both hosts if the check sees no module |
+| `PROCESS_ASSETS_STAGE_REPORT`, after the hosts settle output names, to list the outputs in the manifest | Documented by both | Yes: a manifest that lists a stale name records no output a later build can find | Contract manifest cases on both hosts |
 | `beforeRun`, `watchRun`, `thisCompilation`, `compilation`, `shouldEmit`, and `processAssets` at `PROCESS_ASSETS_STAGE_ADDITIONAL` | Documented by both | Yes | Every Webpack and Rspack check |
 | `compiler.modifiedFiles` and `removedFiles` in `watchRun` | Documented by both | Yes: a config edit re-resolves | Watch checks |
 | `cache.version` and `cache.buildDependencies` (Webpack `filesystem`, including `{ dependency, optional }` entries from 5.111; Rspack `persistent`, `string[]`) | Documented by both | Yes: the cache key | Cache checks |
@@ -65,6 +68,7 @@ the manifest, are recorded but not otherwise protected.
 
 | Reliance | Status | Load-bearing | Protection |
 | --- | --- | --- | --- |
+| `moduleParsed` receives every module Vite bundles, with its transformed `code`, in a build; the dev server and Vitest do not call it (#61) | Documented (Rollup plugin API, which Vite follows) | Yes in builds: provenance is checked there only | The contract's Vite provenance cases |
 | `hotUpdate` with `this.environment.moduleGraph.invalidateModule` and `environment.hot.send({ type: 'full-reload' })` | Documented | Yes: a config edit reloads | Vite dev and browser checks |
 | `server.watcher` is chokidar, and `watcher.add` | Documented | Yes: the config outside the root is watched | Vitest watch check |
 | The watcher drops a change within 50 ms of the previous one | Undocumented | Yes: a second quick save | Checks again 100 ms and 1 s after each config event (#57). The Vite dev and Vitest watch checks save twice quickly |
@@ -78,6 +82,7 @@ the manifest, are recorded but not otherwise protected.
 
 | Reliance | Status | Load-bearing | Protection |
 | --- | --- | --- | --- |
+| `moduleParsed` runs for every module, cached ones included, with its transformed `code` (#61) | Documented | Yes: provenance and whether the build compiled a module | The contract's Rollup provenance cases |
 | `buildStart`, `resolveId`, `transform`, `this.addWatchFile`, `this.error`, `\0` ids for virtual modules | Documented | Yes | Rollup checks |
 | `shouldTransformCachedModule` receives the module's `meta` from its last transform | Documented | Yes: the `cache` option | Rollup cache check |
 | The warning code `UNRESOLVED_IMPORT` in `failOnUnresolvedImport` | Log codes are documented; this one is not listed | Yes: the strict profile must fail without the plugin | The Rollup check of that profile without the plugin |
@@ -86,6 +91,7 @@ the manifest, are recorded but not otherwise protected.
 
 | Reliance | Status | Load-bearing | Protection |
 | --- | --- | --- | --- |
+| `metafile.inputs` lists every file the build bundled, relative to the working directory, and is read in `onEnd` after esbuild has written its outputs (#61) | Documented | Yes: a mismatch fails the build, with its outputs already on disk | The contract's esbuild provenance cases |
 | `onStart`, `onResolve`, `onLoad`, `onEnd`, `build.resolve`, `watchFiles`, changing `initialOptions` in `setup`, changing the result in `onEnd` | Documented | Yes | esbuild checks |
 | `watchFiles` count only from a result with a path | Undocumented | No: the workaround, re-resolving each entry point with `build.resolve`, uses only documented APIs, and keeps working if esbuild changes | Recorded. The watch check edits the config of a build with no Build Gates module |
 | The shape of an entry pushed to `outputFiles` for the manifest with `write: false` | Undocumented | Manifest only | The esbuild check reads it |

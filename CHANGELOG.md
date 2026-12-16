@@ -9,6 +9,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A build fails with `BG302` when it bundles a library compiled by Build
+  Gates for another target or config, such as an Nx buildable library or a
+  package published already compiled. Every plugin now writes
+  `build-gates.json` by default, with a stamp of the target and config and
+  the build's outputs, and adds the stamp as a comment to each module it
+  compiles; pass `manifest: false` to turn both off. A library published
+  without its manifest and minified, or left external, is not detected
+  (#61, [ADR 0016](docs/adr/0016-compiled-output-provenance.md)).
 - Installing with Bun's package manager is tested: a workspace installed by
   `bun install`, in Bun's isolated layout, builds with Webpack and Vite on
   Node, and the CLI runs there. Bun's runtime and bundler are not tested.

@@ -48,6 +48,16 @@ shows as a `../` path, where the digest alone could not say which file it
 was. `report --verify` prints it, but does not compare it: a deployment can
 run the check from another directory.
 
+*Amended for issue #61 ([ADR 0016](0016-compiled-output-provenance.md)).* The
+manifest is on by default: `manifest: false` turns it off. An esbuild build
+without `outdir` or `outfile` skips the default manifest instead of failing;
+an explicit option still fails with `BG301`. A build that compiled a module
+adds `stamp`, a digest of the target and the config digest, and `outputs`,
+its code outputs relative to the manifest's directory, sorted, as the
+last fields. `build-gates report` writes neither, so `report` and an adapter
+agree on every other field. Webpack and Rspack now emit the manifest at
+`PROCESS_ASSETS_STAGE_REPORT`, after the hosts settle output names.
+
 It is serialized as two-space JSON with a final newline, without timestamps,
 so the same inputs give the same bytes. The digest is the same one used in
 cache keys (ADR 0002).

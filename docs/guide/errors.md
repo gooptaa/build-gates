@@ -55,6 +55,7 @@ The compiler reports every problem in a module together, in source order.
 | --- | --- | --- |
 | `BG201` | The compiled output still imports `build-gates/compile-time`. | This is a Build Gates bug. Please report it with the module that caused it. |
 | `BG301` | The plugin is set up in a way that cannot work. | See below. |
+| `BG302` | The build bundles a module that Build Gates compiled ahead of time for another target or config: a library built on its own, beside a `build-gates.json` that lists it, or with another build's stamp comment. The message names the module, and, from a manifest, its target. | Compile the library in this build: publish or link it with its `env()` calls in place ([compile libraries in the app](setup.md#monorepos-and-task-runner-caches)). Or build the library for this target and config. |
 
 `BG301` covers:
 

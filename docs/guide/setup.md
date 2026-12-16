@@ -106,11 +106,15 @@ it with the plugin's `config` option or the CLI's `--config`.
 **Compile libraries in the app.** A library built on its own with Build
 Gates, such as an Nx buildable library or a package published already
 compiled, has no `env()` call left: its branches are fixed to the target it
-was built for. An app built for another target that imports it runs that
-target's code, and every check passes: the app's manifest names the app's
-target, and `scan` finds no specifier, because nothing in the output records
-the library's target. Publish or link libraries with their `env()` calls in
-place, and let each app compile them. A workspace package linked from outside
+was built for. Publish or link libraries with their `env()` calls in place,
+and let each app compile them. A build fails with `BG302` when it bundles a
+library compiled for another target or config, when the library's
+`build-gates.json` is beside its output or the stamp comment Build Gates adds
+to each compiled module survived its build. Neither survives every build: a
+package that leaves out its manifest and was minified carries no record, and
+a dependency the build leaves external, as a Vite SSR build does with
+`node_modules`, is never checked
+([what Build Gates guarantees](guarantees.md#what-build-gates-relies-on)). A workspace package linked from outside
 `node_modules` is compiled by default. A package installed into
 `node_modules` is skipped, so the build fails resolving
 `build-gates/compile-time` until you opt the package in with the plugin's
@@ -186,7 +190,7 @@ same target. Nothing at run time checks that a host and its remotes match.
 A module in `shared` that uses `env()` runs one copy at run time. The copy
 comes from whichever container wins the share scope, so a host built for E3
 that loads a remote built for E2 can run the E2 copy. Scanning the host's own
-output does not show this. Pass `manifest: true` to every build and verify
+output does not show this. Keep the manifest that every build writes, and verify
 each one where you deploy it:
 
 ```sh
@@ -373,8 +377,11 @@ decompress. In a binary file it reports the byte offset.
 
 ## Recording the target in the output
 
-Pass `manifest: true` to any plugin to write `build-gates.json` into the output
-directory. It names the target, the environments, the groups if the config has
+Every plugin writes `build-gates.json` into the output directory, unless you
+pass `manifest: false`. Pass a file name or `{ fileName }` to name it
+otherwise; only `build-gates.json` is read by other builds. With esbuild, a
+build without `outdir` or `outfile` skips the manifest unless you asked for
+it. The manifest names the target, the environments, the groups if the config has
 any, a digest of the config, the config's path relative to the build's working
 directory, and the Build Gates compiler version, plus a source revision if you pass one
 (`manifest: { sourceRevision }`). When another source named a different target,
@@ -388,6 +395,14 @@ A deployment can check what it received with
 target you expect: without `--target` or `BUILD_GATES_TARGET`, `--verify`
 checks only that the manifest matches the config and that its target is a
 configured environment, so it would accept an E2 build in an E3 deployment.
+
+A build that compiled a module also records its `stamp`, a digest of the
+target and the config, and the `outputs` that hold its code, whatever their names. Each compiled module
+ends with the same stamp in a comment, `/*! build-gates bg1:… */`. A build
+that bundles one of those outputs, or a module with that comment, compares
+the stamp with its own and fails with `BG302` if they differ
+([ADR 0016](../adr/0016-compiled-output-provenance.md)). With
+`manifest: false`, a build writes neither, but still checks what it bundles.
 
 The manifest contains no timestamps, so the same build produces the same file.
 

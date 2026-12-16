@@ -3,11 +3,12 @@
 // consumer and runs each profile through the same cases. A profile cannot opt
 // out of a case: adding a profile here is how a support claim is earned.
 import assert from 'node:assert/strict';
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { nodeResolve } from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
 import { rspack } from '@rspack/core';
 import * as esbuild from 'esbuild';
@@ -42,8 +43,12 @@ async function prepare() {
   });
   await cp(join(here, 'src'), join(root, 'src'), { recursive: true });
   await cp(join(here, 'tsconfig.json'), join(root, 'tsconfig.json'));
-  await writeFile(join(root, 'vite.config.js'),
-    "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates()] };\n");
+  // A later step that removes comments, as ts-loader with removeComments or
+  // Babel with comments: false does (CONTRACT_STRIP for Vite).
+  await writeFile(join(root, 'strip-loader.cjs'), `module.exports = ${stripSource};\n`);
+  await writeFile(join(root, 'vite.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
+    `const strip = ${stripSource};\n` +
+    "export default { plugins: [buildGates(), ...(process.env.CONTRACT_STRIP ? [{ name: 'strip', transform: code => strip(code) }] : [])] };\n");
   await writeFile(join(root, 'vite.no-plugin.config.js'), 'export default { plugins: [] };\n');
   // The vite host passes the manifest option in CONTRACT_MANIFEST.
   await writeFile(join(root, 'vite.manifest.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
@@ -67,12 +72,15 @@ async function prepare() {
 // `manifest` passes the adapter's manifest option.
 
 const usesTypeScript = entry => /\.(tsx?|jsx)$/.test(entry);
+const strip = code => code.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g, '');
+const stripSource = String(strip);
+const stripRules = strip => (strip ? [{ test: /\.js$/, loader: join(root, 'strip-loader.cjs') }] : []);
 
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable, manifest }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
-      output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
+      output: { path: outDir, filename: fileName }, devtool: 'source-map',
       optimization: readable ? { minimize: false } : {},
       module: {
         rules: [
@@ -82,6 +90,7 @@ const hosts = {
           // infers the module type from the code, so a compiled module that
           // lost its module syntax would run in sloppy mode.
           { test: /\.js$/, type: 'javascript/auto' },
+          ...stripRules(strip),
         ],
       },
       plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
@@ -90,22 +99,23 @@ const hosts = {
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
     await new Promise(resolve => compiler.close(resolve));
     if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
-    return join(outDir, 'main.cjs');
+    return join(outDir, fileName);
   },
 
   // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
   // TypeScript and JSX, as an Rspack project usually does.
-  async rspack({ entry, target, adapter, outDir, readable, manifest }) {
+  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
     const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
     const compiler = rspack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
-      output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
+      output: { path: outDir, filename: fileName }, devtool: 'source-map',
       optimization: readable ? { minimize: false } : {},
       module: {
         rules: [
           { test: /\.tsx?$/, ...swc({ syntax: 'typescript', tsx: true }) },
           { test: /\.jsx$/, ...swc({ syntax: 'ecmascript', jsx: true }) },
           { test: /\.js$/, type: 'javascript/auto' },
+          ...stripRules(strip),
         ],
       },
       plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
@@ -114,15 +124,18 @@ const hosts = {
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
     await new Promise(resolve => compiler.close(resolve));
     if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
-    return join(outDir, 'main.cjs');
+    return join(outDir, fileName);
   },
 
-  async rollup({ entry, target, adapter, outDir, manifest }) {
+  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments }) {
     const file = join(outDir, 'main.js');
     const bundle = await rollup({
       input: join(root, entry),
       plugins: [
         ...(adapter ? [plugins.rollup.buildGates({ target, manifest })] : []),
+        // Only the provenance cases import an installed package.
+        ...(packages ? [nodeResolve()] : []),
+        ...(stripComments ? [{ name: 'strip', transform: strip }] : []),
         ...(usesTypeScript(entry)
           ? [typescript({ tsconfig: join(root, 'tsconfig.json'), include: ['**/*.ts', '**/*.tsx', '**/*.jsx'], outDir, noEmitOnError: true })]
           : []),
@@ -137,8 +150,8 @@ const hosts = {
     return file;
   },
 
-  async esbuild({ entry, target, adapter, outDir, readable, manifest }) {
-    const file = join(outDir, 'main.js');
+  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js' }) {
+    const file = join(outDir, fileName);
     await esbuild.build({
       absWorkingDir: root, entryPoints: [entry], outfile: file, bundle: true, platform: 'node',
       format: 'esm', minify: !readable, sourcemap: true, logLevel: 'silent',
@@ -149,15 +162,20 @@ const hosts = {
 
   // A Vite SSR build, which runs in Node. Vite reads the target from the
   // environment.
-  async vite({ entry, target, adapter, outDir, manifest }) {
+  async vite({ entry, target, adapter, outDir, manifest, strip }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
+    if (strip) process.env.CONTRACT_STRIP = '1';
     process.env.CONTRACT_MANIFEST = JSON.stringify(manifest ?? null);
     try {
       await viteBuild({
         root, logLevel: 'silent',
         configFile: join(root, !adapter ? 'vite.no-plugin.config.js'
-          : manifest ? 'vite.manifest.config.js' : 'vite.config.js'),
+          : manifest !== undefined ? 'vite.manifest.config.js' : 'vite.config.js'),
+        // Bundle the installed library of the provenance cases: an SSR build
+        // leaves node_modules packages external, and no build checks code it
+        // does not bundle.
+        ssr: { noExternal: ['@acme/lib'] },
         build: {
           ssr: entry, outDir, emptyOutDir: true, sourcemap: true,
           rollupOptions: { output: { entryFileNames: 'main.js' } },
@@ -166,6 +184,7 @@ const hosts = {
     } finally {
       delete process.env.BUILD_GATES_TARGET;
       delete process.env.CONTRACT_MANIFEST;
+      delete process.env.CONTRACT_STRIP;
     }
     return join(outDir, 'main.js');
   },
@@ -209,8 +228,13 @@ async function verifyProfile(profile) {
     assert.ok(!code.includes('build-gates/compile-time'), `${profile.name} ${target}: residual import`);
     assert.doesNotMatch(code, /\benv\s*\(/, `${profile.name} ${target}: residual env() call`);
     assert.equal(run([file]).stdout, expectedOutput(target), `${profile.name} ${target}`);
+    // The manifest is `build-gates report`'s, plus the stamp and the outputs
+    // of a build that compiled a module (ADR 0016).
     const manifestFile = join(outDir, manifest.fileName);
-    assert.equal(await readFile(manifestFile, 'utf8'), reports[target], `${profile.name} ${target}: manifest`);
+    const { stamp, outputs: listed, ...reported } = JSON.parse(await readFile(manifestFile, 'utf8'));
+    assert.equal(`${JSON.stringify(reported, null, 2)}\n`, reports[target], `${profile.name} ${target}: manifest`);
+    assert.match(stamp, /^bg1:[0-9a-f]{16}$/, `${profile.name} ${target}: stamp`);
+    assert.ok(listed.includes(`../${basename(file)}`), `${profile.name} ${target}: outputs ${listed}`);
     run([cli, 'report', '--verify', manifestFile, '--target', target]);
     run([cli, 'report', '--verify', manifestFile, '--target', target === 'E2' ? 'E3' : 'E2'],
       { fails: /does not match: its target is/ });
@@ -271,10 +295,19 @@ async function verifyProfile(profile) {
 
   // The selected branch shares a line with the replaced call, so only a map
   // that includes Build Gates' edit puts it at its original column. Without
-  // the manifest option, no manifest is written.
+  // the manifest option, the default manifest is written (ADR 0016); with
+  // false, none is.
   const mapDir = join(root, 'out', `${outputs++}`);
   const file = await profile.build({ target: 'E3', adapter: true, readable: true, outDir: mapDir });
   await assertMissing(join(mapDir, manifest.fileName));
+  assert.equal(JSON.parse(await readFile(join(mapDir, 'build-gates.json'), 'utf8')).target, 'E3',
+    `${profile.name}: default manifest`);
+  {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const off = await profile.build({ target: 'E3', adapter: true, readable: true, outDir, manifest: false });
+    await assertMissing(join(outDir, 'build-gates.json'));
+    assert.doesNotMatch(await readFile(off, 'utf8'), /build-gates bg1:/, `${profile.name}: stamp without a manifest`);
+  }
   await verifyMapping({
     code: await readFile(file, 'utf8'),
     map: JSON.parse(await readFile(`${file}.map`, 'utf8')),
@@ -282,6 +315,110 @@ async function verifyProfile(profile) {
     pairs: [[/['"]new checkout['"]/, /'new checkout'/]],
     sourcePattern: new RegExp(`(?:^|/)${basename(sourceFile).replace('.', '\\.')}$`),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Output compiled ahead of time for another target (ADR 0016, issue #61)
+
+const libSource = "import { env } from 'build-gates/compile-time';\n" +
+  "export const libInfo = () => (env('E3') ? 'lib for E3' : 'lib for another target');\n";
+
+/**
+ * A library compiled on its own for E2, as an Nx buildable library or a
+ * package published already compiled would be, in three places: beside its
+ * manifest, without the manifest (only the stamp comment), and as an
+ * installed package.
+ */
+async function prepareLibrary() {
+  await mkdir(join(root, 'lib/src'), { recursive: true });
+  await writeFile(join(root, 'lib/src/index.js'), libSource);
+  const dist = join(root, 'lib/dist');
+  const file = await hosts.esbuild({ entry: 'lib/src/index.js', target: 'E2', adapter: true, outDir: dist, readable: true });
+  const compiled = await readFile(file, 'utf8');
+  assert.match(compiled, /\/\*! build-gates bg1:[0-9a-f]{16} \*\//, 'the library has no stamp comment');
+  const recorded = JSON.parse(await readFile(join(dist, 'build-gates.json'), 'utf8'));
+  assert.deepEqual([recorded.target, recorded.outputs], ['E2', ['main.js']]);
+
+  await mkdir(join(root, 'lib/comment-only'), { recursive: true });
+  await writeFile(join(root, 'lib/comment-only/main.js'), compiled);
+  // Beside its manifest, without the comment, as a minifier leaves it.
+  await mkdir(join(root, 'lib/manifest-only'), { recursive: true });
+  await writeFile(join(root, 'lib/manifest-only/main.js'), compiled.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g, ''));
+  await cp(join(dist, 'build-gates.json'), join(root, 'lib/manifest-only/build-gates.json'));
+  await writeFile(join(root, 'lib/package.json'), JSON.stringify({ name: 'lib', private: true, type: 'module' }));
+
+  const installed = join(root, 'node_modules/@acme/lib');
+  await mkdir(installed, { recursive: true });
+  await cp(dist, installed, { recursive: true });
+  await writeFile(join(installed, 'package.json'),
+    JSON.stringify({ name: '@acme/lib', version: '1.0.0', type: 'module', exports: './main.js' }));
+
+  await writeFile(join(root, 'src/stamp-in-string.js'),
+    "export const example = '/*! build-gates bg1:0000000000000000 */';\nconsole.log(example);\n");
+  for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'],
+    ['manifest-only', '../lib/manifest-only/main.js'], ['installed', '@acme/lib']]) {
+    await writeFile(join(root, `src/uses-lib-${name}.js`),
+      `import { libInfo } from '${from}';\nconsole.log(libInfo());\n`);
+  }
+}
+
+async function verifyProvenance(host) {
+  const build = (entry, target) => hosts[host]({
+    entry, target, adapter: true, readable: true, packages: true, outDir: join(root, 'out', `${outputs++}`),
+  });
+  for (const [name, why] of [['beside', /"E2", as .*build-gates\.json records/], ['comment', /its stamp is bg1:/],
+    ['manifest-only', /"E2", as .*manifest-only[\\/]build-gates\.json records/],
+    ['installed', /"E2", as .*node_modules[\\/]@acme[\\/]lib[\\/]build-gates\.json records/]]) {
+    const entry = `src/uses-lib-${name}.js`;
+    await assert.rejects(build(entry, 'E3'),
+      error => /\[BG302\]/.test(String(error?.message ?? error)) && why.test(String(error?.message ?? error)),
+      `${host}: a library compiled for E2 (${name}) in an E3 build`);
+    assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target', `${host}: the same library in an E2 build`);
+  }
+  // An E2 build that rebundles the library without compiling a module of its
+  // own records the library's stamp, comment or not, so a later E3 build that
+  // bundles this output still fails.
+  for (const name of ['beside', 'manifest-only']) {
+    const outDir = join(root, 'out', `${outputs++}`);
+    await hosts[host]({ entry: `src/uses-lib-${name}.js`, target: 'E2', adapter: true, readable: true, packages: true, outDir });
+    const rebundled = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.match(rebundled.stamp ?? '', /^bg1:/, `${host}: a rebundle of the ${name} library lost its stamp`);
+  }
+
+  // A build whose later step removes the stamp comments still records that it
+  // compiled a module: its manifest has the stamp and lists its output.
+  // esbuild runs one onLoad per file, so nothing runs after Build Gates.
+  if (host !== 'esbuild') {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const file = await hosts[host]({ entry: 'lib/src/index.js', target: 'E2', adapter: true, readable: true, strip: true, outDir });
+    assert.doesNotMatch(await readFile(file, 'utf8'), /build-gates bg1:/, `${host}: the strip step left the comment`);
+    const stripped = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.match(stripped.stamp ?? '', /^bg1:/, `${host}: a build whose comments were removed lost its stamp`);
+  }
+
+  // The manifest lists an output whatever its name, so a later build finds it
+  // when a minifier removed the comments.
+  if (['webpack', 'rspack', 'esbuild'].includes(host)) {
+    const outDir = join(root, 'out', `${outputs++}`);
+    await hosts[host]({ entry: 'lib/src/index.js', target: 'E2', adapter: true, readable: true, fileName: 'main.bundle', outDir });
+    const named = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.deepEqual(named.outputs, ['main.bundle'], `${host}: outputs of a build without a .js name`);
+  }
+
+  // A module that only contains the comment's text in a string is not stamped.
+  {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const file = await hosts[host]({ entry: 'src/stamp-in-string.js', target: 'E3', adapter: true, readable: true, outDir });
+    assert.equal(run([file]).stdout, '/*! build-gates bg1:0000000000000000 */', `${host}: a stamp-shaped string`);
+  }
+
+  // Without the plugin, nothing checks: the library's E2 code ships in an E3
+  // build. That is the gap the plugin closes.
+  const outDir = join(root, 'out', `${outputs++}`);
+  const unchecked = await hosts[host]({
+    entry: 'src/uses-lib-beside.js', target: 'E3', adapter: false, readable: true, packages: true, outDir,
+  });
+  assert.equal(run([unchecked]).stdout, 'lib for another target');
 }
 
 const profiles = Object.entries(hosts).flatMap(([host, build]) => languages.map(language => ({
@@ -300,6 +437,11 @@ try {
   for (const profile of profiles.filter(({ name }) => !only || name.includes(only))) {
     await verifyProfile(profile);
     console.log(`contract: ${profile.name} passed every case`);
+  }
+  await prepareLibrary();
+  for (const host of Object.keys(hosts).filter(name => !only || only.startsWith(name))) {
+    await verifyProvenance(host);
+    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, and a rebundle kept the stamp`);
   }
 } finally {
   process.chdir(cwd);

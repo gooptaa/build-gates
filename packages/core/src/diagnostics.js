@@ -19,6 +19,8 @@ export const codes = Object.freeze({
   PARSE_FAILED: 'BG104',
   RESIDUAL_IMPORT: 'BG201',
   CONFLICTING_INTEGRATION: 'BG301',
+  // Bundled output compiled ahead of time for another target or config (ADR 0016).
+  MISMATCHED_OUTPUT: 'BG302',
 });
 
 function location({ file, line, column }) {
