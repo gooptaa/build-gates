@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `BG102`, `BG002` and config errors show a name that is not printable ASCII
+  escaped as well, such as `"qа" ("q\u0430")`, so a look-alike letter can be
+  told from the configured name (#80).
 - Manifests record `configFile`, the config's path relative to the build's
   working directory, and `report --verify` prints it. `build-gates doctor`
   warns when the config it found is outside the project's git repository.

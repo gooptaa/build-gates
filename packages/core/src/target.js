@@ -1,4 +1,4 @@
-import { BuildGatesError, codes } from './diagnostics.js';
+import { BuildGatesError, codes, quoteName } from './diagnostics.js';
 
 export const TARGET_ENV_VAR = 'BUILD_GATES_TARGET';
 
@@ -61,14 +61,14 @@ export function resolveTarget(config, inputs = {}) {
   }
   if (config.groups && Object.hasOwn(config.groups, target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
-      `target ${JSON.stringify(target)} from ${describe[label]} is a group, not an environment: ` +
-      `a build has one target. Its environments: ${config.groups[target].map(name => JSON.stringify(name)).join(', ')}.`,
+      `target ${quoteName(target)} from ${describe[label]} is a group, not an environment: ` +
+      `a build has one target. Its environments: ${config.groups[target].map(quoteName).join(', ')}.`,
       { hint: 'Choose one of its environments. build-gates test --all-targets runs a command for each environment.' });
   }
   if (!config.environments.includes(target)) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
-      `target ${JSON.stringify(target)} from ${describe[label]} is not a configured environment. ` +
-      `Configured: ${config.environments.map(name => JSON.stringify(name)).join(', ')}.`,
+      `target ${quoteName(target)} from ${describe[label]} is not a configured environment. ` +
+      `Configured: ${config.environments.map(quoteName).join(', ')}.`,
       { hint: 'Environment names are case-sensitive and match exactly.' });
   }
 
