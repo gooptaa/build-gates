@@ -21,7 +21,11 @@ makes a build without Build Gates fail
 | Vite, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
 
 Positive bundler cases run the emitted artifact for E2 and E3, check the
-observed marker, and inspect the bundle for a residual import or `env` call.
+observed marker, and inspect the bundle for a residual import or `env` call. The
+fixture's `flags.ts` also has two TypeScript type-only re-exports of the
+specifier, `export type { env as Env } from` and `export { type env as
+EnvType } from`, which Build Gates removes (#71). Left in place, esbuild fails
+the build with `BG301`: the second reaches module resolution.
 Negative cases distinguish resolution errors from target errors and check that
 the build did not write the unique output file. Exact host options and commands
 are in the [fixture runner](../fixtures/consumer/rfc-001/check.mjs) and

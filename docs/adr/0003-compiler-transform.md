@@ -66,6 +66,12 @@ decorators are not enabled. Modules are parsed as ES modules when they use
   re-exporting it, using it as a JSX element, or assigning to it.
 - **Other module forms:** re-exports, `export *`, dynamic `import()`, a global
   `require()`, and TypeScript `import x = require()` of the specifier fail.
+  *Amended for issue #71:* a TypeScript type-only re-export, `export type {
+  env } from`, `export type * from`, or `export { type env } from` with only
+  type specifiers, is accepted and removed like an import. It has no run-time
+  meaning, but left to the host, `export { type env } from` survives as
+  `export {} from` under `verbatimModuleSyntax` and in esbuild, which loads
+  the specifier.
   A `require` bound in the module is user code and is left alone.
 - **Folding:** the compiler does not fold branches. Dead-code removal remains
   the optimizer's job.

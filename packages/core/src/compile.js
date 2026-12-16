@@ -75,6 +75,17 @@ function isTypeOnlyPosition(path) {
 }
 
 /**
+ * A TypeScript re-export that only types use: `export type { env } from`,
+ * `export type * from`, or `export { type env } from` with every specifier a
+ * type. Every host erases it, as it does `import type` (issue #71).
+ */
+function isTypeOnlyExport(node) {
+  if (node.exportKind === 'type') return true;
+  const specifiers = node.specifiers ?? [];
+  return specifiers.length > 0 && specifiers.every(specifier => specifier.exportKind === 'type');
+}
+
+/**
  * Find every module-level reference to the compile-time specifier other than
  * a static import: re-exports, dynamic import, require, and TypeScript
  * import-equals declarations.
@@ -83,10 +94,10 @@ function otherModuleReferences(ast) {
   const found = [];
   traverse(ast, {
     ExportNamedDeclaration(path) {
-      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export' });
+      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export', typeOnly: isTypeOnlyExport(path.node) });
     },
     ExportAllDeclaration(path) {
-      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export' });
+      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export', typeOnly: isTypeOnlyExport(path.node) });
     },
     ImportExpression(path) {
       if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 'dynamic import' });
@@ -165,7 +176,15 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
 
   const imports = ast.program.body.filter(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER);
-  for (const { node, use } of otherModuleReferences(ast)) {
+  // Type-only re-exports are removed like imports (issue #71). Left to the
+  // host, `export { type env } from` can become `export {} from` under
+  // verbatimModuleSyntax, which still loads the specifier.
+  const typeReexports = [];
+  for (const { node, use, typeOnly } of otherModuleReferences(ast)) {
+    if (typeOnly) {
+      typeReexports.push(node);
+      continue;
+    }
     report(codes.UNSUPPORTED_USE, node,
       `${use} of ${COMPILE_TIME_SPECIFIER} is not supported; use import { ${API} } from '${COMPILE_TIME_SPECIFIER}'.`);
   }
@@ -174,7 +193,8 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
   // hosts that infer the module type, such as Webpack, then drop strict mode,
   // and TypeScript treats top-level names as global. Type-only imports and
   // exports are erased later, so they do not keep the module a module.
-  const keepsModuleSyntax = ast.program.body.some(node => !imports.includes(node)
+  const removed = new Set([...imports, ...typeReexports]);
+  const keepsModuleSyntax = ast.program.body.some(node => !removed.has(node)
     && moduleSyntax.has(node.type) && node.importKind !== 'type' && node.exportKind !== 'type');
   let marker = keepsModuleSyntax ? ';' : 'export {};';
 
@@ -201,6 +221,10 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     // A statement keeps the boundary, so ASI cannot join the statements on
     // either side, as in `foo()` followed by `[x].forEach(f)`.
     edits.overwrite(declaration.start, declaration.end, marker);
+    marker = ';';
+  }
+  for (const node of typeReexports) {
+    edits.overwrite(node.start, node.end, marker);
     marker = ';';
   }
 
@@ -292,7 +316,7 @@ function assertNoResidualImport(code, filename) {
   if (!code.includes(COMPILE_TIME_SPECIFIER)) return;
   const ast = parseModule(code, filename);
   const residual = ast.program.body.some(node => node.type === 'ImportDeclaration'
-    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).length > 0;
+    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).some(({ typeOnly }) => !typeOnly);
   if (residual) {
     throw new BuildGatesError(codes.RESIDUAL_IMPORT,
       `the compile-time import survived transformation. This is a Build Gates bug.`, { file: filename });
