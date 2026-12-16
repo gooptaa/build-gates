@@ -405,13 +405,16 @@ async function verifySyntax() {
   });
   assert.equal(run([escaped]).stdout, 'E3 on');
 
-  // Without the plugin, the compile-time import fails resolution and nothing is written.
-  const bare = join(root, 'out', `syntax-${outputs++}.mjs`);
-  await assert.rejects(esbuild.build({
-    absWorkingDir: root, entryPoints: [join(dir, 'main.js')], outfile: bare, bundle: true, platform: 'node',
-    format: 'esm', target: 'es2022', logLevel: 'silent',
-  }), resolutionError);
-  await assertMissing(bare);
+  // Without the plugin, the compile-time import fails resolution and nothing
+  // is written, also for the escaped spelling.
+  for (const entry of ['main.js', 'escaped.js']) {
+    const bare = join(root, 'out', `syntax-${outputs++}.mjs`);
+    await assert.rejects(esbuild.build({
+      absWorkingDir: root, entryPoints: [join(dir, entry)], outfile: bare, bundle: true, platform: 'node',
+      format: 'esm', target: 'es2022', logLevel: 'silent',
+    }), resolutionError, entry);
+    await assertMissing(bare);
+  }
   console.log('esbuild: TC39 decorators and assert import attributes compiled, a decorated module that only mentions the specifier in a comment built, a module Build Gates cannot parse that only mentions it was left to esbuild, a specifier written with escapes compiled, and without the plugin the build failed');
 }
 
