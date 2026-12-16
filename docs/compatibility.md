@@ -51,7 +51,7 @@ adapters rely on, and which of it the hosts do not document.
 The newest versions are the root `package.json` `devDependencies`, and the
 oldest are `fixtures/consumer/hosts.json`. The examples pin the newest
 versions too. Every install a check makes skips versions published less
-than a day before (npm's `--before`, pnpm's `minimumReleaseAge`): the registry
+than a day before (npm's `--before`, pnpm's `minimumReleaseAge`, Yarn's `npmMinimalAgeGate`): the registry
 can list a new version before it serves its tarball. The pinned versions are
 older, since Dependabot waits three days. Dependabot proposes newer releases
 ([contributing](../CONTRIBUTING.md#keeping-up-with-host-releases)).
@@ -84,6 +84,7 @@ The checks also use these tools, at one version each:
 | `@typescript-eslint/parser` | 8.75.0 |
 | Playwright | 1.66.0 |
 | pnpm | 12.29.0 |
+| Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Nx | 24.1.1 |
 | Turborepo | 2.11.14 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
@@ -623,6 +624,30 @@ root config that lists only `E3`.
 | Builds | Each app builds E2 and E3 with its own config, not the root's. Each bundle holds the selected branch only. |
 | Plugin removed, missing target | Each app fails resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
 | CLI | `pnpm exec build-gates` runs `validate --all-targets`, `doctor`, which finds the config and the host at its version, and `scan --forbid` in each app. |
+
+## Yarn Plug'n'Play
+
+`npm run test:yarn-pnp` installs the packed package with Yarn 4.19.0,
+`nodeLinker: pnp` and `pnpMode: strict`, into a workspace of the same two
+apps under a root config that lists only `E3`. The Vite app's `package.json`
+has no `"type"`, so its ES module `build-gates.config.js` loads by Node's
+syntax detection.
+
+| Check | Result |
+| --- | --- |
+| Install | Yarn writes `.pnp.cjs` and no `node_modules` outside `.yarn/unplugged`. Each app resolves its hosts at the tested version. |
+| Builds | Each app builds E2 and E3 with its own config, not the root's. Each bundle holds the selected branch only. |
+| Plugin removed, missing target | Each app fails resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
+| CLI | `yarn exec build-gates` runs `validate --all-targets`, `doctor`, which finds the config and each host at its version, and `scan --forbid` in each app. |
+
+Before issue #78, the Vite app's build failed with `BG006`: the adapters
+loaded the config with `import()`, which PnP's loader sends down its
+CommonJS path, where an ES module config fails as a `require()` cycle. The
+CLI loaded it with `require` and accepted it. Both loaders now use
+`require`, and with the earlier loader the check fails. Before issue #79,
+`doctor` looked for hosts in `node_modules` and reported none installed;
+with that lookup the check fails. Only Webpack and Vite are built under
+Plug'n'Play. The other hosts are not tested with it.
 
 ## Module Federation
 

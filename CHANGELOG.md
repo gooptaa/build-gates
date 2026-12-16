@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Build Gates works under Yarn Plug'n'Play. An ES module
+  `build-gates.config.js` in a package without `"type": "module"` failed
+  every Webpack and Vite build with `BG006` or `BG003`, while the CLI
+  accepted it. Both now load the config the same way (#78). `doctor` found no
+  installed host, because it looked only in `node_modules` (#79). Webpack
+  and Vite are tested under Plug'n'Play.
 - A module that writes the specifier with an escape, such as
   `'build\u002dgates/compile-time'`, is compiled by every adapter and
   checked by `validate` and the ESLint rule. Before, they skipped it, and

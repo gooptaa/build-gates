@@ -224,10 +224,26 @@ async function test(args) {
 
 /** The package.json of an installed package, found from the working directory. */
 function findPackage(name) {
-  const paths = createRequire(join(process.cwd(), 'package.json')).resolve.paths(name) ?? [];
-  for (const dir of paths) {
+  // Resolve through the package manager's resolver, so it also works under
+  // Yarn Plug'n'Play, which has no node_modules (issue #79).
+  const require = createRequire(join(process.cwd(), 'package.json'));
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  try {
+    return read(require.resolve(`${name}/package.json`));
+  } catch {
+    // A package whose exports hide package.json: walk up from its entry.
+  }
+  try {
+    for (let dir = dirname(require.resolve(name)); dirname(dir) !== dir; dir = dirname(dir)) {
+      const file = join(dir, 'package.json');
+      if (existsSync(file) && read(file).name === name) return read(file);
+    }
+  } catch {
+    // Not installed, or no entry to resolve.
+  }
+  for (const dir of require.resolve.paths(name) ?? []) {
     const file = join(dir, name, 'package.json');
-    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+    if (existsSync(file)) return read(file);
   }
   return undefined;
 }

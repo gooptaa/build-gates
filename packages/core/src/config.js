@@ -265,7 +265,8 @@ export async function loadConfigGraph({ file, kind }) {
       throw fail(`the config value must be plain data: ${message}`, known);
     }
     const cause = Object.assign(new Error(message), { name, code });
-    throw fail(`could not load the config module: ${message}`, { cause, ...known });
+    const hint = code === 'ERR_REQUIRE_ASYNC_MODULE' ? asyncHint : undefined;
+    throw fail(`could not load the config module: ${message}`, { cause, hint, ...known });
   }
 
   // Let the synchronous loader see the edit too: Node caches CommonJS modules
