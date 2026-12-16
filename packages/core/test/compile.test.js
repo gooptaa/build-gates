@@ -279,6 +279,12 @@ describe('transform: groups', () => {
       /"E4" is not a configured environment or group\. Configured: "DEV", "QA", "E3-A", "E3-B"\. Groups: "E3", "TEST"\./);
   });
 
+  test('escapes a name with a look-alike character (#80)', () => {
+    // The second letter is U+0430 CYRILLIC SMALL LETTER A, not "a".
+    assert.match(diagnostics(`${IMPORT}env('E\u0430');`).message,
+      /"E\u0430" \("E\\u0430"\) is not a configured environment\. Configured: "E0", /);
+  });
+
   test('keeps the message for a config without groups', () => {
     assert.match(diagnostics(`${IMPORT}env('E99');`).message,
       /"E99" is not a configured environment\. Configured: "E0", "E1", "E2", "E3", "prod-eu", "PROD"\. \(/);

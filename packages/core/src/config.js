@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
 
-import { BuildGatesError, codes } from './diagnostics.js';
+import { BuildGatesError, codes, quoteName } from './diagnostics.js';
 
 const traverse = traverseModule.default ?? traverseModule;
 const asyncHint = 'Config modules are loaded synchronously and cannot use top-level await.';
@@ -305,7 +305,7 @@ function invalid(message, file) {
   });
 }
 
-const quote = name => JSON.stringify(name);
+const quote = quoteName;
 const isPlainObject = value => value !== null && typeof value === 'object'
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 

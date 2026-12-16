@@ -27,6 +27,18 @@ function location({ file, line, column }) {
 }
 
 /**
+ * A name for a message: JSON-quoted, and, unless it is printable ASCII, also
+ * with every other character escaped, so a look-alike such as Cyrillic "а"
+ * in "qа" can be told from "qa" (issue #80).
+ */
+export function quoteName(name) {
+  const quoted = JSON.stringify(name);
+  if (typeof name !== 'string' || /^[\x20-\x7e]*$/.test(quoted)) return quoted;
+  const escaped = quoted.replace(/[^\x20-\x7e]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return `${quoted} (${escaped})`;
+}
+
+/**
  * An error a host must report as a failed build or test run. A compiler error
  * carries every problem found in the module in `diagnostics`; the error's own
  * code, file, and position are those of the first.
