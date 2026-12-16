@@ -201,7 +201,7 @@ export class BuildGatesPlugin {
           return;
         }
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
-          serializeManifest(createManifest(state.resolution, manifest))));
+          serializeManifest(createManifest(state.resolution, { ...manifest, cwd: compiler.context }))));
       });
     });
 
