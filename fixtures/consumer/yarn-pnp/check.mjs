@@ -85,7 +85,8 @@ async function prepare() {
       },
     }));
   }
-  run([yarn, 'install']);
+  // Yarn makes installs immutable on CI; this one writes a new lockfile.
+  run([yarn, 'install', '--no-immutable']);
   // Plug'n'Play: a .pnp.cjs at the root, and no node_modules in the project.
   // Yarn unpacks packages with native binaries under .yarn/unplugged.
   const entries = await readdir(root, { recursive: true });
