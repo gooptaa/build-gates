@@ -80,5 +80,8 @@ on, and how each undocumented dependency is protected, is listed in
   runs, with the build's privileges.
 - The compiler makes no network requests and collects no telemetry.
 
+[What Build Gates guarantees](guide/guarantees.md) applies these to each
+check, and lists what Build Gates relies on hosts, task runners, and users for.
+
 See the [roadmap](roadmap.md) for what comes next and the
 [compatibility record](compatibility.md) for the support matrix.

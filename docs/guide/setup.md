@@ -215,6 +215,15 @@ persistent cache by the target and the config's value, and adds the config file 
 dependencies, so a config that reads an environment variable or a file is keyed by what it
 returns. Do not add the loader yourself.
 
+Each target gets its own persistent cache: the plugin appends the target to
+`cache.name`, with `-build-gates-E3` for E3, so switching between targets
+reuses each one's modules. A `cacheLocation` you set yourself stays one cache.
+It is still keyed by the target, so it is never wrong, but every change of
+target rebuilds every module. Leave it unset, or set `cacheDirectory` instead.
+Builds that run at the same time, such as one job per target in CI, should
+use a separate `cacheDirectory` each: concurrent builds in one cache
+directory have hung Webpack and crashed Rspack, with or without Build Gates.
+
 ## Rspack
 
 Rspack 2.2 and later run the Webpack plugin:
@@ -234,7 +243,9 @@ export default (env = {}) => ({
 `rspack build --env=target=E3` builds E3; Rspack's CLI rejects
 `--env target=E3`. The plugin keys the persistent cache by the target and the
 config's value, and adds the config file to its build dependencies, so a build
-never reuses modules compiled for another target or config. See [examples/rspack](../../examples/rspack/README.md).
+never reuses modules compiled for another target or config. As with Webpack,
+each target gets its own cache under `cache.storage.directory`, unless you set
+`cache.storage.location`; give concurrent builds a directory each. See [examples/rspack](../../examples/rspack/README.md).
 
 ## Rollup
 
@@ -383,5 +394,5 @@ The manifest contains no timestamps, so the same build produces the same file.
 `build-gates/eslint` reports the same problems in your editor, and gates that
 can never be true. See [the ESLint plugin](eslint.md).
 
-Next: [what Build Gates does to your code](semantics.md), and
-[errors](errors.md).
+Next: [what Build Gates does to your code](semantics.md),
+[errors](errors.md), and [what Build Gates guarantees](guarantees.md).

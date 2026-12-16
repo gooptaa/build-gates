@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -23,6 +25,12 @@ const isBuildGatesError = error => /^BG\d{3}$/.test(String(error?.error?.code ??
 function normalizesToObjects(version) {
   const [major, minor] = String(version ?? '').split('.').map(Number);
   return major > 5 || (major === 5 && minor >= 111);
+}
+
+/** A cache name segment for a target: the name itself when it is safe in a path, otherwise a digest. */
+function cacheSegment(target) {
+  return /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/.test(target) ? target
+    : `x${createHash('sha256').update(target).digest('hex').slice(0, 16)}`;
 }
 
 /**
@@ -129,6 +137,27 @@ export class BuildGatesPlugin {
     if (cache && cache.type === 'persistent') {
       cache.version = JSON.stringify([cache.version || null, 'build-gates', coreVersion, selected(), digest]);
       if (configFile) cache.buildDependencies = [...(cache.buildDependencies ?? []), configFile];
+    }
+
+    // One cache per target (issue #69). Both hosts keep one version in each
+    // cache location and discard the whole cache when the version changes, so
+    // alternating targets in one location rebuilt every module. Both fill in
+    // the cache's name, and its location as the cache directory joined with
+    // that name, after plugins are applied and before afterEnvironment, which
+    // neither documents (ADR 0015); so the plugin renames the cache there. A
+    // location the project sets is its own: the cache stays correct there,
+    // and rebuilds when the target changes.
+    if (cache?.type === 'filesystem' || cache?.type === 'persistent') {
+      const filesystem = cache.type === 'filesystem';
+      const ownLocation = (filesystem ? cache.cacheLocation : cache.storage?.location) !== undefined;
+      compiler.hooks.afterEnvironment.tap(NAME, () => {
+        const value = selected();
+        const directory = filesystem ? cache.cacheDirectory : cache.storage?.directory;
+        if (ownLocation || value === null || typeof cache.name !== 'string' || typeof directory !== 'string') return;
+        cache.name = `${cache.name}-build-gates-${cacheSegment(value)}`;
+        if (filesystem) cache.cacheLocation = resolve(directory, cache.name);
+        else cache.storage.location = resolve(directory, cache.name);
+      });
     }
 
     const rule = { enforce: 'pre', test, include, exclude, loader };
