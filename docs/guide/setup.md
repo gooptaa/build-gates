@@ -379,5 +379,5 @@ The manifest contains no timestamps, so the same build produces the same file.
 `build-gates/eslint` reports the same problems in your editor, and gates that
 can never be true. See [the ESLint plugin](eslint.md).
 
-Next: [what Build Gates does to your code](semantics.md), and
-[errors](errors.md).
+Next: [what Build Gates does to your code](semantics.md),
+[errors](errors.md), and [what Build Gates guarantees](guarantees.md).
