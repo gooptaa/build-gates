@@ -61,6 +61,7 @@ const tools = {
   Playwright: ['playwright'],
   pnpm: ['pnpm'],
   'Yarn (`@yarnpkg/cli-dist`)': ['@yarnpkg/cli-dist'],
+  Bun: ['bun'],
   Nx: ['nx'],
   Turborepo: ['turbo'],
   '`@module-federation/runtime-tools`, for Rspack Module Federation': ['@module-federation/runtime-tools'],
