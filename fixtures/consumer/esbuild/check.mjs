@@ -457,6 +457,10 @@ async function verifyManifest() {
   await assert.rejects(esbuild.build({ ...options, outdir, write: true,
     plugins: [buildGates({ target: 'E2', manifest: 'index.js' })] }), /\[BG301\][^]*already an output/);
   assert.ok(!(await readFile(join(outdir, 'index.js'), 'utf8')).includes('"tool"'), 'the manifest replaced the bundle');
+  // A source map is an output too, though the manifest does not list it.
+  await assert.rejects(esbuild.build({ ...options, outdir, write: true, sourcemap: true,
+    plugins: [buildGates({ target: 'E2', manifest: 'index.js.map' })] }), /\[BG301\][^]*already an output/);
+  assert.ok(!(await readFile(join(outdir, 'index.js.map'), 'utf8')).includes('"tool"'), 'the manifest replaced the source map');
 
   await assert.rejects(esbuild.build({ ...options, plugins: [buildGates({ target: 'E2', manifest: true })] }),
     /\[BG301\][^]*needs an outdir or outfile/);

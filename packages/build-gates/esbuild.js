@@ -95,7 +95,8 @@ export function buildGates(options = {}) {
         // JavaScript outputs, whatever their extension: esbuild lists exports
         // for those and for their source maps, each named after its output.
         const metaOutputs = result.metafile?.outputs ?? {};
-        const outputs = Object.keys(metaOutputs)
+        const allOutputs = Object.keys(metaOutputs);
+        const outputs = allOutputs
           .filter(output => metaOutputs[output].exports && !(output.endsWith('.map') && output.slice(0, -4) in metaOutputs));
         if (addedMetafile) delete result.metafile;
         const { resolution } = getState();
@@ -130,7 +131,8 @@ export function buildGates(options = {}) {
         if (!manifest || !outputDir()) return undefined;
         const path = resolve(outputDir(), manifest.fileName);
         const taken = new Set([
-          ...outputs.map(output => resolve(context.cwd, output)),
+          // Every output, CSS and source maps included, can collide.
+          ...allOutputs.map(output => resolve(context.cwd, output)),
           ...(result.outputFiles ?? []).map(file => file.path),
         ]);
         if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
