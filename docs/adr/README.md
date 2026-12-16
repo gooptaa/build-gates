@@ -41,3 +41,5 @@ and security boundaries are in the [architecture](../architecture.md).
 - [ADR 0015](0015-host-behavior.md) lists the host behavior each adapter
   relies on, whether the host documents it, and how each undocumented
   dependency is protected.
+- [ADR 0016](0016-compiled-output-provenance.md) proposes how a build detects
+  output compiled ahead of time for another target or config (#61).
