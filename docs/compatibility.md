@@ -649,6 +649,12 @@ CLI loaded it with `require` and accepted it. Both loaders now use
 with that lookup the check fails. Only Webpack and Vite are built under
 Plug'n'Play. The other hosts are not tested with it.
 
+The Webpack app builds with a memory cache. On Node 22.23.5 under
+Plug'n'Play, a Webpack 5.113.0 build with a `filesystem` cache and an ES
+module config crashes on a cold cache with `TypeError: Cannot read properties
+of undefined`, at `require.cache` in Webpack's `FileSystemInfo`, with or
+without Build Gates. Node 22.18.0, 24.11.0, and 24.23.0 build it.
+
 ## Module Federation
 
 `npm run test:federation` builds a host and a remote for Node from

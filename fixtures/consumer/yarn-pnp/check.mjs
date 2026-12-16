@@ -31,8 +31,15 @@ const apps = {
     files: ['src', 'build-gates.config.js', 'webpack.config.js'],
     hosts: ['webpack', 'webpack-cli'],
     type: 'module',
-    control: ['webpack.no-plugin.config.js', [
+    // A memory cache: on Node 22.23.5 under PnP, Webpack's filesystem cache
+    // crashes on a cold cache reading require.cache, with or without Build
+    // Gates (docs/compatibility.md).
+    setup: ['webpack.pnp.config.js', [
       "import config from './webpack.config.js';",
+      "export default env => ({ ...config(env), cache: { type: 'memory' } });",
+    ]],
+    control: ['webpack.no-plugin.config.js', [
+      "import config from './webpack.pnp.config.js';",
       'export default env => ({ ...config(env), plugins: [] });',
     ]],
   },
@@ -70,13 +77,14 @@ async function prepare() {
   await writeFile(join(root, 'yarn.lock'), '');
   // Would reject every app's E0, E1, and E2 calls if the search reached it.
   await writeFile(join(root, 'build-gates.config.js'), configSource(['E3']));
-  for (const [name, { example, files, hosts, type, control: [controlFile, controlSource] }] of Object.entries(apps)) {
+  for (const [name, { example, files, hosts, type, setup, control: [controlFile, controlSource] }] of Object.entries(apps)) {
     const dir = join(root, 'apps', name);
     await mkdir(dir, { recursive: true });
     for (const file of files) {
       await cp(join(repo, 'examples', example, file), join(dir, file), { recursive: true });
     }
     await writeFile(join(dir, controlFile), controlSource.join('\n'));
+    if (setup) await writeFile(join(dir, setup[0]), setup[1].join('\n'));
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       name, private: true, ...(type ? { type } : {}),
       devDependencies: {
@@ -103,7 +111,7 @@ async function prepare() {
 
 async function verifyWeb() {
   for (const target of ['E2', 'E3']) {
-    yarnIn('web', ['exec', 'webpack', '--env', `target=${target}`]);
+    yarnIn('web', ['exec', 'webpack', '--config', 'webpack.pnp.config.js', '--env', `target=${target}`]);
     const bundle = join(root, 'apps/web/dist/main.cjs');
     await verifySource(await readFile(bundle, 'utf8'), target);
     assert.equal(run([bundle]).stdout, expectedOutput(target));
@@ -112,7 +120,7 @@ async function verifyWeb() {
   const none = join(root, 'apps/web/out-none');
   yarnIn('web', ['exec', 'webpack', '--config', 'webpack.no-plugin.config.js', '--env', 'target=E3',
     '--output-path', none], { fails: resolutionError });
-  yarnIn('web', ['exec', 'webpack', '--output-path', none], { fails: /\[BG001\]/ });
+  yarnIn('web', ['exec', 'webpack', '--config', 'webpack.pnp.config.js', '--output-path', none], { fails: /\[BG001\]/ });
   await assertMissing(none);
   console.log('Yarn PnP: the Webpack app built E2 and E3 with its own config; without the plugin or a target it failed without output');
 }
