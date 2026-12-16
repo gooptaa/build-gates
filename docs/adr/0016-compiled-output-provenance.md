@@ -148,7 +148,15 @@ for its own target.
 - **Which modules a build compiled.** A manifest has a stamp only when the
   build compiled a module, or bundled one that another build compiled for the
   same target and config, so the record survives a rebundle even when a
-  minifier dropped the library's comments. Rollup, Vite, Webpack, and Rspack see that from
+  minifier dropped the library's comments. That a build compiled a module is
+  recorded apart from the comment, which a later loader or plugin may remove
+  (`ts-loader` with `removeComments`, Babel with `comments: false`): Webpack
+  and Rspack in the module's `buildInfo`, which their persistent caches keep,
+  and Rollup and Vite in the module's `meta`.
+- **Only comments.** The comment's text in a string, a template, or a JSON
+  module is not a stamp. A module with the text is parsed to find its
+  comments; code no parser variant reads counts the text only on a line of
+  its own, as the compiler writes it. Rollup, Vite, Webpack, and Rspack see that from
   the stamp comment in the code their module hook reads, which also covers
   modules a cache restored; esbuild counts its own `onLoad` results.
 - **The hooks.** Webpack and Rspack check in `finishModules`, with each

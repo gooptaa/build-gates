@@ -4,6 +4,8 @@
 // bundles that output compares the stamp with its own and fails on a
 // mismatch.
 import { createHash } from 'node:crypto';
+
+import { parse } from '@babel/parser';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -25,12 +27,33 @@ export function targetStamp({ target, configDigest }) {
 /** The legal comment the compiler appends to a module it compiled. */
 export const stampComment = stamp => `/*! build-gates ${stamp} */`;
 
-const commentPattern = /\/\*! build-gates (bg1:[0-9a-f]{16}) \*\//g;
+const commentText = /^! build-gates (bg1:[0-9a-f]{16}) $/;
+const onItsOwnLine = /^[ \t]*\/\*! build-gates (bg1:[0-9a-f]{16}) \*\/[ \t]*$/gm;
+const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
 
-/** The stamps in a module's code, from the comments Build Gates appended. */
+/**
+ * The stamps in a module's code, from the comments Build Gates appended: only
+ * comments, so the same text in a string or a template is not a stamp. The
+ * code is parsed only when the text appears, which is rare. Code that no
+ * variant parses, such as JSON, counts a stamp only on a line of its own, as
+ * the compiler writes it.
+ */
 export function stampsIn(code) {
   if (typeof code !== 'string' || !code.includes('/*! build-gates bg1:')) return [];
-  return [...code.matchAll(commentPattern)].map(match => match[1]);
+  for (const plugins of parseVariants) {
+    let ast;
+    try {
+      ast = parse(code, {
+        sourceType: 'unambiguous', plugins, errorRecovery: true,
+        allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true,
+      });
+    } catch {
+      continue;
+    }
+    return ast.comments.filter(comment => comment.type === 'CommentBlock')
+      .map(comment => commentText.exec(comment.value)?.[1]).filter(Boolean);
+  }
+  return [...code.matchAll(onItsOwnLine)].map(match => match[1]);
 }
 
 /** Whether a parsed manifest records compiled outputs with a stamp. */

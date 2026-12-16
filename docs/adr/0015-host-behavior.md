@@ -49,6 +49,7 @@ the manifest, are recorded but not otherwise protected.
 
 | Reliance | Status | Load-bearing | Protection |
 | --- | --- | --- | --- |
+| The loader context's `_module.buildInfo` is the module's, writable from a loader, and kept by the persistent caches, to record that Build Gates compiled the module when a later loader removes its stamp comment (#61) | Undocumented: `_module` is deprecated in Webpack's loader API; Rspack exposes it too | Yes: otherwise such a build's manifest has no stamp | A probe on Webpack 5.113 and Rspack 2.3.7, cold and warm cache; the contract's strip cases on both hosts |
 | `compilation.hooks.finishModules`, and each module's `resource` and `originalSource()`, the source after its loaders, to check every bundled module's provenance (#61). Webpack documents the hook; `originalSource()` is in both hosts' module API and types but not their guides | Hook documented; `originalSource()` typed, not described | Yes: a library compiled for another target must fail with `BG302` | The contract's provenance cases fail on both hosts if the check sees no module |
 | `PROCESS_ASSETS_STAGE_REPORT`, after the hosts settle output names, to list the outputs in the manifest | Documented by both | Yes: a manifest that lists a stale name records no output a later build can find | Contract manifest cases on both hosts |
 | `beforeRun`, `watchRun`, `thisCompilation`, `compilation`, `shouldEmit`, and `processAssets` at `PROCESS_ASSETS_STAGE_ADDITIONAL` | Documented by both | Yes | Every Webpack and Rspack check |

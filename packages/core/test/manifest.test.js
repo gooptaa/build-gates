@@ -136,6 +136,14 @@ describe('provenance (ADR 0016)', () => {
     assert.equal(stamped.map.mappings.replace(/;+$/, ''), plain.map.mappings.replace(/;+$/, ''));
     assert.deepEqual(stampsIn(stamped.code), [stamp]);
     assert.deepEqual(stampsIn(plain.code), []);
+    // Only comments carry a stamp: the same text in a string, a template, or
+    // a JSON module does not.
+    const text = stampComment('bg1:0000000000000000');
+    assert.deepEqual(stampsIn(`export const a = ${JSON.stringify(text)};`), []);
+    assert.deepEqual(stampsIn(`export const a = \`\n${text}\n\`;`), []);
+    assert.deepEqual(stampsIn(`{ "example": ${JSON.stringify(text)} }`), []);
+    assert.deepEqual(stampsIn(`const a = <div>{1}</div>;\n${text}\n`), ['bg1:0000000000000000']);
+    assert.deepEqual(stampsIn(`const a = <T,>(x: T) => x;\n${text}\n`), ['bg1:0000000000000000']);
   });
 
   test('flags a module stamped for another target, by comment or by the manifest beside it', () => {

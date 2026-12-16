@@ -467,7 +467,10 @@ no module of its own, also for the library without its comment, so a later
 build of that output can still tell. Without the plugin, the E3 build ships the library's E2 code,
 which is the gap the check closes. The Vite profile is an SSR build, which
 leaves `node_modules` packages external, so it bundles the installed library
-with `ssr.noExternal`; an external dependency is never checked.
+with `ssr.noExternal`; an external dependency is never checked. Webpack,
+Rspack, Rollup, and Vite also build the library with a later step that
+removes the stamp comments, and the manifest still records the stamp; and a
+module whose string holds the comment's text builds and runs on every host.
 
 Findings from adding these profiles:
 

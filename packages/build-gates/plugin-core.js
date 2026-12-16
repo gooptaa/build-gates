@@ -219,7 +219,9 @@ export function createPlugin(options, { name, host }) {
       if (state.error) this.error(state.error);
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
-      provenance = { check: createProvenanceCheck(state.resolution), compiledAny: false };
+      provenance = {
+        check: createProvenanceCheck(state.resolution), stamp: stampOf(state.resolution), compiledAny: false,
+      };
     },
 
     // Every module the build bundles, its own and node_modules alike: fail
@@ -228,6 +230,10 @@ export function createPlugin(options, { name, host }) {
     // cached modules too; Vite's dev server does not call it.
     moduleParsed(info) {
       if (!provenance || info.id.startsWith('\0') || typeof info.code !== 'string') return;
+      // Compiled by this build, whatever later plugins did to the comment.
+      if (provenance.stamp !== undefined && info.meta?.buildGates?.stamp === provenance.stamp) {
+        provenance.compiledAny = true;
+      }
       const file = info.id.split('?', 1)[0];
       if (!isAbsolute(file)) return;
       const result = provenance.check(file, info.code);
@@ -273,7 +279,12 @@ export function createPlugin(options, { name, host }) {
       // null: a module that only mentions the specifier and that Build Gates
       // cannot parse is left to the host and later plugins (#70).
       if (!result) return null;
-      return { code: result.code, map: result.map, meta: { buildGates: { cacheKey: cacheKeyOf(state.resolution) } } };
+      // The stamp in meta records that this build compiled the module, for
+      // the manifest (ADR 0016): a later plugin may remove the comment.
+      return {
+        code: result.code, map: result.map,
+        meta: { buildGates: { cacheKey: cacheKeyOf(state.resolution), stamp: stampOf(state.resolution) } },
+      };
     },
 
     // Rollup's cache option reuses transformed modules across builds. Never

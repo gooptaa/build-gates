@@ -230,7 +230,10 @@ export class BuildGatesPlugin {
       compilation.hooks.finishModules.tap(NAME, modules => {
         if (!state.resolution) return;
         const check = createProvenanceCheck(state.resolution);
+        const own = targetStamp(state.resolution);
         for (const module of modules) {
+          // Compiled by this build, whatever later loaders did to the comment.
+          if (module.buildInfo?.buildGatesStamp === own) compiledAny = true;
           const file = typeof module.resource === 'string' ? module.resource.split('?', 1)[0] : undefined;
           if (!file || !isAbsolute(file)) continue;
           const code = module.originalSource?.()?.source?.();

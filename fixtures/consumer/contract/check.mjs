@@ -43,8 +43,12 @@ async function prepare() {
   });
   await cp(join(here, 'src'), join(root, 'src'), { recursive: true });
   await cp(join(here, 'tsconfig.json'), join(root, 'tsconfig.json'));
-  await writeFile(join(root, 'vite.config.js'),
-    "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates()] };\n");
+  // A later step that removes comments, as ts-loader with removeComments or
+  // Babel with comments: false does (CONTRACT_STRIP for Vite).
+  await writeFile(join(root, 'strip-loader.cjs'), `module.exports = ${stripSource};\n`);
+  await writeFile(join(root, 'vite.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
+    `const strip = ${stripSource};\n` +
+    "export default { plugins: [buildGates(), ...(process.env.CONTRACT_STRIP ? [{ name: 'strip', transform: code => strip(code) }] : [])] };\n");
   await writeFile(join(root, 'vite.no-plugin.config.js'), 'export default { plugins: [] };\n');
   // The vite host passes the manifest option in CONTRACT_MANIFEST.
   await writeFile(join(root, 'vite.manifest.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
@@ -68,9 +72,12 @@ async function prepare() {
 // `manifest` passes the adapter's manifest option.
 
 const usesTypeScript = entry => /\.(tsx?|jsx)$/.test(entry);
+const strip = code => code.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g, '');
+const stripSource = String(strip);
+const stripRules = strip => (strip ? [{ test: /\.js$/, loader: join(root, 'strip-loader.cjs') }] : []);
 
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable, manifest }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest, strip }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
       output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
@@ -83,6 +90,7 @@ const hosts = {
           // infers the module type from the code, so a compiled module that
           // lost its module syntax would run in sloppy mode.
           { test: /\.js$/, type: 'javascript/auto' },
+          ...stripRules(strip),
         ],
       },
       plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
@@ -96,7 +104,7 @@ const hosts = {
 
   // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
   // TypeScript and JSX, as an Rspack project usually does.
-  async rspack({ entry, target, adapter, outDir, readable, manifest }) {
+  async rspack({ entry, target, adapter, outDir, readable, manifest, strip }) {
     const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
     const compiler = rspack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
@@ -107,6 +115,7 @@ const hosts = {
           { test: /\.tsx?$/, ...swc({ syntax: 'typescript', tsx: true }) },
           { test: /\.jsx$/, ...swc({ syntax: 'ecmascript', jsx: true }) },
           { test: /\.js$/, type: 'javascript/auto' },
+          ...stripRules(strip),
         ],
       },
       plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
@@ -118,7 +127,7 @@ const hosts = {
     return join(outDir, 'main.cjs');
   },
 
-  async rollup({ entry, target, adapter, outDir, manifest, packages }) {
+  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments }) {
     const file = join(outDir, 'main.js');
     const bundle = await rollup({
       input: join(root, entry),
@@ -126,6 +135,7 @@ const hosts = {
         ...(adapter ? [plugins.rollup.buildGates({ target, manifest })] : []),
         // Only the provenance cases import an installed package.
         ...(packages ? [nodeResolve()] : []),
+        ...(stripComments ? [{ name: 'strip', transform: strip }] : []),
         ...(usesTypeScript(entry)
           ? [typescript({ tsconfig: join(root, 'tsconfig.json'), include: ['**/*.ts', '**/*.tsx', '**/*.jsx'], outDir, noEmitOnError: true })]
           : []),
@@ -152,9 +162,10 @@ const hosts = {
 
   // A Vite SSR build, which runs in Node. Vite reads the target from the
   // environment.
-  async vite({ entry, target, adapter, outDir, manifest }) {
+  async vite({ entry, target, adapter, outDir, manifest, strip }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
+    if (strip) process.env.CONTRACT_STRIP = '1';
     process.env.CONTRACT_MANIFEST = JSON.stringify(manifest ?? null);
     try {
       await viteBuild({
@@ -173,6 +184,7 @@ const hosts = {
     } finally {
       delete process.env.BUILD_GATES_TARGET;
       delete process.env.CONTRACT_MANIFEST;
+      delete process.env.CONTRACT_STRIP;
     }
     return join(outDir, 'main.js');
   },
@@ -341,6 +353,8 @@ async function prepareLibrary() {
   await writeFile(join(installed, 'package.json'),
     JSON.stringify({ name: '@acme/lib', version: '1.0.0', type: 'module', exports: './main.js' }));
 
+  await writeFile(join(root, 'src/stamp-in-string.js'),
+    "export const example = '/*! build-gates bg1:0000000000000000 */';\nconsole.log(example);\n");
   for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'],
     ['manifest-only', '../lib/manifest-only/main.js'], ['installed', '@acme/lib']]) {
     await writeFile(join(root, `src/uses-lib-${name}.js`),
@@ -369,6 +383,24 @@ async function verifyProvenance(host) {
     await hosts[host]({ entry: `src/uses-lib-${name}.js`, target: 'E2', adapter: true, readable: true, packages: true, outDir });
     const rebundled = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
     assert.match(rebundled.stamp ?? '', /^bg1:/, `${host}: a rebundle of the ${name} library lost its stamp`);
+  }
+
+  // A build whose later step removes the stamp comments still records that it
+  // compiled a module: its manifest has the stamp and lists its output.
+  // esbuild runs one onLoad per file, so nothing runs after Build Gates.
+  if (host !== 'esbuild') {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const file = await hosts[host]({ entry: 'lib/src/index.js', target: 'E2', adapter: true, readable: true, strip: true, outDir });
+    assert.doesNotMatch(await readFile(file, 'utf8'), /build-gates bg1:/, `${host}: the strip step left the comment`);
+    const stripped = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.match(stripped.stamp ?? '', /^bg1:/, `${host}: a build whose comments were removed lost its stamp`);
+  }
+
+  // A module that only contains the comment's text in a string is not stamped.
+  {
+    const outDir = join(root, 'out', `${outputs++}`);
+    const file = await hosts[host]({ entry: 'src/stamp-in-string.js', target: 'E3', adapter: true, readable: true, outDir });
+    assert.equal(run([file]).stdout, '/*! build-gates bg1:0000000000000000 */', `${host}: a stamp-shaped string`);
   }
 
   // Without the plugin, nothing checks: the library's E2 code ships in an E3
