@@ -2,7 +2,7 @@
 // package into a copy of examples/esbuild and drives its build script, the
 // context().rebuild() API, and watch mode.
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -350,6 +350,74 @@ async function verifyWatch() {
   console.log('esbuild watch: config edits (BG102, BG003) and deletion (BG004) failed rebuilds without output; fixing recovered; an edit to a file the config imports rebuilt; a plain entry watches the config; a first build without a target failed with BG001');
 }
 
+/**
+ * Syntax esbuild builds that Build Gates parsed only on request (#70): TC39
+ * decorators and import attributes in their older assert form, in modules
+ * that use env(), and a module that only mentions the specifier in a comment.
+ */
+async function verifySyntax() {
+  const dir = join(root, 'syntax');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'data.json'), '{ "label": "from json" }\n');
+  await writeFile(join(dir, 'panel.js'), [
+    '// Feature flags come from build-gates/compile-time in other modules.',
+    'function dec(value) { return value; }',
+    '@dec class Panel {}',
+    'export const panel = new Panel();',
+  ].join('\n'));
+  await writeFile(join(dir, 'main.js'), [
+    "import { env } from 'build-gates/compile-time';",
+    "import data from './data.json' assert { type: 'json' };",
+    "import { panel } from './panel.js';",
+    'function dec(value) { return value; }',
+    "@dec class Gate { on = env('E3') ? 'E3 on' : 'E3 off'; }",
+    'console.log(new Gate().on, data.label, typeof panel);',
+  ].join('\n'));
+  for (const target of ['E2', 'E3']) {
+    const outfile = join(root, 'out', `syntax-${outputs++}.mjs`);
+    await esbuild.build({
+      absWorkingDir: root, entryPoints: [join(dir, 'main.js')], outfile, bundle: true, platform: 'node', format: 'esm',
+      // Node does not run decorators yet, so esbuild lowers them.
+      target: 'es2022', logLevel: 'silent', plugins: [buildGates({ target })],
+    });
+    assert.equal(run([outfile]).stdout, `${target === 'E3' ? 'E3 on' : 'E3 off'} from json object`);
+  }
+  // A module Build Gates cannot parse, here for `import defer`, that only
+  // mentions the specifier is esbuild's to load.
+  await writeFile(join(dir, 'deferred.js'), [
+    '// Feature flags come from build-gates/compile-time in other modules.',
+    "import defer * as later from './later.js';",
+    'export const read = () => later.value;',
+  ].join('\n'));
+  const deferred = await esbuild.build({
+    absWorkingDir: root, entryPoints: [join(dir, 'deferred.js')], bundle: true, write: false, format: 'esm',
+    external: ['./later.js'], logLevel: 'silent', plugins: [buildGates({ target: 'E3' })],
+  });
+  assert.match(deferred.outputFiles[0].text, /import defer \* as later from "\.\/later\.js"/);
+
+  // A specifier written with an escape is compiled too (#65).
+  await writeFile(join(dir, 'escaped.js'),
+    "import { env } from 'build\\x2dgates/compile\\u{2d}time';\nconsole.log(env('E3') ? 'E3 on' : 'E3 off');\n");
+  const escaped = join(root, 'out', `syntax-${outputs++}.mjs`);
+  await esbuild.build({
+    absWorkingDir: root, entryPoints: [join(dir, 'escaped.js')], outfile: escaped, bundle: true, platform: 'node',
+    format: 'esm', logLevel: 'silent', plugins: [buildGates({ target: 'E3' })],
+  });
+  assert.equal(run([escaped]).stdout, 'E3 on');
+
+  // Without the plugin, the compile-time import fails resolution and nothing
+  // is written, also for the escaped spelling.
+  for (const entry of ['main.js', 'escaped.js']) {
+    const bare = join(root, 'out', `syntax-${outputs++}.mjs`);
+    await assert.rejects(esbuild.build({
+      absWorkingDir: root, entryPoints: [join(dir, entry)], outfile: bare, bundle: true, platform: 'node',
+      format: 'esm', target: 'es2022', logLevel: 'silent',
+    }), resolutionError, entry);
+    await assertMissing(bare);
+  }
+  console.log('esbuild: TC39 decorators and assert import attributes compiled, a decorated module that only mentions the specifier in a comment built, a module Build Gates cannot parse that only mentions it was left to esbuild, a specifier written with escapes compiled, and without the plugin the build failed');
+}
+
 /** BG102 for a name with a look-alike character shows it escaped (#80), as the issue's repro builds it. */
 async function verifyLookAlike() {
   const file = join(root, 'src/look-alike.js');
@@ -420,6 +488,7 @@ try {
   await prepare();
   await verifyCli();
   await verifyManifest();
+  await verifySyntax();
   await verifyLookAlike();
   await verifySourceMap();
   process.chdir(root);

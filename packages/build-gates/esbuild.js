@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, serializeManifest, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, mentionsSpecifier, serializeManifest, transform,
 } from '#core';
 
 import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
@@ -143,13 +143,16 @@ export function buildGates(options = {}) {
         if (!include(path) || exclude(path)) return undefined;
         const source = await readFile(path, 'utf8');
         // Leave every other file to esbuild and later plugins.
-        if (!source.includes(COMPILE_TIME_SPECIFIER)) return undefined;
+        if (!mentionsSpecifier(source)) return undefined;
 
         // onStart resolved the config for this build.
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error), watchFiles: watchFiles() };
         try {
           const result = transform(source, { filename: path, resolution });
+          // null: a module that only mentions the specifier and that Build
+          // Gates cannot parse is esbuild's to load (#70).
+          if (!result) return undefined;
           return {
             contents: result.code + (result.map ? inlineMap(result.map) : ''),
             loader: loaders[extname(path).toLowerCase()],

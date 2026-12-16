@@ -2,7 +2,7 @@
 // package into a copy of examples/vite and drives `vite build` and the dev
 // server.
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -350,6 +350,59 @@ async function verifySessionFingerprint() {
   console.log('vite plugin session: a file the config imported and changed while loading made the session reload');
 }
 
+/**
+ * Syntax Vite builds that Build Gates parsed only on request (#70): a
+ * TypeScript 5 standard decorator with an auto-accessor, and import
+ * attributes in their older assert form. Node cannot run decorators yet, so
+ * the output is read, not run.
+ */
+async function verifySyntax() {
+  const dir = join(root, 'syntax');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'data.json'), '{ "label": "from json" }\n');
+  await writeFile(join(dir, 'main.ts'), [
+    "import { env } from 'build-gates/compile-time';",
+    "import data from './data.json' assert { type: 'json' };",
+    'function dec<T>(value: T): T { return value; }',
+    "export class Gate { @dec accessor on = env('E3') ? 'E3 on' : 'E3 off'; }",
+    'export const label: string = data.label;',
+  ].join('\n'));
+  const viteSyntaxBuild = async (configFile, outDir) => {
+    process.env.BUILD_GATES_TARGET = 'E3';
+    try {
+      await viteBuild({
+        root, configFile: join(root, configFile), logLevel: 'silent',
+        build: { rollupOptions: { input: join(dir, 'main.ts') }, outDir, emptyOutDir: true, minify: false },
+      });
+    } finally {
+      delete process.env.BUILD_GATES_TARGET;
+    }
+  };
+  const outDir = join(root, 'out', String(outputs++));
+  await viteSyntaxBuild('vite.config.js', outDir);
+  const files = await readdir(join(outDir, 'assets'));
+  const code = (await Promise.all(files.filter(name => name.endsWith('.js'))
+    .map(name => readFile(join(outDir, 'assets', name), 'utf8')))).join('\n');
+  assert.match(code, /"E3 on"/);
+  assert.doesNotMatch(code, /build-gates\/compile-time|env\(/);
+
+  // Without the plugin, the compile-time import fails resolution and nothing is written.
+  const bare = join(root, 'out', String(outputs++));
+  await assert.rejects(viteSyntaxBuild('vite.no-plugin.config.js', bare), resolutionError);
+  await assertMissing(bare);
+
+  // A module Build Gates cannot parse, here for `import defer`, that only
+  // mentions the specifier is left to Vite and later plugins.
+  const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
+  const plugin = buildGates({ target: 'E3' });
+  const context = { addWatchFile() {}, warn() {}, error(error) { throw error; } };
+  plugin.configResolved({ root, plugins: [plugin] });
+  await plugin.buildStart.call(context, { plugins: [plugin] });
+  const deferred = "// flags come from build-gates/compile-time\nimport defer * as later from './later.js';\n";
+  assert.equal(await plugin.transform.call(context, deferred, join(dir, 'deferred.js')), null);
+  console.log('vite build: a TypeScript accessor decorator and assert import attributes compiled, without the plugin the build failed, and the plugin left a module it cannot parse that only mentions the specifier');
+}
+
 /** The plugin added twice, as a shared preset and an app config can (#77). */
 async function verifyTwice() {
   await writeFile(join(root, 'vite.twice.config.js'), [
@@ -369,6 +422,7 @@ try {
   await verifyBuildSourceMap();
   await verifySessionFingerprint();
   await verifyTwice();
+  await verifySyntax();
   await verifyDevServer();
   await verifyBuildWatch();
 } finally {

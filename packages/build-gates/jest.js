@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  COMPILE_TIME_SPECIFIER, coreVersion, referencesCompileTime, transform,
+  coreVersion, mentionsSpecifier, referencesCompileTime, transform,
 } from '#core';
 
 import { createSession } from './plugin-core.js';
@@ -75,7 +75,7 @@ export async function createTransformer(options) {
   }
   const downstream = await loadTransformer(name, transformerOptions);
 
-  const uses = source => source.includes(COMPILE_TIME_SPECIFIER);
+  const uses = mentionsSpecifier;
   // Jest passes this transformer's options; the downstream gets its own.
   const forward = jestOptions => ({ ...jestOptions, transformerConfig: transformerOptions });
 
@@ -87,7 +87,10 @@ export async function createTransformer(options) {
       if (referencesCompileTime(source, filename)) throw error;
       return source;
     }
-    return withInlineMap(transform(source, { filename, resolution }));
+    const result = transform(source, { filename, resolution });
+    // null: a module that only mentions the specifier and that Build Gates
+    // cannot parse is passed on unchanged (#70).
+    return result ? withInlineMap(result) : source;
   }
 
   // The default key Jest builds for a transformer without getCacheKey.

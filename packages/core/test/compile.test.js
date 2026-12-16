@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { parse } from '@babel/parser';
 
-import { BuildGatesError, referencesCompileTime, transform, validateConfig } from '../src/index.js';
+import { BuildGatesError, mentionsSpecifier, referencesCompileTime, transform, validateConfig } from '../src/index.js';
 
 const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3', 'prod-eu', 'PROD'] });
 const IMPORT = "import { env } from 'build-gates/compile-time';\n";
@@ -207,9 +207,47 @@ describe('transform: predicate replacement', () => {
       '@sealed class A { m = true; }');
   });
 
-  test('passes through a module that only mentions the specifier in comments or strings', () => {
-    const source = "// see build-gates/compile-time\nexport const s = 'build-gates/compile-time';";
-    assert.equal(compile(source).code, source);
+  test('leaves a module that only mentions the specifier in comments or strings to the host (#72)', () => {
+    for (const source of [
+      "// see build-gates/compile-time\nexport const s = 'build-gates/compile-time';",
+      "console.log('build-gates/compile-time', `build-gates/compile-time`);",
+    ]) {
+      assert.equal(compile(source), null, source);
+    }
+  });
+
+  test('compiles a specifier written with escapes (#65)', () => {
+    const B = '\\';
+    for (const spelling of [
+      `build${B}u002dgates/compile-time`, `build${B}x2Dgates/compile${B}u{00002d}time`,
+      `build-gates${B}/compile-time`, `build${B}-gates/compile-time`, `bui${B}\nld-gates/compile-time`,
+    ]) {
+      const source = `import { env } from '${spelling}';\nlog(env('E3'), env('E2'));`;
+      assert.equal(mentionsSpecifier(source), true, spelling);
+      assert.equal(referencesCompileTime(source, 'module.ts'), true, spelling);
+      assert.equal(squash(compile(source).code), 'log(true, false);', spelling);
+    }
+    for (const other of ['BUILD-GATES/COMPILE-TIME', `build${B}x2gates/compile-time`, `build-gates/compile-ti${B}u0045e`]) {
+      assert.equal(mentionsSpecifier(`import x from '${other}';`), false, other);
+    }
+  });
+
+  test('compiles any number of aliases in one traversal (#72)', () => {
+    // A traversal per alias took about 11 seconds for 1,600; one takes well under one.
+    const n = 1600;
+    const names = Array.from({ length: n }, (_, i) => `env as g${i}`).join(', ');
+    const calls = Array.from({ length: n }, (_, i) => `g${i}('${i % 2 ? 'E3' : 'E2'}')`).join(', ');
+    const started = performance.now();
+    const { code } = compile(`import { ${names} } from 'build-gates/compile-time';\nlog(${calls});`);
+    assert.ok(performance.now() - started < 3000, `${n} aliases took ${Math.round(performance.now() - started)} ms`);
+    assert.equal(squash(code), `log(${Array.from({ length: n }, (_, i) => String(i % 2 === 1)).join(', ')});`);
+  });
+
+  test('names too deep a nesting instead of a syntax error (#72)', () => {
+    let expression = '0';
+    for (let i = 0; i < 20000; i++) expression = `(env('E3') ? ${expression} : 0)`;
+    assert.throws(() => compile(`${IMPORT}export const v = ${expression};`), error => error.code === 'BG104'
+      && /nests expressions too deeply[^]*call stack ran out[^]*Split the deepest expression/.test(error.message));
   });
 
   test('rejects a target outside the configured environments', () => {
@@ -348,6 +386,42 @@ describe('transform: diagnostics', () => {
     assert.match(error.message, /\n {2}\[BG101\] .*\(module\.ts:3:11\)\n {2}\[BG103\] /);
   });
 
+  test('parses the syntax the hosts build (#70)', () => {
+    const cases = [
+      // TypeScript 5 standard decorators with an auto-accessor, and legacy parameter decorators.
+      ['a.ts', `${IMPORT}class A { @dec accessor x = env('E3'); }`, "class A { @dec accessor x = true; }"],
+      ['a.ts', `${IMPORT}class A { constructor(@Inject() x: string) { log(env('E3')); } }`,
+        "class A { constructor(@Inject() x: string) { log(true); } }"],
+      ['a.tsx', `${IMPORT}class A { @dec accessor x = <i>{env('E2')}</i>; }`, 'class A { @dec accessor x = <i>{false}</i>; }'],
+      // TC39 decorators in JavaScript.
+      ['a.js', `${IMPORT}@dec class Panel { on = env('E3'); }`, '@dec class Panel { on = true; }'],
+      ['a.mjs', `${IMPORT}class P { @dec accessor on = env('E3'); }`, 'class P { @dec accessor on = true; }'],
+      // Import attributes, in the older assert form as well.
+      ['a.js', `${IMPORT}import data from './a.json' assert { type: 'json' };\nlog(env('E3'), data);`,
+        "import data from './a.json' assert { type: 'json' }; log(true, data);"],
+      ['a.ts', `${IMPORT}import data from './a.json' with { type: 'json' };\nlog(env('E3'), data);`,
+        "import data from './a.json' with { type: 'json' }; log(true, data);"],
+    ];
+    for (const [filename, source, expected] of cases) {
+      assert.equal(squash(compile(source, { filename }).code), expected, `${filename}: ${source}`);
+    }
+  });
+
+  test('rewrites assert only in import attributes, not in strings (#70)', () => {
+    const name = "from 'x' assert {";
+    const withNames = validateConfig({ environments: [name, "from 'x' with   {"] });
+    const source = `${IMPORT}import d from './a.json' assert { type: 'json' };\nlog(env("${name}"), d);`;
+    const { code } = transform(source, { filename: 'a.js', resolution: { config: withNames, target: name } });
+    assert.equal(squash(code), "import d from './a.json' assert { type: 'json' }; log(true, d);");
+  });
+
+  test('leaves a module it cannot parse alone if it only mentions the specifier (#70)', () => {
+    const source = '// Feature flags come from build-gates/compile-time in other modules.\nconst = ;';
+    assert.equal(compile(source, { filename: 'a.js' }), null);
+    // Quoted, it may be an import, so the parse failure is reported.
+    assert.equal(diagnostics("// see 'build-gates/compile-time'\nconst = ;", { filename: 'a.js' }).code, 'BG104');
+  });
+
   test('reports parse failures and unsupported extensions with BG104', () => {
     const parseError = diagnostics(`${IMPORT}const = ;`);
     assert.equal(parseError.code, 'BG104');
@@ -410,7 +484,10 @@ describe('referencesCompileTime', () => {
     assert.equal(refers('export const a = 1;'), false);
   });
 
-  test('counts a module it cannot parse as a reference', () => {
+  test('counts a module it cannot parse as a reference if it quotes the specifier (#70)', () => {
     assert.equal(refers("import { env } from 'build-gates/compile-time'; const = ;"), true);
+    assert.equal(refers('const x = require("build-gates/compile-time"); const = ;'), true);
+    // Only mentioned in a comment: not a reference, whatever else fails to parse.
+    assert.equal(refers('// flags come from build-gates/compile-time\nconst = ;'), false);
   });
 });
