@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The Webpack and Rspack plugin gives each target its own persistent cache,
+  by appending the target to `cache.name`. Switching targets used to discard
+  the whole cache and rebuild every module, including those that don't use
+  `env()`. A `cacheLocation` or `storage.location` you set stays one cache,
+  correct but rebuilt on each change of target (#69).
 - A new guide page, [what Build Gates guarantees](docs/guide/guarantees.md),
   lists what Build Gates guarantees by itself, what it relies on hosts, task
   runners, and users for, and what each check proves.

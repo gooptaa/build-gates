@@ -83,6 +83,3 @@ These are open issues, listed here until they are fixed:
   installed tools ([#78](https://github.com/gooptaa/build-gates/issues/78),
   [#79](https://github.com/gooptaa/build-gates/issues/79)). npm and pnpm,
   including pnpm's isolated layout, are tested.
-- Building another target discards a Webpack or Rspack persistent cache
-  instead of keeping one per target. The result is correct, but slower
-  ([#69](https://github.com/gooptaa/build-gates/issues/69)).
