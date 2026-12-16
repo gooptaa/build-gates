@@ -14,6 +14,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   form, which the hosts build and Build Gates rejected with `BG104`. A
   module it cannot parse that only mentions the specifier in a comment is now
   left to the host instead of failing the build (#70).
+- Manifests record `configFile`, the config's path relative to the build's
+  working directory, and `report --verify` prints it. `build-gates doctor`
+  warns when the config it found is outside the project's git repository.
+  A project without a config silently used one from a directory above it,
+  and nothing recorded which file (#81).
 - `scan --forbid` now reads every file under the paths, whatever its type,
   including dot directories and `node_modules` (but not `.git`), and `.gz`
   and `.br` files decompressed. It read only scripts, HTML and source maps,

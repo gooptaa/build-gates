@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
@@ -68,6 +68,17 @@ describe('createManifest', () => {
     // A source that agrees adds nothing.
     const agreeing = resolveBuildGates({ cwd: root, options: { target: 'E3' }, env: { BUILD_GATES_TARGET: 'E3' } });
     assert.equal(serializeManifest(createManifest(agreeing)), serializeManifest(createManifest(resolution)));
+  });
+
+  test('records the config path relative to the working directory, in posix form (#81)', () => {
+    const located = { ...resolution, configFile: join(sep, 'work', 'build-gates.config.js') };
+    const manifest = createManifest(located, { cwd: join(sep, 'work', 'projects', 'app') });
+    assert.equal(manifest.configFile, '../../build-gates.config.js');
+    assert.deepEqual(Object.keys(manifest),
+      ['tool', 'schemaVersion', 'target', 'environments', 'configDigest', 'configFile', 'compilerVersion']);
+    assert.equal(createManifest(located, { cwd: join(sep, 'work') }).configFile, 'build-gates.config.js');
+    // Without a working directory, as before.
+    assert.equal(createManifest(located).configFile, undefined);
   });
 
   test('serializes to the same bytes for the same inputs', () => {
