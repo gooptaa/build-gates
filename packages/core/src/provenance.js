@@ -40,8 +40,10 @@ const isStampedManifest = value => value?.tool === 'build-gates' && value.schema
 
 /**
  * A check for each module a build bundles. It returns undefined, `'own'` for
- * a module this build compiled, or a BG302 error for a module compiled for
- * another target or config. A module is from another build when it carries
+ * a module compiled for this build's target and config, by this build or by
+ * one whose manifest or comment records the same stamp, or a BG302 error for
+ * a module compiled for another target or config. A build that bundles an
+ * `'own'` module records its stamp, so that provenance survives a rebundle. A module is from another build when it carries
  * another stamp's comment, or when a `build-gates.json` in its directory or
  * an ancestor, up to the nearest package.json, lists it as an output and
  * records another stamp.
@@ -104,6 +106,6 @@ export function createProvenanceCheck(resolution) {
     const stamps = stampsIn(code);
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
-    return stamps.length > 0 ? 'own' : undefined;
+    return manifest || stamps.length > 0 ? 'own' : undefined;
   };
 }

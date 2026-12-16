@@ -157,6 +157,11 @@ describe('provenance (ADR 0016)', () => {
     const byManifest = fresh(file, 'export {};');
     assert.equal(byManifest?.code, 'BG302');
     assert.match(byManifest.message, /compiled by Build Gates for "E0", as .*build-gates\.json records, but this build is for "E3"/);
+    // A module the manifest lists for this build's own stamp counts as
+    // compiled for it, comment or not, so a rebundle keeps the stamp.
+    writeFileSync(manifestFile, serializeManifest(createManifest(resolution, { stamp, outputs: ['main.js'] })));
+    assert.equal(createProvenanceCheck(resolution)(file, 'export {};'), 'own');
+    writeFileSync(manifestFile, serializeManifest(createManifest(other, { stamp: targetStamp(other), outputs: ['main.js'] })));
     // A module the manifest does not list is not its output.
     assert.equal(fresh(join(lib, 'dist', 'other.js'), 'export {};'), undefined);
     // The search stops at the package's root.

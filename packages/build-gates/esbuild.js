@@ -113,7 +113,10 @@ export function buildGates(options = {}) {
             continue;
           }
           const found = check(file, code);
-          if (found && found !== 'own') mismatched.push(...toMessages(found));
+          // A module compiled for this target elsewhere: record the stamp, so
+          // the provenance survives this bundle.
+          if (found === 'own') compiledAny = true;
+          else if (found) mismatched.push(...toMessages(found));
         }
         if (mismatched.length > 0) return { errors: mismatched };
 

@@ -146,7 +146,9 @@ for its own target.
   would find its last build's manifest above every source file, and fail when
   the target changes. Only the default name, `build-gates.json`, is read.
 - **Which modules a build compiled.** A manifest has a stamp only when the
-  build compiled a module. Rollup, Vite, Webpack, and Rspack see that from
+  build compiled a module, or bundled one that another build compiled for the
+  same target and config, so the record survives a rebundle even when a
+  minifier dropped the library's comments. Rollup, Vite, Webpack, and Rspack see that from
   the stamp comment in the code their module hook reads, which also covers
   modules a cache restored; esbuild counts its own `onLoad` results.
 - **The hooks.** Webpack and Rspack check in `finishModules`, with each

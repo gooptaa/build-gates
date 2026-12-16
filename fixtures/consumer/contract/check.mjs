@@ -329,6 +329,10 @@ async function prepareLibrary() {
 
   await mkdir(join(root, 'lib/comment-only'), { recursive: true });
   await writeFile(join(root, 'lib/comment-only/main.js'), compiled);
+  // Beside its manifest, without the comment, as a minifier leaves it.
+  await mkdir(join(root, 'lib/manifest-only'), { recursive: true });
+  await writeFile(join(root, 'lib/manifest-only/main.js'), compiled.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g, ''));
+  await cp(join(dist, 'build-gates.json'), join(root, 'lib/manifest-only/build-gates.json'));
   await writeFile(join(root, 'lib/package.json'), JSON.stringify({ name: 'lib', private: true, type: 'module' }));
 
   const installed = join(root, 'node_modules/@acme/lib');
@@ -337,7 +341,8 @@ async function prepareLibrary() {
   await writeFile(join(installed, 'package.json'),
     JSON.stringify({ name: '@acme/lib', version: '1.0.0', type: 'module', exports: './main.js' }));
 
-  for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'], ['installed', '@acme/lib']]) {
+  for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'],
+    ['manifest-only', '../lib/manifest-only/main.js'], ['installed', '@acme/lib']]) {
     await writeFile(join(root, `src/uses-lib-${name}.js`),
       `import { libInfo } from '${from}';\nconsole.log(libInfo());\n`);
   }
@@ -348,6 +353,7 @@ async function verifyProvenance(host) {
     entry, target, adapter: true, readable: true, packages: true, outDir: join(root, 'out', `${outputs++}`),
   });
   for (const [name, why] of [['beside', /"E2", as .*build-gates\.json records/], ['comment', /its stamp is bg1:/],
+    ['manifest-only', /"E2", as .*manifest-only[\\/]build-gates\.json records/],
     ['installed', /"E2", as .*node_modules[\\/]@acme[\\/]lib[\\/]build-gates\.json records/]]) {
     const entry = `src/uses-lib-${name}.js`;
     await assert.rejects(build(entry, 'E3'),
@@ -355,6 +361,16 @@ async function verifyProvenance(host) {
       `${host}: a library compiled for E2 (${name}) in an E3 build`);
     assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target', `${host}: the same library in an E2 build`);
   }
+  // An E2 build that rebundles the library without compiling a module of its
+  // own records the library's stamp, comment or not, so a later E3 build that
+  // bundles this output still fails.
+  for (const name of ['beside', 'manifest-only']) {
+    const outDir = join(root, 'out', `${outputs++}`);
+    await hosts[host]({ entry: `src/uses-lib-${name}.js`, target: 'E2', adapter: true, readable: true, packages: true, outDir });
+    const rebundled = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.match(rebundled.stamp ?? '', /^bg1:/, `${host}: a rebundle of the ${name} library lost its stamp`);
+  }
+
   // Without the plugin, nothing checks: the library's E2 code ships in an E3
   // build. That is the gap the plugin closes.
   const outDir = join(root, 'out', `${outputs++}`);
@@ -384,7 +400,7 @@ try {
   await prepareLibrary();
   for (const host of Object.keys(hosts).filter(name => !only || only.startsWith(name))) {
     await verifyProvenance(host);
-    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, and installed; it accepted the library for its own target`);
+    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, and a rebundle kept the stamp`);
   }
 } finally {
   process.chdir(cwd);

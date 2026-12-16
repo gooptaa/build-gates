@@ -457,11 +457,14 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 
 **Compiled for another target (ADR 0016).** A library compiled for E2 by the
 esbuild plugin, unminified, is bundled by each host's JavaScript entry in
-three forms: beside its `build-gates.json`, without it, so only its stamp
-comment records the target, and installed as a package under `node_modules`.
+four forms: beside its `build-gates.json`, without it, so only its stamp
+comment records the target, beside its manifest without the comment, as a
+minifier leaves it, and installed as a package under `node_modules`.
 For each, an E3 build fails with `BG302`: from the manifest, naming `"E2"`
 and the manifest's path, or from the comment. An E2 build passes and runs
-the library. Without the plugin, the E3 build ships the library's E2 code,
+the library, and its manifest records the stamp although the build compiled
+no module of its own, also for the library without its comment, so a later
+build of that output can still tell. Without the plugin, the E3 build ships the library's E2 code,
 which is the gap the check closes. The Vite profile is an SSR build, which
 leaves `node_modules` packages external, so it bundles the installed library
 with `ssr.noExternal`; an external dependency is never checked.
