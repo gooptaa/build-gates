@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The Webpack and Rspack plugin gives each target its own persistent cache,
+  by appending the target to `cache.name`. Switching targets used to discard
+  the whole cache and rebuild every module, including those that don't use
+  `env()`. A `cacheLocation` or `storage.location` you set stays one cache,
+  correct but rebuilt on each change of target (#69).
 - A module that writes the specifier with an escape, such as
   `'build\u002dgates/compile-time'`, is compiled by every adapter and
   checked by `validate` and the ESLint rule. Before, they skipped it, and

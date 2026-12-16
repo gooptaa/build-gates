@@ -86,7 +86,10 @@ async function prepare() {
     '  return {',
     '    ...options,',
     '    module: { rules: [rule] },',
-    '    cache: { ...options.cache, buildDependencies: [...options.cache.buildDependencies, import.meta.filename] },',
+    '    cache: {',
+    '      ...options.cache, buildDependencies: [...options.cache.buildDependencies, import.meta.filename],',
+    "      ...(process.env.OWN_LOCATION ? { storage: { type: 'filesystem', location: process.env.OWN_LOCATION } } : {}),",
+    '    },',
     '  };',
     '};',
   ].join('\n'));
@@ -186,7 +189,25 @@ async function verifyPersistentCache() {
   result = await counted('E3');
   assert.deepEqual(result.compiled, both, 'a build for another target reused cached modules');
   await verifyBundle(result.bundle, 'E3');
+
+  // Each target has its own cache (issue #69): returning to E2 after E3
+  // compiles nothing, where one shared cache compiled every module.
+  result = await counted('E2');
+  assert.deepEqual(result.compiled, [], 'returning to a target did not reuse its cache');
+  await verifyBundle(result.bundle, 'E2');
+  const names = await readdir(join(root, 'node_modules/.cache/rspack'));
+  assert.equal(names.filter(name => /-build-gates-E[23]$/.test(name)).length, 2, `one cache per target: ${names}`);
   for (const target of ['E2', 'E3', 'E2', 'E3']) await verifyBundle((await counted(target)).bundle, target);
+
+  // A storage location the project sets stays one cache: correct, but
+  // compiled again when the target changes.
+  const ownLocation = join(root, 'node_modules/.cache/own-location');
+  for (const target of ['E2', 'E3', 'E2']) {
+    result = await counted(target, { env: { OWN_LOCATION: ownLocation } });
+    await verifyBundle(result.bundle, target);
+  }
+  assert.deepEqual(result.compiled, both, 'a shared storage location reused modules compiled for another target');
+  assert.ok((await readdir(ownLocation)).length > 0, 'the cache was not written to its own location');
 
   // A config edit invalidates cached modules even with the same target.
   await writeFile(configFile, configSource(['E1', 'E2', 'E3']));
@@ -231,7 +252,7 @@ async function verifyPersistentCache() {
     await writeFile(sourceFile, checkout);
     await writeFile(configFile, configSource(allNames));
   }
-  console.log('rspack persistent cache: stored and reused for one target, not for another; alternating targets, a config edit, an edit to a file the config imports, a group membership change, and a change in the config\'s value produced fresh results');
+  console.log('rspack persistent cache: stored and reused for one target, not for another; one cache per target, so returning to a target reused its cache; a storage location the config sets stayed correct; alternating targets, a config edit, an edit to a file the config imports, a group membership change, and a change in the config\'s value produced fresh results');
 }
 
 // `build-gates test` passes its target above the plugin's target option, so

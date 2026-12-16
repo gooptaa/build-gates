@@ -99,6 +99,13 @@ async function prepareConsumer() {
     "import config from './webpack.config.js';",
     'export default env => ({ ...config(env), plugins: [] });',
   ].join('\n'));
+  await writeFile(join(root, 'webpack.own-location.config.js'), [
+    "import config from './webpack.config.js';",
+    'export default env => {',
+    '  const options = config(env);',
+    "  return { ...options, cache: { ...options.cache, cacheLocation: `${import.meta.dirname}/node_modules/.cache/own-location` } };",
+    '};',
+  ].join('\n'));
   await writeFile(join(root, 'narrow.config.mjs'), "export default { environments: ['E3'] };");
   await writeFile(join(root, 'webpack.narrow.config.js'), [
     "import { BuildGatesPlugin } from 'build-gates/webpack';",
@@ -203,9 +210,28 @@ async function verifyPersistentCache() {
   assert.match(output, /\[built\]/, 'a build for another target reused cached modules');
   await verifyBundle(bundle, 'E3');
 
+  // Each target has its own cache (issue #69): returning to E2 after E3
+  // rebuilds nothing, where one shared cache rebuilt every module.
+  ({ output, bundle } = buildWithOutput(['--env', 'target=E2']));
+  assert.doesNotMatch(output, /\[built\]/, 'returning to a target did not reuse its cache');
+  await verifyBundle(bundle, 'E2');
+  const names = (await readdir(cacheDir)).sort();
+  assert.deepEqual(names.filter(name => /-build-gates-E[23]$/.test(name)).length, 2, `one cache per target: ${names}`);
+
   for (const target of ['E2', 'E3', 'E2', 'E3']) {
     await verifyBundle(buildWithOutput(['--env', `target=${target}`]).bundle, target);
   }
+
+  // A cacheLocation the project sets stays one cache: correct, but rebuilt
+  // when the target changes.
+  const ownLocation = join(root, 'node_modules/.cache/own-location');
+  await rm(ownLocation, { recursive: true, force: true });
+  for (const target of ['E2', 'E3', 'E2']) {
+    ({ output, bundle } = buildWithOutput(['--config', 'webpack.own-location.config.js', '--env', `target=${target}`]));
+    await verifyBundle(bundle, target);
+  }
+  assert.match(output, /\[built\]/, 'a shared cacheLocation reused modules compiled for another target');
+  assert.ok((await readdir(ownLocation)).some(name => name.endsWith('.pack')), 'the cache was not written to its own cacheLocation');
 
   // An edit to a file the config imports invalidates cached modules too:
   // Webpack tracks the config's imports as build dependencies.
@@ -256,7 +282,7 @@ async function verifyPersistentCache() {
     await writeFile(checkoutFile, checkout);
     await writeFile(join(root, 'build-gates.config.js'), configSource(allNames));
   }
-  console.log('webpack filesystem cache: stored and reused for one target, not for another; alternating targets, a config edit, a group membership change, a change in the config\'s value, and an edit to a file the config imports produced fresh results');
+  console.log('webpack filesystem cache: stored and reused for one target, not for another; one cache per target, so returning to a target reused its cache; a cacheLocation the config sets stayed correct; alternating targets, a config edit, a group membership change, a change in the config\'s value, and an edit to a file the config imports produced fresh results');
 }
 
 // Through the Node API nothing adds a build dependency before the plugin
