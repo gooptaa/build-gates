@@ -51,7 +51,7 @@ adapters rely on, and which of it the hosts do not document.
 The newest versions are the root `package.json` `devDependencies`, and the
 oldest are `fixtures/consumer/hosts.json`. The examples pin the newest
 versions too. Every install a check makes skips versions published less
-than a day before (npm's `--before`, pnpm's `minimumReleaseAge`, Yarn's `npmMinimalAgeGate`): the registry
+than a day before (npm's `--before`, pnpm's `minimumReleaseAge`, Yarn's `npmMinimalAgeGate`, Bun's `minimumReleaseAge`): the registry
 can list a new version before it serves its tarball. The pinned versions are
 older, since Dependabot waits three days. Dependabot proposes newer releases
 ([contributing](../CONTRIBUTING.md#keeping-up-with-host-releases)).
@@ -85,6 +85,7 @@ The checks also use these tools, at one version each:
 | Playwright | 1.66.0 |
 | pnpm | 12.29.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
+| Bun | 1.4.5 |
 | Nx | 24.1.1 |
 | Turborepo | 2.11.14 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
@@ -654,6 +655,20 @@ Plug'n'Play, a Webpack 5.113.0 build with a `filesystem` cache and an ES
 module config crashes on a cold cache with `TypeError: Cannot read properties
 of undefined`, at `require.cache` in Webpack's `FileSystemInfo`, with or
 without Build Gates. Node 22.18.0, 24.11.0, and 24.23.0 build it.
+
+## Bun
+
+`npm run test:bun` installs the packed package with `bun install`, Bun
+1.4.5, into a workspace of the same two apps under a root config that lists
+only `E3`, and runs the hosts and the CLI with Node. Bun's runtime and its
+bundler are not tested.
+
+| Check | Result |
+| --- | --- |
+| Install | Bun writes `bun.lock` and uses its isolated layout: packages under `node_modules/.bun`, and nothing hoisted to the workspace root. Each app resolves its hosts at the tested version. |
+| Builds | Each app builds E2 and E3 with its own config, not the root's. Each bundle holds the selected branch only. |
+| Plugin removed, missing target | Each app fails resolving `build-gates/compile-time` without the plugin, and with `BG001` without a target. No output is written. |
+| CLI | `build-gates` runs `validate --all-targets`, `doctor`, which finds the config and the host at its version, and `scan --forbid` in each app. |
 
 ## Module Federation
 

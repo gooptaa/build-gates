@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Installing with Bun's package manager is tested: a workspace installed by
+  `bun install`, in Bun's isolated layout, builds with Webpack and Vite on
+  Node, and the CLI runs there. Bun's runtime and bundler are not tested.
 - Build Gates works under Yarn Plug'n'Play. An ES module
   `build-gates.config.js` in a package without `"type": "module"` failed
   every Webpack and Vite build with `BG006` or `BG003`, while the CLI
