@@ -250,8 +250,8 @@ export function referencesCompileTime(source, filename) {
   } catch {
     return quotesSpecifier(source);
   }
-  return ast.program.body.some(node => node.type === 'ImportDeclaration'
-    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).length > 0;
+  return mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
+    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).length > 0);
 }
 
 /**
