@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 const TARGET_VARIABLE = 'BUILD_GATES_TARGET';
 
 /** JSON with comments and trailing commas, which Nx and Turborepo both accept, as plain JSON. */
-function stripJsonc(text) {
+export function stripJsonc(text) {
   let out = '';
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
@@ -66,7 +66,7 @@ function findUp(start, accept, stop) {
 }
 
 /** A glob, as Nx and Turborepo write them, as a regular expression over posix paths. */
-function globToRegExp(glob) {
+export function globToRegExp(glob) {
   let source = '';
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index];

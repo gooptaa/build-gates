@@ -6,17 +6,18 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
   configDigest, createManifest, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
-  resolveTarget, selectTarget, serializeManifest, supportedExtensions, transform, validateConfig,
+  resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
 import { checkRunnerInputs } from './runner-inputs.js';
+import { checkWorkspaceLibraries } from './workspace-libraries.js';
 
 const pkg = createRequire(import.meta.url)('./package.json');
 
@@ -27,8 +28,8 @@ Commands:
                          compiles for the target, or for every target.
   test -- <command>      Run a command once for each target and report each result.
   doctor                 Check the config, target, installed hosts, adapter setup,
-                         TypeScript resolution, sources, and Nx or Turborepo
-                         cache inputs.
+                         TypeScript resolution, sources, Nx or Turborepo cache
+                         inputs, and workspace libraries built on their own.
   report                 Print the build manifest for the target, or write it with
                          --output. --verify <file> checks a build's manifest
                          against the config and the target.
@@ -38,7 +39,11 @@ Commands:
                          --forbid <text> also fails on that text, such as a
                          string only another target's code contains, in every
                          file under the paths, including dot directories,
-                         node_modules, and .gz and .br files.
+                         node_modules, and .gz and .br files. It also fails when
+                         the output was compiled for more than one target or
+                         config, by the stamps in its comments and
+                         build-gates.json files; with --target, when any stamp
+                         is not that target's.
 
 Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
@@ -479,6 +484,10 @@ async function doctor(args) {
     for (const { name, ...result } of checkRunnerInputs(process.cwd(), configFile, dependencies)) report(name, result);
   }
 
+  // ADR 0016: a workspace library built on its own is fixed to one target.
+  const libraries = checkWorkspaceLibraries(process.cwd());
+  if (libraries) report('workspace libraries', libraries);
+
   if (config) {
     const name = target ?? config.environments[0];
     // Compiler diagnostics do not depend on which target is selected.
@@ -634,9 +643,20 @@ const gatedSources = map => embeddedSources(map)
 async function scan(args) {
   const { values, positionals } = parse(args, {
     'allow-map-sources': { type: 'boolean' }, forbid: { type: 'string', multiple: true },
+    target: { type: 'string' }, config: { type: 'string' },
   });
-  if (values.help) return help('scan [--allow-map-sources] [--forbid <text>]... <paths...>');
+  if (values.help) return help('scan [--allow-map-sources] [--forbid <text>]... [--target <name> [--config <path>]] <paths...>');
   if (positionals.length === 0) throw new UsageError('build-gates scan needs the built output to check, such as dist.');
+  if (values.config !== undefined && values.target === undefined) {
+    throw new UsageError('scan reads the config only to compare stamps with --target; pass --target too.');
+  }
+  // With --target, every stamp must be the target's under this config (ADR
+  // 0016). Not from BUILD_GATES_TARGET: a scan without a config needs none.
+  let own;
+  if (values.target !== undefined) {
+    const resolution = resolveBuildGates({ cli: { target: values.target, config: values.config } });
+    own = { target: resolution.target, stamp: targetStamp(resolution) };
+  }
   const forbidden = values.forbid ?? [];
   if (forbidden.some(text => text === '')) throw new UsageError('--forbid needs non-empty text.');
   for (const path of positionals) {
@@ -655,6 +675,26 @@ async function scan(args) {
     : (await findFiles(positionals, () => true, { everything: true })).filter(file => !files.includes(file));
   const unreadable = [];
   const checkMaps = !values['allow-map-sources'];
+  /** Each stamp in the output: the files that record it, and the targets its manifests name. */
+  const stamps = new Map();
+  const record = (stamp, file, target) => {
+    const entry = stamps.get(stamp) ?? { files: [], targets: new Set() };
+    if (!entry.files.includes(file)) entry.files.push(file);
+    if (target !== undefined) entry.targets.add(target);
+    stamps.set(stamp, entry);
+  };
+  for (const file of (await findFiles(positionals, path => basename(path) === 'build-gates.json'))
+    .filter(path => basename(path) === 'build-gates.json')) {
+    let manifest;
+    try {
+      manifest = JSON.parse(await readFile(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (manifest?.tool === 'build-gates' && typeof manifest.stamp === 'string') {
+      record(manifest.stamp, file, typeof manifest.target === 'string' ? manifest.target : undefined);
+    }
+  }
   const problems = [];
   const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
   /** What is wrong with a parsed source map, each prefixed with `where`. */
@@ -685,6 +725,7 @@ async function scan(args) {
     for (const at of positions(text, COMPILE_TIME_SPECIFIER)) {
       problems.push(`${display(file)}:${at}: contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`);
     }
+    for (const stamp of stampsIn(text)) record(stamp, file);
     for (const forbiddenText of forbidden) {
       for (const at of positions(text, forbiddenText)) {
         problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(forbiddenText)}`);
@@ -714,6 +755,22 @@ async function scan(args) {
     }
   }
 
+  // The stamps: one target and config per deploy, and with --target, its own.
+  const described = stamp => {
+    const { targets } = stamps.get(stamp);
+    return `${stamp}${targets.size > 0 ? `, for ${[...targets].map(name => JSON.stringify(name)).join(', ')}` : ''}`;
+  };
+  const foreign = own ? [...stamps.keys()].filter(stamp => stamp !== own.stamp)
+    : stamps.size > 1 ? [...stamps.keys()] : [];
+  for (const stamp of foreign) {
+    for (const file of stamps.get(stamp).files) {
+      problems.push(own
+        ? `${display(file)}: compiled by Build Gates for another target or config (${described(stamp)}), not for ${JSON.stringify(own.target)} under this config (${own.stamp})`
+        : `${display(file)}: compiled by Build Gates with stamp ${described(stamp)}`);
+    }
+  }
+  const mixed = !own && foreign.length > 0;
+
   const total = files.length + others.length;
   const scanned = `${plural(total, 'file', 'files')} under ${positionals.join(', ')}`;
   const notRead = unreadable.length === 0 ? ''
@@ -723,6 +780,13 @@ async function scan(args) {
     console.error(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.${notRead}`);
     if (checkMaps && problems.some(problem => problem.includes('embeds the source'))) {
       console.error('A map with sources publishes code the build removed: leave the sources out, keep the maps private, or pass --allow-map-sources.');
+    }
+    if (mixed) {
+      console.error(`The output was compiled for ${stamps.size} targets or configs; one deploy should hold one. Pass --target to name the one you expect.`);
+    }
+    if (foreign.length > 0) {
+      console.error('Build every part of a deploy, such as Module Federation remotes, for its target, and compile libraries in each app ' +
+        'instead of ahead of time: see "Compile libraries in the app" in the setup guide.');
     }
     return 1;
   }
@@ -735,15 +799,18 @@ async function scan(args) {
     return 1;
   }
   const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';
+  const stamped = stamps.size === 0 ? (own ? ' No Build Gates stamp was found.' : '')
+    : own ? ` Every Build Gates stamp is ${JSON.stringify(own.target)}'s (${own.stamp}).`
+      : ` Every Build Gates stamp is ${described([...stamps.keys()][0])}.`;
   if (forbidden.length === 0) {
-    console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.`);
+    console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.${stamped}`);
     return 0;
   }
   const texts = forbidden.map(text => JSON.stringify(text)).join(', ');
   const outputs = files.length === 0
     ? `None is a .js, .mjs, .cjs, .html, .htm or .map file, so ${COMPILE_TIME_SPECIFIER} and source maps were not checked.`
     : `In the ${plural(files.length, 'output file', 'output files')}: no ${COMPILE_TIME_SPECIFIER}${maps}.`;
-  console.log(`Scanned ${scanned}, including dot directories and node_modules: none contains ${texts}.\n${outputs}`);
+  console.log(`Scanned ${scanned}, including dot directories and node_modules: none contains ${texts}.\n${outputs}${stamped}`);
   return 0;
 }
 
