@@ -125,6 +125,8 @@ oldest and newest of each range; see the
   `env()`, what your bundler removes, static imports and side effects, and
   what Build Gates cannot do.
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
+- [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
+  it relies on your setup and other tools for, and what each check proves.
 - [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
   never be true, in your editor.
 

@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A new guide page, [what Build Gates guarantees](docs/guide/guarantees.md),
+  lists what Build Gates guarantees by itself, what it relies on hosts, task
+  runners, and users for, and what each check proves.
 - A module that writes the specifier with an escape, such as
   `'build\u002dgates/compile-time'`, is compiled by every adapter and
   checked by `validate` and the ESLint rule. Before, they skipped it, and
