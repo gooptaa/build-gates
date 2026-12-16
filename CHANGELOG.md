@@ -24,6 +24,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   form, which the hosts build and Build Gates rejected with `BG104`. A
   module it cannot parse that only mentions the specifier in a comment is now
   left to the host instead of failing the build (#70).
+- A TypeScript type-only re-export of the specifier, such as
+  `export type { env } from 'build-gates/compile-time'`, no longer fails with
+  `BG103`; it is removed like an import. Left in place,
+  `export { type env } from` loads the specifier in esbuild and under
+  `verbatimModuleSyntax` (#71).
 - `BG102`, `BG002` and config errors show a name that is not printable ASCII
   escaped as well, such as `"qа" ("q\u0430")`, so a look-alike letter can be
   told from the configured name (#80).

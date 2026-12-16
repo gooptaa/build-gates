@@ -180,6 +180,24 @@ describe('transform: predicate replacement', () => {
     assert.equal(squash(compile(source).code), 'export const v: typeof EnvType | boolean = true && false;');
   });
 
+  test('removes type-only re-exports, which the host may not erase (#71)', () => {
+    const forms = [
+      "export type { env } from 'build-gates/compile-time';",
+      "export type { env as Env } from 'build-gates/compile-time';",
+      "export { type env } from 'build-gates/compile-time';",
+      "export type * from 'build-gates/compile-time';",
+      "export type * as api from 'build-gates/compile-time';",
+    ];
+    for (const form of forms) {
+      assert.equal(compile(`${form}\nexport const ok = 1;`).code, ';\nexport const ok = 1;', form);
+      // With an import and a call, and as the module's only syntax.
+      assert.equal(squash(compile(`${IMPORT}${form}\nexport const v = env('E3');`).code), 'export const v = true;', form);
+      assert.equal(compile(form).code, 'export {};', form);
+    }
+    // A value re-export beside a type one is still a re-export.
+    assert.throws(() => compile("export { type env, env as value } from 'build-gates/compile-time';"), { code: 'BG103' });
+  });
+
   test('parses JavaScript with JSX, CommonJS-flavored extensions, and decorators in TypeScript', () => {
     assert.equal(squash(compile(`${IMPORT}export default () => <i>{env('E3')}</i>;`,
       { filename: 'a.jsx' }).code), 'export default () => <i>{true}</i>;');
@@ -455,6 +473,7 @@ describe('referencesCompileTime', () => {
     assert.equal(refers(`${IMPORT}env('E3');`), true);
     assert.equal(refers("import type { env } from 'build-gates/compile-time';"), true);
     assert.equal(refers("export { env } from 'build-gates/compile-time';"), true);
+    assert.equal(refers("export type { env } from 'build-gates/compile-time';"), true);
     assert.equal(refers("await import('build-gates/compile-time');"), true);
     assert.equal(refers("require('build-gates/compile-time');"), true);
   });

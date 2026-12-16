@@ -225,6 +225,17 @@ function isTypeOnlyPosition(path) {
 }
 
 /**
+ * A TypeScript re-export that only types use: `export type { env } from`,
+ * `export type * from`, or `export { type env } from` with every specifier a
+ * type. Every host erases it, as it does `import type` (issue #71).
+ */
+function isTypeOnlyExport(node) {
+  if (node.exportKind === 'type') return true;
+  const specifiers = node.specifiers ?? [];
+  return specifiers.length > 0 && specifiers.every(specifier => specifier.exportKind === 'type');
+}
+
+/**
  * Find every module-level reference to the compile-time specifier other than
  * a static import: re-exports, dynamic import, require, and TypeScript
  * import-equals declarations.
@@ -239,10 +250,10 @@ function otherModuleReferences(ast, filename) {
 function otherReferenceVisitor(found) {
   return {
     ExportNamedDeclaration(path) {
-      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export' });
+      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export', typeOnly: isTypeOnlyExport(path.node) });
     },
     ExportAllDeclaration(path) {
-      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export' });
+      if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export', typeOnly: isTypeOnlyExport(path.node) });
     },
     ImportExpression(path) {
       if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 'dynamic import' });
@@ -334,12 +345,19 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
 
   const imports = ast.program.body.filter(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER);
+  // Type-only re-exports are removed like imports (issue #71). Left to the
+  // host, `export { type env } from` can become `export {} from` under
+  // verbatimModuleSyntax, which still loads the specifier. Re-exports are
+  // top-level, so the body lists them without a traversal.
+  const typeReexports = ast.program.body.filter(node => (node.type === 'ExportNamedDeclaration'
+    || node.type === 'ExportAllDeclaration') && isSpecifierLiteral(node.source) && isTypeOnlyExport(node));
 
   // Removing the last import or export would turn the module into a script:
   // hosts that infer the module type, such as Webpack, then drop strict mode,
   // and TypeScript treats top-level names as global. Type-only imports and
   // exports are erased later, so they do not keep the module a module.
-  const keepsModuleSyntax = ast.program.body.some(node => !imports.includes(node)
+  const removed = new Set([...imports, ...typeReexports]);
+  const keepsModuleSyntax = ast.program.body.some(node => !removed.has(node)
     && moduleSyntax.has(node.type) && node.importKind !== 'type' && node.exportKind !== 'type');
   let marker = keepsModuleSyntax ? ';' : 'export {};';
 
@@ -368,6 +386,10 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     edits.overwrite(declaration.start, declaration.end, marker);
     marker = ';';
   }
+  for (const node of typeReexports) {
+    edits.overwrite(node.start, node.end, marker);
+    marker = ';';
+  }
 
   // One traversal finds every reference to each imported name, and the
   // other references to the module: a traversal per name made aliases cost
@@ -389,7 +411,8 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
       if (entry && path.scope.getBinding(path.node.name) === entry.binding) entry.references.add(path);
     },
   }, filename);
-  for (const { node, use } of others) {
+  for (const { node, use, typeOnly } of others) {
+    if (typeOnly) continue;
     report(codes.UNSUPPORTED_USE, node,
       `${use} of ${COMPILE_TIME_SPECIFIER} is not supported; use import { ${API} } from '${COMPILE_TIME_SPECIFIER}'.`);
   }
@@ -468,7 +491,7 @@ function assertNoResidualImport(code, filename) {
   if (!mentionsSpecifier(code)) return;
   const ast = parseModule(code, filename);
   const residual = mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
-    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).length > 0);
+    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).some(({ typeOnly }) => !typeOnly));
   if (residual) {
     throw new BuildGatesError(codes.RESIDUAL_IMPORT,
       `the compile-time import survived transformation. This is a Build Gates bug.`, { file: filename });
