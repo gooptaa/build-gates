@@ -275,7 +275,7 @@ export function createPlugin(options, { name, host }) {
         if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
         this.emitFile({
           type: 'asset', fileName: manifest.fileName,
-          source: serializeManifest(createManifest(resolution, manifest)),
+          source: serializeManifest(createManifest(resolution, { ...manifest, cwd: context.cwd })),
         });
       },
     },
