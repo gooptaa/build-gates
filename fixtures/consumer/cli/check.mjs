@@ -68,6 +68,17 @@ async function verifyValidate() {
     await rm(join(root, 'src/bad.ts'));
   }
 
+  // A specifier written with an escape is still the compile-time module (#65).
+  await writeFile(join(root, 'src/escaped.js'),
+    "import { env } from 'build\\u002dgates/compile-time';\nexport const on = env('E9');\n");
+  try {
+    const output = cli(['validate', '--all-targets'], { fails: /\[BG102\]/ });
+    assert.match(output, /src\/escaped\.js:2:\d+/);
+    assert.match(output, /1 error in the 2 modules that use build-gates\/compile-time/);
+  } finally {
+    await rm(join(root, 'src/escaped.js'));
+  }
+
   // Usage errors exit with 2 and run nothing.
   cli(['validate', '--target', 'E3', '--all-targets'], { fails: usageError });
   cli(['validate', '--target', 'E3', 'missing-dir'], { fails: /missing-dir does not exist/ });

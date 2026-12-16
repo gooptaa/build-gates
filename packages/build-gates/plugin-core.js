@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, parseManifestOption,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, mentionsSpecifier, parseManifestOption,
   resolveBuildGatesFresh, serializeManifest, transform,
 } from '#core';
 
@@ -190,7 +190,7 @@ export function createPlugin(options, { name, host }) {
    */
   function cacheKeyFor(id, code) {
     const file = id.split('?', 1)[0];
-    if (id.startsWith('\0') || !include(file) || exclude(file) || !code.includes(COMPILE_TIME_SPECIFIER)) {
+    if (id.startsWith('\0') || !include(file) || exclude(file) || !mentionsSpecifier(code)) {
       return undefined;
     }
     const { resolution } = getState();
@@ -230,7 +230,7 @@ export function createPlugin(options, { name, host }) {
     async transform(code, id) {
       const file = id.split('?', 1)[0];
       if (id.startsWith('\0') || !include(file) || exclude(file)) return null;
-      if (!code.includes(COMPILE_TIME_SPECIFIER)) return null;
+      if (!mentionsSpecifier(code)) return null;
 
       compiled.add(id);
       await ensureCurrent();

@@ -109,6 +109,15 @@ misses. The second walk is a safeguard.
   default stack, fails with a `BG104` that says so, instead of reporting a
   syntax error in code the host builds.
 
+*Amended for issue #65.* Every adapter, `validate`, `scan`'s source check and
+the ESLint rule skip a module that does not mention the specifier, before
+parsing it. That check, `mentionsSpecifier`, also accepts the specifier
+spelled with the escapes a string literal cooks to it: `\x2d`, `\u002d`,
+`\u{2d}`, an identity escape such as `\-`, and line continuations. Before,
+it searched for the plain text only, so `validate` did not count a module
+importing `'build\u002dgates/compile-time'`, while every host built it as
+that specifier and failed.
+
 ### Diagnostics
 
 The compiler reports every problem in a module, in source order, as one

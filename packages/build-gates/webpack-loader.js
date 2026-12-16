@@ -1,4 +1,4 @@
-import { BuildGatesError, COMPILE_TIME_SPECIFIER, codes, transform } from '#core';
+import { BuildGatesError, codes, mentionsSpecifier, transform } from '#core';
 
 const STATE = Symbol.for('build-gates.webpack.state');
 
@@ -14,7 +14,7 @@ export default function buildGatesLoader(source, inputMap) {
       : 'the Build Gates loader ran without BuildGatesPlugin. Add the plugin instead of the loader.',
     { file: this.resourcePath });
   }
-  if (!source.includes(COMPILE_TIME_SPECIFIER)) {
+  if (!mentionsSpecifier(source)) {
     this.callback(null, source, inputMap);
     return;
   }
