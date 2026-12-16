@@ -258,7 +258,9 @@ export class BuildGatesPlugin {
           return;
         }
         const base = posix.dirname(manifest.fileName);
-        const outputs = compilation.getAssets().map(({ name }) => name).filter(name => /\.[cm]?js$/.test(name))
+        // Each chunk's files, whatever their names: its code, not the source
+        // maps and other auxiliary files.
+        const outputs = [...compilation.chunks].flatMap(chunk => [...chunk.files])
           .map(name => posix.relative(base, name));
         const stamped = compiledAny ? { stamp: targetStamp(state.resolution), outputs } : {};
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(

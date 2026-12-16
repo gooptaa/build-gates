@@ -397,7 +397,7 @@ checks only that the manifest matches the config and that its target is a
 configured environment, so it would accept an E2 build in an E3 deployment.
 
 A build that compiled a module also records its `stamp`, a digest of the
-target and the config, and its JavaScript `outputs`. Each compiled module
+target and the config, and the `outputs` that hold its code, whatever their names. Each compiled module
 ends with the same stamp in a comment, `/*! build-gates bg1:… */`. A build
 that bundles one of those outputs, or a module with that comment, compares
 the stamp with its own and fails with `BG302` if they differ

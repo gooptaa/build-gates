@@ -77,10 +77,10 @@ const stripSource = String(strip);
 const stripRules = strip => (strip ? [{ test: /\.js$/, loader: join(root, 'strip-loader.cjs') }] : []);
 
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable, manifest, strip }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
-      output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
+      output: { path: outDir, filename: fileName }, devtool: 'source-map',
       optimization: readable ? { minimize: false } : {},
       module: {
         rules: [
@@ -99,16 +99,16 @@ const hosts = {
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
     await new Promise(resolve => compiler.close(resolve));
     if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
-    return join(outDir, 'main.cjs');
+    return join(outDir, fileName);
   },
 
   // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
   // TypeScript and JSX, as an Rspack project usually does.
-  async rspack({ entry, target, adapter, outDir, readable, manifest, strip }) {
+  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
     const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
     const compiler = rspack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
-      output: { path: outDir, filename: 'main.cjs' }, devtool: 'source-map',
+      output: { path: outDir, filename: fileName }, devtool: 'source-map',
       optimization: readable ? { minimize: false } : {},
       module: {
         rules: [
@@ -124,7 +124,7 @@ const hosts = {
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
     await new Promise(resolve => compiler.close(resolve));
     if (stats.hasErrors()) throw new Error(stats.toString('errors-only'));
-    return join(outDir, 'main.cjs');
+    return join(outDir, fileName);
   },
 
   async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments }) {
@@ -150,8 +150,8 @@ const hosts = {
     return file;
   },
 
-  async esbuild({ entry, target, adapter, outDir, readable, manifest }) {
-    const file = join(outDir, 'main.js');
+  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js' }) {
+    const file = join(outDir, fileName);
     await esbuild.build({
       absWorkingDir: root, entryPoints: [entry], outfile: file, bundle: true, platform: 'node',
       format: 'esm', minify: !readable, sourcemap: true, logLevel: 'silent',
@@ -394,6 +394,15 @@ async function verifyProvenance(host) {
     assert.doesNotMatch(await readFile(file, 'utf8'), /build-gates bg1:/, `${host}: the strip step left the comment`);
     const stripped = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
     assert.match(stripped.stamp ?? '', /^bg1:/, `${host}: a build whose comments were removed lost its stamp`);
+  }
+
+  // The manifest lists an output whatever its name, so a later build finds it
+  // when a minifier removed the comments.
+  if (['webpack', 'rspack', 'esbuild'].includes(host)) {
+    const outDir = join(root, 'out', `${outputs++}`);
+    await hosts[host]({ entry: 'lib/src/index.js', target: 'E2', adapter: true, readable: true, fileName: 'main.bundle', outDir });
+    const named = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    assert.deepEqual(named.outputs, ['main.bundle'], `${host}: outputs of a build without a .js name`);
   }
 
   // A module that only contains the comment's text in a string is not stamped.

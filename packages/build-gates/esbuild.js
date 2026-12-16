@@ -92,7 +92,11 @@ export function buildGates(options = {}) {
 
       build.onEnd(async result => {
         const inputs = result.metafile ? Object.keys(result.metafile.inputs) : [];
-        const outputs = result.metafile ? Object.keys(result.metafile.outputs) : [];
+        // JavaScript outputs, whatever their extension: esbuild lists exports
+        // for those and for their source maps, each named after its output.
+        const metaOutputs = result.metafile?.outputs ?? {};
+        const outputs = Object.keys(metaOutputs)
+          .filter(output => metaOutputs[output].exports && !(output.endsWith('.map') && output.slice(0, -4) in metaOutputs));
         if (addedMetafile) delete result.metafile;
         const { resolution } = getState();
         if (!resolution || result.errors.length > 0) return undefined;
@@ -133,8 +137,7 @@ export function buildGates(options = {}) {
         const base = dirname(path);
         const stamped = compiledAny ? {
           stamp: targetStamp(resolution),
-          outputs: outputs.filter(output => /\.[cm]?js$/.test(output))
-            .map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/')),
+          outputs: outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/')),
         } : {};
         const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
         if (build.initialOptions.write === false) {

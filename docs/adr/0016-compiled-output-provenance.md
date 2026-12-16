@@ -140,11 +140,14 @@ for its own target.
 ## Implementation notes
 
 - **A manifest names its outputs.** A manifest records `outputs`, the
-  build's JavaScript files relative to it, and a later build checks a module
+  build's code outputs relative to it, and a later build checks a module
   against the nearest `build-gates.json` only when that manifest lists the
   module. Without the list, a project whose output directory is its own root
   would find its last build's manifest above every source file, and fail when
   the target changes. Only the default name, `build-gates.json`, is read.
+  The outputs come from the host, not file extensions: Webpack's and
+  Rspack's chunk files, Rollup's and Vite's chunks, and esbuild's outputs
+  with exports, without their source maps.
 - **Which modules a build compiled.** A manifest has a stamp only when the
   build compiled a module, or bundled one that another build compiled for the
   same target and config, so the record survives a rebundle even when a

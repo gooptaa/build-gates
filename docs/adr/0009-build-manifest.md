@@ -53,7 +53,7 @@ manifest is on by default: `manifest: false` turns it off. An esbuild build
 without `outdir` or `outfile` skips the default manifest instead of failing;
 an explicit option still fails with `BG301`. A build that compiled a module
 adds `stamp`, a digest of the target and the config digest, and `outputs`,
-its JavaScript outputs relative to the manifest's directory, sorted, as the
+its code outputs relative to the manifest's directory, sorted, as the
 last fields. `build-gates report` writes neither, so `report` and an adapter
 agree on every other field. Webpack and Rspack now emit the manifest at
 `PROCESS_ASSETS_STAGE_REPORT`, after the hosts settle output names.
