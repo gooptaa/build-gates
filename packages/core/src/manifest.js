@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 
 const { version } = createRequire(import.meta.url)('../package.json');
 
@@ -12,12 +12,16 @@ export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
  * the same inputs give the same bytes. `groups` appears only when the config
  * has groups, so other manifests are unchanged (ADR 0013). `targetSource` and
  * `overridden` appear only when a lower source named another target.
+ * `configFile` is the config's path relative to the build's working directory
+ * (issue #81), in posix form, so the same project gives the same bytes on any
+ * machine, and a config found above the project shows as a `../` path.
  *
  * @param {{ target: string, config: { environments: readonly string[], groups?: Readonly<Record<string, readonly string[]>> },
  *   configDigest: string, targetSource?: string, overridden?: readonly { source: string, value: unknown }[] }} resolution
- * @param {{ sourceRevision?: string }} [details]
+ * @param {{ sourceRevision?: string, cwd?: string }} [details] `cwd`: the build's
+ *   working directory, which configFile is relative to.
  */
-export function createManifest(resolution, { sourceRevision } = {}) {
+export function createManifest(resolution, { sourceRevision, cwd } = {}) {
   // Sources that named another target than the one built (issue #63). Only
   // when there are some, so other manifests are unchanged.
   const overridden = (resolution.overridden ?? []).filter(({ value }) => value !== resolution.target);
@@ -37,6 +41,7 @@ export function createManifest(resolution, { sourceRevision } = {}) {
       groups: Object.fromEntries(Object.entries(resolution.config.groups).map(([name, members]) => [name, [...members]])),
     }),
     configDigest: resolution.configDigest,
+    ...(resolution.configFile && cwd && { configFile: relative(cwd, resolution.configFile).split(sep).join('/') }),
     compilerVersion: version,
     ...(sourceRevision !== undefined && { sourceRevision }),
   };

@@ -97,7 +97,7 @@ export function buildGates(options = {}) {
           ...(result.outputFiles ?? []).map(file => file.path),
         ]);
         if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
-        const text = serializeManifest(createManifest(resolution, manifest));
+        const text = serializeManifest(createManifest(resolution, { ...manifest, cwd: context.cwd }));
         if (build.initialOptions.write === false) {
           result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
           return undefined;

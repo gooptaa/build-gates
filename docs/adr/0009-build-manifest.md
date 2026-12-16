@@ -39,6 +39,15 @@ source, after `target`. Without such a source neither appears, so other
 manifests are unchanged. A manifest with them differs from what `report`
 prints for the same target, since `report` was not overridden.
 
+*Amended for issue #81.* The manifest adds `configFile` after
+`configDigest`: the config's path relative to the build's working directory
+(the host's root or context, or the CLI's working directory for `report`),
+with `/` separators. A relative path gives the same bytes for the same
+project on any machine, and a config that discovery found above the project
+shows as a `../` path, where the digest alone could not say which file it
+was. `report --verify` prints it, but does not compare it: a deployment can
+run the check from another directory.
+
 It is serialized as two-space JSON with a final newline, without timestamps,
 so the same inputs give the same bytes. The digest is the same one used in
 cache keys (ADR 0002).
