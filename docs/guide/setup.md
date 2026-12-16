@@ -167,8 +167,12 @@ with `BG001`, but with the target in `passThroughEnv`, or with
 the E2 build. Outside a git repository, Turborepo still needs a `.gitignore`
 that lists the outputs, or each build's output is an input of the next.
 
-The packages work under pnpm's isolated layout, with hoisting off, in a
-workspace where each app has its own config.
+The packages work under pnpm's isolated layout, with hoisting off, and
+under Yarn Plug'n'Play, in a workspace where each app has its own config.
+Under Plug'n'Play, Webpack and Vite are tested; see
+[compatibility](../compatibility.md#yarn-plugnplay). On Node 22.23,
+Webpack's `filesystem` cache crashes under Plug'n'Play with or without Build
+Gates; use Node 24 or a memory cache there.
 
 ## Module Federation
 

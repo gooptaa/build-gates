@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Build Gates works under Yarn Plug'n'Play. An ES module
+  `build-gates.config.js` in a package without `"type": "module"` failed
+  every Webpack and Vite build with `BG006` or `BG003`, while the CLI
+  accepted it. Both now load the config the same way (#78). `doctor` found no
+  installed host, because it looked only in `node_modules` (#79). Webpack
+  and Vite are tested under Plug'n'Play.
 - The Webpack and Rspack plugin gives each target its own persistent cache,
   by appending the target to `cache.name`. Switching targets used to discard
   the whole cache and rebuild every module, including those that don't use

@@ -141,6 +141,13 @@ runtime module), and host integrations as subpaths such as
   worker. The value is copied out of the worker, so it must be plain data: a
   config with a function in it fails with `BG006`. Adapters watch every file
   in `dependencies`.
+- *Amended for issue #78.* The worker loads the config with `require`, as
+  `loadConfig` does, not with `import()`, so the two loaders accept the same
+  configs. Under Yarn Plug'n'Play, `import()` of an ES module `.js` config in
+  a package without `"type"` goes through PnP's CommonJS path and fails as a
+  `require()` cycle, while `require` loads it by Node's syntax detection. An
+  ES module config whose imports use top-level await now fails in both, with
+  the same hint.
 - Discovery can reach a config above the project root. The resolution reports
   the chosen file.
 - The CLI passes `--target` and `--config` to host processes it starts in

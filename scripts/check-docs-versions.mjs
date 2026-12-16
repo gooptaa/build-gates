@@ -60,6 +60,7 @@ const tools = {
   '`@typescript-eslint/parser`': ['@typescript-eslint/parser'],
   Playwright: ['playwright'],
   pnpm: ['pnpm'],
+  'Yarn (`@yarnpkg/cli-dist`)': ['@yarnpkg/cli-dist'],
   Nx: ['nx'],
   Turborepo: ['turbo'],
   '`@module-federation/runtime-tools`, for Rspack Module Federation': ['@module-federation/runtime-tools'],

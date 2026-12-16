@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 
 /** Each local file the config resolved, with a hash of its contents or 'missing'. */
@@ -62,12 +62,17 @@ try {
 const files = () => [...loaded];
 
 try {
-  const namespace = await import(pathToFileURL(workerData).href);
-  if (!Object.hasOwn(namespace, 'default')) {
+  // Load the config as the synchronous loader does, with require, so the two
+  // agree on every config. Under Yarn Plug'n'Play, import() of an ES module
+  // config in a package without "type" goes through PnP's CommonJS path and
+  // fails as a require(esm) cycle (issue #78); require loads it directly.
+  const exports = nodeModule.createRequire(import.meta.url)(workerData);
+  const isNamespace = exports?.[Symbol.toStringTag] === 'Module';
+  if (isNamespace && !Object.hasOwn(exports, 'default')) {
     parentPort.postMessage({ error: { kind: 'no-default' }, files: files() });
   } else {
     try {
-      parentPort.postMessage({ value: namespace.default, files: files() });
+      parentPort.postMessage({ value: isNamespace ? exports.default : exports, files: files() });
     } catch (cause) {
       // A value with functions or other uncloneable parts.
       parentPort.postMessage({

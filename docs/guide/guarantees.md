@@ -78,8 +78,3 @@ These are open issues, listed here until they are fixed:
 
 - A library compiled for one target is accepted in an app built for another
   ([#61](https://github.com/gooptaa/build-gates/issues/61)).
-- Yarn Plug'n'Play installs are not supported yet: an ES module config
-  without `"type": "module"` fails with `BG003`, and `doctor` reports no
-  installed tools ([#78](https://github.com/gooptaa/build-gates/issues/78),
-  [#79](https://github.com/gooptaa/build-gates/issues/79)). npm and pnpm,
-  including pnpm's isolated layout, are tested.
