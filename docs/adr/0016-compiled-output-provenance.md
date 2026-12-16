@@ -1,6 +1,7 @@
 # ADR 0016 — Detecting output compiled for another target
 
-**Status:** Proposed (issue #61). Nothing is implemented yet. Would amend
+**Status:** Accepted (issue #61); the maintainer settled the open questions
+on 2026-12-16, below. Not implemented yet. Will amend
 [ADR 0003](0003-compiler-transform.md), [ADR 0008](0008-cli.md), and
 [ADR 0009](0009-build-manifest.md).
 
@@ -61,7 +62,7 @@ So no in-code stamp survives every common library build. An in-code stamp
 can only be a second line of defense. The primary record has to sit beside
 the output, not inside it.
 
-## Decision (proposed)
+## Decision
 
 **1. A stamp.** The stamp is `sha256(target, configDigest)`, truncated to 16
 hex characters and prefixed with a scheme version: `bg1:3f9a…`. It names the
@@ -114,28 +115,26 @@ config, every stamp must equal the build's own.
 pattern. A module with `env()` calls has no stamp, and the app compiles it
 for its own target.
 
-## Open questions
+## Decisions on the open questions
 
-1. **Manifest on by default.** The primary record works only when the
-   library's build writes a manifest. ADR 0009 kept the manifest off by
-   default to avoid adding a file to every build's output, and said to
-   revisit that before the first release. The recommendation is on by
-   default for 0.1.0, with `manifest: false` to opt out. Without that, item
-   2 protects only projects that already enabled the manifest.
-2. **Strictness.** The proposal fails on a config-digest mismatch even when
-   the target name is the same. That is the safe reading, but it rejects a
-   library compiled under its own config, with the same environments listed
-   in another order or with other groups. The recommendation is to keep it
-   strict, with an error that says whether the target or the config differs.
-3. **The in-code stamp's cost.** About 30 bytes for each compiled module in
-   unminified output. esbuild keeps legal comments by default, so a minified
-   esbuild bundle ends with one per compiled module. The option is to stamp
-   only when the build writes a manifest.
-4. **A library whose package doesn't publish its manifest and whose minifier
-   drops comments.** Nothing can detect it. Should `doctor` warn when a
-   workspace package's build uses a Build Gates plugin, a sign of the unsafe
-   pattern? That is a heuristic, so it belongs in `doctor`, never in the
-   build (Principle 4).
+1. **The manifest is on by default** from 0.1.0. Every adapter writes
+   `build-gates.json` unless the build passes `manifest: false`. Item 2 then
+   protects libraries whose builds never asked for a manifest. This reverses
+   ADR 0009's default; that ADR is amended when this is implemented.
+2. **Strict.** A stamp that differs fails the build, whether the target or
+   the config differs. That includes the same environments listed in another
+   order, which changes the config digest. When the stamp comes from a
+   manifest, which records the target and the digest in clear, the error says
+   which one differs. When it comes from an in-code comment, which holds only
+   the hash, the error says that the target or the config differs, and names
+   the build's own.
+3. **The in-code stamp is written only when the build writes a manifest.**
+   With the manifest on by default, that is every build that doesn't pass
+   `manifest: false`, and such a build adds no comments either.
+4. **`doctor` warns** when a workspace package's own build uses a Build Gates
+   plugin. That is the unsafe pattern, and the warning links to "compile
+   libraries in the app" in the setup guide. It is a heuristic, so it stays in
+   `doctor` and never fails a build (Principle 4).
 
 ## Alternatives considered
 
