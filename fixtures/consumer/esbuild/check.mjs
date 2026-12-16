@@ -382,7 +382,27 @@ async function verifySyntax() {
     });
     assert.equal(run([outfile]).stdout, `${target === 'E3' ? 'E3 on' : 'E3 off'} from json object`);
   }
-  console.log('esbuild: TC39 decorators and assert import attributes compiled, and a decorated module that only mentions the specifier in a comment built');
+  // A module Build Gates cannot parse, here for `import defer`, that only
+  // mentions the specifier is esbuild's to load.
+  await writeFile(join(dir, 'deferred.js'), [
+    '// Feature flags come from build-gates/compile-time in other modules.',
+    "import defer * as later from './later.js';",
+    'export const read = () => later.value;',
+  ].join('\n'));
+  const deferred = await esbuild.build({
+    absWorkingDir: root, entryPoints: [join(dir, 'deferred.js')], bundle: true, write: false, format: 'esm',
+    external: ['./later.js'], logLevel: 'silent', plugins: [buildGates({ target: 'E3' })],
+  });
+  assert.match(deferred.outputFiles[0].text, /import defer \* as later from "\.\/later\.js"/);
+
+  // Without the plugin, the compile-time import fails resolution and nothing is written.
+  const bare = join(root, 'out', `syntax-${outputs++}.mjs`);
+  await assert.rejects(esbuild.build({
+    absWorkingDir: root, entryPoints: [join(dir, 'main.js')], outfile: bare, bundle: true, platform: 'node',
+    format: 'esm', target: 'es2022', logLevel: 'silent',
+  }), resolutionError);
+  await assertMissing(bare);
+  console.log('esbuild: TC39 decorators and assert import attributes compiled, a decorated module that only mentions the specifier in a comment built, a module Build Gates cannot parse that only mentions it was left to esbuild, and without the plugin the build failed');
 }
 
 const cwd = process.cwd();

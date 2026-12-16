@@ -68,23 +68,39 @@ function parseModule(source, filename) {
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
       { file: filename });
   }
+  /** Parse with each variant in turn; report the error of the one this kind of file more likely uses. */
+  const attempt = text => {
+    let cause;
+    for (const plugins of variants) {
+      try {
+        return parse(text, { sourceType: 'unambiguous', sourceFilename: filename, plugins });
+      } catch (error) {
+        cause ??= error;
+      }
+    }
+    const { line, column } = cause.loc ?? {};
+    throw new BuildGatesError(codes.PARSE_FAILED, `could not parse the module: ${cause.message}`, {
+      file: filename, line, column: column === undefined ? undefined : column + 1, cause,
+    });
+  };
+
   // Babel 8 parses import attributes only in their `with` form; the hosts
   // still build `assert`. Parse a copy with `assert` written as `with` and
-  // padded to the same length, so every position matches the original.
-  const parsed = source.replace(assertAttributes, (match, before, quote, after) => `${before}with  ${after}`);
-  // Report the error from the variant this kind of file more likely uses.
-  let cause;
-  for (const plugins of variants) {
-    try {
-      return parse(parsed, { sourceType: 'unambiguous', sourceFilename: filename, plugins });
-    } catch (error) {
-      cause ??= error;
-    }
-  }
-  const { line, column } = cause.loc ?? {};
-  throw new BuildGatesError(codes.PARSE_FAILED, `could not parse the module: ${cause.message}`, {
-    file: filename, line, column: column === undefined ? undefined : column + 1, cause,
-  });
+  // padded to the same length, so every position matches the original. The
+  // pattern can also match text inside a string, so keep only the rewrites
+  // the parsed copy places in an import or re-export after its specifier,
+  // and parse again with those alone, leaving every string as written.
+  const candidates = [...source.matchAll(assertAttributes)].map(match => match.index + match[1].length);
+  if (candidates.length === 0) return attempt(source);
+  const rewrite = positions => {
+    let text = source;
+    for (const at of positions) text = `${text.slice(0, at)}with  ${text.slice(at + 'assert'.length)}`;
+    return text;
+  };
+  const ast = attempt(rewrite(candidates));
+  const declarations = ast.program.body.filter(node => node.source && /^(?:Import|ExportNamed|ExportAll)Declaration$/.test(node.type));
+  const kept = candidates.filter(at => declarations.some(node => node.source.end <= at && at < node.end));
+  return kept.length === candidates.length ? ast : attempt(rewrite(kept));
 }
 
 /**

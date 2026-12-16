@@ -345,6 +345,14 @@ describe('transform: diagnostics', () => {
     }
   });
 
+  test('rewrites assert only in import attributes, not in strings (#70)', () => {
+    const name = "from 'x' assert {";
+    const withNames = validateConfig({ environments: [name, "from 'x' with   {"] });
+    const source = `${IMPORT}import d from './a.json' assert { type: 'json' };\nlog(env("${name}"), d);`;
+    const { code } = transform(source, { filename: 'a.js', resolution: { config: withNames, target: name } });
+    assert.equal(squash(code), "import d from './a.json' assert { type: 'json' }; log(true, d);");
+  });
+
   test('leaves a module it cannot parse alone if it only mentions the specifier (#70)', () => {
     const source = '// Feature flags come from build-gates/compile-time in other modules.\nconst = ;';
     assert.equal(compile(source, { filename: 'a.js' }), null);

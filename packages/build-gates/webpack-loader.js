@@ -27,5 +27,11 @@ export default function buildGatesLoader(source, inputMap) {
   const result = transform(source, {
     filename: this.resourcePath, resolution: state.resolution, sourceMap: this.sourceMap,
   });
+  // null: a module that only mentions the specifier and that Build Gates
+  // cannot parse is passed on unchanged (#70).
+  if (!result) {
+    this.callback(null, source, inputMap);
+    return;
+  }
   this.callback(null, result.code, result.map ?? undefined);
 }

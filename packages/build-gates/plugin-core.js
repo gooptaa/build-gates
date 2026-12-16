@@ -249,6 +249,9 @@ export function createPlugin(options, { name, host }) {
       } catch (error) {
         this.error(originalDiagnostic(error, file, code, state.resolution));
       }
+      // null: a module that only mentions the specifier and that Build Gates
+      // cannot parse is left to the host and later plugins (#70).
+      if (!result) return null;
       return { code: result.code, map: result.map, meta: { buildGates: { cacheKey: state.resolution.cacheKey } } };
     },
 

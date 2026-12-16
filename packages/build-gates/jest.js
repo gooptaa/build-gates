@@ -87,7 +87,10 @@ export async function createTransformer(options) {
       if (referencesCompileTime(source, filename)) throw error;
       return source;
     }
-    return withInlineMap(transform(source, { filename, resolution }));
+    const result = transform(source, { filename, resolution });
+    // null: a module that only mentions the specifier and that Build Gates
+    // cannot parse is passed on unchanged (#70).
+    return result ? withInlineMap(result) : source;
   }
 
   // The default key Jest builds for a transformer without getCacheKey.

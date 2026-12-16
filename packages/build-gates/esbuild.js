@@ -150,6 +150,9 @@ export function buildGates(options = {}) {
         if (error) return { errors: toMessages(error), watchFiles: watchFiles() };
         try {
           const result = transform(source, { filename: path, resolution });
+          // null: a module that only mentions the specifier and that Build
+          // Gates cannot parse is esbuild's to load (#70).
+          if (!result) return undefined;
           return {
             contents: result.code + (result.map ? inlineMap(result.map) : ''),
             loader: loaders[extname(path).toLowerCase()],
