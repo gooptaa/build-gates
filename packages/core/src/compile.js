@@ -75,6 +75,8 @@ function parseModule(source, filename) {
       try {
         return parse(text, { sourceType: 'unambiguous', sourceFilename: filename, plugins });
       } catch (error) {
+        // Every variant parses nesting the same way, so do not retry.
+        if (error instanceof RangeError) throw tooDeep(filename, error);
         cause ??= error;
       }
     }
@@ -111,6 +113,73 @@ function parseModule(source, filename) {
  */
 const quotesSpecifier = source => ['\'', '"', '`'].some(quote => source.includes(`${quote}${COMPILE_TIME_SPECIFIER}${quote}`));
 
+/**
+ * The parser and traversal recurse once per level of nesting, so deeply
+ * nested expressions exhaust the call stack (issue #72). Name that, rather
+ * than reporting a syntax error in code the host builds.
+ */
+function tooDeep(filename, cause) {
+  return new BuildGatesError(codes.PARSE_FAILED,
+    'the module nests expressions too deeply for Build Gates to compile: the JavaScript call stack ran out. '
+    + 'Split the deepest expression into named parts.', { file: filename, cause });
+}
+
+/** Run a Babel traversal, naming a stack overflow as too deep a nesting. */
+function walkModule(ast, visitor, filename) {
+  try {
+    traverse(ast, visitor);
+  } catch (error) {
+    if (error instanceof RangeError) throw tooDeep(filename, error);
+    throw error;
+  }
+}
+
+/** Node properties that hold no child nodes, or only comments. */
+const leafKeys = new Set(['loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'comments', 'tokens']);
+
+/**
+ * Whether any node could refer to the compile-time module: the specifier as
+ * the source of an import or export, the argument of an import(), require()
+ * or import-equals. A plain walk, without the scopes a Babel traversal
+ * builds, so a module that only mentions the specifier, in a comment or an
+ * unrelated string, is cheap to rule out (issue #72). Every node the full
+ * checks below report passes this one.
+ */
+function mayReference(ast) {
+  const stack = [ast.program];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    switch (node.type) {
+      case 'ImportDeclaration':
+      case 'ExportNamedDeclaration':
+      case 'ExportAllDeclaration':
+      case 'ImportExpression':
+        if (isSpecifierLiteral(node.source)) return true;
+        break;
+      case 'CallExpression':
+        if ((node.callee.type === 'Import' || (node.callee.type === 'Identifier' && node.callee.name === 'require'))
+          && isSpecifierLiteral(node.arguments[0])) {
+          return true;
+        }
+        break;
+      case 'TSExternalModuleReference':
+        if (isSpecifierLiteral(node.expression)) return true;
+        break;
+      default:
+    }
+    for (const key in node) {
+      if (leafKeys.has(key)) continue;
+      const value = node[key];
+      if (Array.isArray(value)) {
+        for (const item of value) if (typeof item?.type === 'string') stack.push(item);
+      } else if (typeof value?.type === 'string') {
+        stack.push(value);
+      }
+    }
+  }
+  return false;
+}
+
 function isSpecifierLiteral(node) {
   if (node?.type === 'StringLiteral') return node.value === COMPILE_TIME_SPECIFIER;
   return node?.type === 'TemplateLiteral' && node.expressions.length === 0
@@ -128,9 +197,15 @@ function isTypeOnlyPosition(path) {
  * a static import: re-exports, dynamic import, require, and TypeScript
  * import-equals declarations.
  */
-function otherModuleReferences(ast) {
+function otherModuleReferences(ast, filename) {
   const found = [];
-  traverse(ast, {
+  walkModule(ast, otherReferenceVisitor(found), filename);
+  return found;
+}
+
+/** The visitor otherModuleReferences runs, also run as part of transform's one traversal. */
+function otherReferenceVisitor(found) {
+  return {
     ExportNamedDeclaration(path) {
       if (isSpecifierLiteral(path.node.source)) found.push({ node: path.node, use: 're-export' });
     },
@@ -155,8 +230,7 @@ function otherModuleReferences(ast) {
         found.push({ node: path.node, use: 'import-equals declaration' });
       }
     },
-  });
-  return found;
+  };
 }
 
 /**
@@ -185,7 +259,9 @@ export function referencesCompileTime(source, filename) {
  * with `true` when NAME is the target and `false` otherwise, and remove the
  * compile-time imports.
  *
- * Returns `null` when the module never mentions the specifier. Throws a
+ * Returns `null` when the module does not import, re-export, or require the
+ * specifier, such as one that only mentions it in a comment or a string,
+ * so the host builds it as written. Throws a
  * `BuildGatesError` listing every problem when the module uses the API in an
  * unsupported way. Nothing is emitted for a module with any problem.
  *
@@ -215,6 +291,9 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     if (!quotesSpecifier(source)) return null;
     throw error;
   }
+  // A module that only mentions the specifier, in a comment or a string, is
+  // the host's: skip the traversal and the source map (issue #72).
+  if (!mayReference(ast)) return null;
   const problems = [];
   const report = (code, node, message) => problems.push({
     code, message, file: filename, line: node.loc.start.line, column: node.loc.start.column + 1,
@@ -223,10 +302,6 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
 
   const imports = ast.program.body.filter(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER);
-  for (const { node, use } of otherModuleReferences(ast)) {
-    report(codes.UNSUPPORTED_USE, node,
-      `${use} of ${COMPILE_TIME_SPECIFIER} is not supported; use import { ${API} } from '${COMPILE_TIME_SPECIFIER}'.`);
-  }
 
   // Removing the last import or export would turn the module into a script:
   // hosts that infer the module type, such as Webpack, then drop strict mode,
@@ -262,61 +337,72 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     marker = ';';
   }
 
-  traverse(ast, {
+  // One traversal finds every reference to each imported name, and the
+  // other references to the module: a traversal per name made aliases cost
+  // quadratically (issue #72).
+  const others = [];
+  const bindings = new Map();
+  walkModule(ast, {
+    ...otherReferenceVisitor(others),
     Program(program) {
       for (const name of locals) {
         const binding = program.scope.getBinding(name);
-        const references = new Set(binding.referencePaths);
-        // Babel does not record every reference, so also resolve each
-        // referenced identifier in the module to its binding.
-        program.traverse({
-          ReferencedIdentifier(path) {
-            if (path.node.name === name && path.scope.getBinding(name) === binding) references.add(path);
-          },
-        });
-        for (const violation of binding.constantViolations) {
-          report(codes.UNSUPPORTED_USE, violation.node, `${name} is a compile-time import and cannot be reassigned.`);
-        }
-        for (const reference of references) {
-          if (isTypeOnlyPosition(reference)) continue;
-          const call = reference.parentPath;
-          if (!call.isCallExpression() || call.node.callee !== reference.node) {
-            report(codes.UNSUPPORTED_USE, reference.node,
-              `${name} can only be called directly, as ${name}('NAME'); found \`${excerpt(source, reference.parent)}\`.`);
-            continue;
-          }
-          // env('A') is true in an A build; env('A', 'B') in an A or a B build.
-          // A group stands for its environments (ADR 0013).
-          const args = call.node.arguments;
-          const literal = argument => argument.type === 'StringLiteral'
-            || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
-          if (args.length === 0 || !args.every(literal)) {
-            report(codes.INVALID_ARGUMENT, call.node,
-              `${name}() takes one or more string literal arguments; found \`${excerpt(source, call.node)}\`.`);
-            continue;
-          }
-          const values = args.map(argument =>
-            (argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked));
-          const repeated = values.find((value, index) => values.indexOf(value) !== index);
-          if (repeated !== undefined) {
-            report(codes.INVALID_ARGUMENT, call.node,
-              `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call.node)}\`.`);
-            continue;
-          }
-          const expanded = values.map(value => environmentsOf(config, value));
-          const unknown = args.filter((_, index) => expanded[index] === undefined);
-          for (const argument of unknown) {
-            const value = values[args.indexOf(argument)];
-            report(codes.UNKNOWN_ENVIRONMENT, argument, `${JSON.stringify(value)} is not a configured ${
-              config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
-          }
-          if (unknown.length > 0) continue;
-          const value = expanded.some(names => names.includes(target));
-          edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value));
-        }
+        bindings.set(name, { binding, references: new Set(binding.referencePaths) });
       }
     },
-  });
+    // Babel does not record every reference, so also resolve each
+    // referenced identifier in the module to its binding.
+    ReferencedIdentifier(path) {
+      const entry = bindings.get(path.node.name);
+      if (entry && path.scope.getBinding(path.node.name) === entry.binding) entry.references.add(path);
+    },
+  }, filename);
+  for (const { node, use } of others) {
+    report(codes.UNSUPPORTED_USE, node,
+      `${use} of ${COMPILE_TIME_SPECIFIER} is not supported; use import { ${API} } from '${COMPILE_TIME_SPECIFIER}'.`);
+  }
+  for (const [name, { binding, references }] of bindings) {
+    for (const violation of binding.constantViolations) {
+      report(codes.UNSUPPORTED_USE, violation.node, `${name} is a compile-time import and cannot be reassigned.`);
+    }
+    for (const reference of references) {
+      if (isTypeOnlyPosition(reference)) continue;
+      const call = reference.parentPath;
+      if (!call.isCallExpression() || call.node.callee !== reference.node) {
+        report(codes.UNSUPPORTED_USE, reference.node,
+          `${name} can only be called directly, as ${name}('NAME'); found \`${excerpt(source, reference.parent)}\`.`);
+        continue;
+      }
+      // env('A') is true in an A build; env('A', 'B') in an A or a B build.
+      // A group stands for its environments (ADR 0013).
+      const args = call.node.arguments;
+      const literal = argument => argument.type === 'StringLiteral'
+        || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
+      if (args.length === 0 || !args.every(literal)) {
+        report(codes.INVALID_ARGUMENT, call.node,
+          `${name}() takes one or more string literal arguments; found \`${excerpt(source, call.node)}\`.`);
+        continue;
+      }
+      const values = args.map(argument =>
+        (argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked));
+      const repeated = values.find((value, index) => values.indexOf(value) !== index);
+      if (repeated !== undefined) {
+        report(codes.INVALID_ARGUMENT, call.node,
+          `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call.node)}\`.`);
+        continue;
+      }
+      const expanded = values.map(value => environmentsOf(config, value));
+      const unknown = args.filter((_, index) => expanded[index] === undefined);
+      for (const argument of unknown) {
+        const value = values[args.indexOf(argument)];
+        report(codes.UNKNOWN_ENVIRONMENT, argument, `${JSON.stringify(value)} is not a configured ${
+          config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
+      }
+      if (unknown.length > 0) continue;
+      const value = expanded.some(names => names.includes(target));
+      edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value));
+    }
+  }
 
   if (problems.length > 0) {
     problems.sort((a, b) => a.line - b.line || a.column - b.column);
@@ -349,8 +435,8 @@ function configured({ environments, groups }) {
 function assertNoResidualImport(code, filename) {
   if (!code.includes(COMPILE_TIME_SPECIFIER)) return;
   const ast = parseModule(code, filename);
-  const residual = ast.program.body.some(node => node.type === 'ImportDeclaration'
-    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast).length > 0;
+  const residual = mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
+    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).length > 0);
   if (residual) {
     throw new BuildGatesError(codes.RESIDUAL_IMPORT,
       `the compile-time import survived transformation. This is a Build Gates bug.`, { file: filename });

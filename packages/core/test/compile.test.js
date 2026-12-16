@@ -189,9 +189,31 @@ describe('transform: predicate replacement', () => {
       '@sealed class A { m = true; }');
   });
 
-  test('passes through a module that only mentions the specifier in comments or strings', () => {
-    const source = "// see build-gates/compile-time\nexport const s = 'build-gates/compile-time';";
-    assert.equal(compile(source).code, source);
+  test('leaves a module that only mentions the specifier in comments or strings to the host (#72)', () => {
+    for (const source of [
+      "// see build-gates/compile-time\nexport const s = 'build-gates/compile-time';",
+      "console.log('build-gates/compile-time', `build-gates/compile-time`);",
+    ]) {
+      assert.equal(compile(source), null, source);
+    }
+  });
+
+  test('compiles any number of aliases in one traversal (#72)', () => {
+    // A traversal per alias took about 11 seconds for 1,600; one takes well under one.
+    const n = 1600;
+    const names = Array.from({ length: n }, (_, i) => `env as g${i}`).join(', ');
+    const calls = Array.from({ length: n }, (_, i) => `g${i}('${i % 2 ? 'E3' : 'E2'}')`).join(', ');
+    const started = performance.now();
+    const { code } = compile(`import { ${names} } from 'build-gates/compile-time';\nlog(${calls});`);
+    assert.ok(performance.now() - started < 3000, `${n} aliases took ${Math.round(performance.now() - started)} ms`);
+    assert.equal(squash(code), `log(${Array.from({ length: n }, (_, i) => String(i % 2 === 1)).join(', ')});`);
+  });
+
+  test('names too deep a nesting instead of a syntax error (#72)', () => {
+    let expression = '0';
+    for (let i = 0; i < 20000; i++) expression = `(env('E3') ? ${expression} : 0)`;
+    assert.throws(() => compile(`${IMPORT}export const v = ${expression};`), error => error.code === 'BG104'
+      && /nests expressions too deeply[^]*call stack ran out[^]*Split the deepest expression/.test(error.message));
   });
 
   test('rejects a target outside the configured environments', () => {

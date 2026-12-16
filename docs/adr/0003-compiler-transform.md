@@ -94,6 +94,21 @@ compiler also resolves each referenced identifier in the module to its binding
 and checks the union. Tests found no value-position reference that Babel
 misses. The second walk is a safeguard.
 
+*Amended for issue #72.* Cost is proportional to what a module uses:
+
+- A module whose syntax tree has no import, export, `import()`, `require()`
+  or import-equals naming the specifier, such as one that only mentions it in
+  a comment or a string, returns `null` after the parse. A plain walk of the
+  tree, without the scopes a Babel traversal builds, decides this. There is no
+  traversal and no source map, and the host builds the module as written.
+- One traversal collects the references of every imported name and the other
+  module forms. A traversal per name made a module with many aliases cost
+  quadratically, and every name cost a pass over the whole module.
+- The parser recurses once per level of nesting. A module nested deeper than
+  the call stack allows, around 500 conditional expressions with Node's
+  default stack, fails with a `BG104` that says so, instead of reporting a
+  syntax error in code the host builds.
+
 ### Diagnostics
 
 The compiler reports every problem in a module, in source order, as one
