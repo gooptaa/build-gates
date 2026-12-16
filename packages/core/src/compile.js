@@ -12,6 +12,37 @@ const traverse = traverseModule.default ?? traverseModule;
 /** The compile-only module specifier that applications import `env` from. */
 export const COMPILE_TIME_SPECIFIER = 'build-gates/compile-time';
 
+/**
+ * The specifier as a string literal's source text can spell it: each
+ * character as itself or as an escape that cooks to it (`\x2d`, `\u002d`,
+ * `\u{2d}`, or `\-` for a character without a meaning of its own), with
+ * line continuations anywhere. Escape-free text is matched with includes.
+ */
+const spelled = (() => {
+  const continuation = String.raw`(?:\\(?:\r\n|[\n\r\u2028\u2029]))*`;
+  const character = c => {
+    // Every character of the specifier is two hex digits, in either case.
+    const hex = [...c.codePointAt(0).toString(16)].map(d => (/[a-f]/.test(d) ? `[${d}${d.toUpperCase()}]` : d)).join('');
+    const forms = [c.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'),
+      String.raw`\\x${hex}`, String.raw`\\u00${hex}`, String.raw`\\u\{0*${hex}\}`];
+    // Letters with a meaning of their own after a backslash: \b, \t, \u.
+    if (!/[bfnrtvux0-9]/.test(c)) forms.push(String.raw`\\${forms[0]}`);
+    return `(?:${forms.join('|')})`;
+  };
+  return new RegExp([...COMPILE_TIME_SPECIFIER].map(character).join(continuation));
+})();
+
+/**
+ * Whether the source might name the compile-time specifier: as written, or
+ * with escapes a string literal cooks to it (issue #65). The adapters and
+ * validate skip a module without it; true does not mean the module uses it.
+ *
+ * @param {string} source
+ */
+export function mentionsSpecifier(source) {
+  return source.includes(COMPILE_TIME_SPECIFIER) || (source.includes('\\') && spelled.test(source));
+}
+
 const API = 'env';
 
 // Syntax the hosts build that Babel parses only on request (issue #70):
@@ -111,7 +142,8 @@ function parseModule(source, filename) {
  * that mentions it only otherwise, such as in a comment, does not use it,
  * even if it cannot be parsed (issue #70).
  */
-const quotesSpecifier = source => ['\'', '"', '`'].some(quote => source.includes(`${quote}${COMPILE_TIME_SPECIFIER}${quote}`));
+const quoted = new RegExp(`(["'\`])${spelled.source}\\1`);
+const quotesSpecifier = source => quoted.test(source);
 
 /**
  * The parser and traversal recurse once per level of nesting, so deeply
@@ -243,7 +275,7 @@ function otherReferenceVisitor(found) {
  * @param {string} filename
  */
 export function referencesCompileTime(source, filename) {
-  if (!source.includes(COMPILE_TIME_SPECIFIER)) return false;
+  if (!mentionsSpecifier(source)) return false;
   let ast;
   try {
     ast = parseModule(source, filename);
@@ -280,7 +312,7 @@ export function transform(source, { filename, resolution, sourceMap = true }) {
     throw new BuildGatesError(codes.UNKNOWN_TARGET,
       `target ${JSON.stringify(target)} is not a configured environment.`, { file: filename });
   }
-  if (!source.includes(COMPILE_TIME_SPECIFIER)) return null;
+  if (!mentionsSpecifier(source)) return null;
 
   let ast;
   try {
@@ -433,7 +465,7 @@ function configured({ environments, groups }) {
 
 /** Internal invariant: a transformed module never imports the compile-time specifier. */
 function assertNoResidualImport(code, filename) {
-  if (!code.includes(COMPILE_TIME_SPECIFIER)) return;
+  if (!mentionsSpecifier(code)) return;
   const ast = parseModule(code, filename);
   const residual = mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).length > 0);

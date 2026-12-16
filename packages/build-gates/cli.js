@@ -135,7 +135,7 @@ async function compileSources(files, resolutions) {
   const failures = new Map();
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    if (!source.includes(COMPILE_TIME_SPECIFIER) || !referencesCompileTime(source, file)) continue;
+    if (!referencesCompileTime(source, file)) continue;
     modules.push(file);
     for (const resolution of resolutions) {
       try {

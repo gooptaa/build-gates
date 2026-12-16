@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { extname } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, environmentsOf, findConfig, loadConfig, referencesCompileTime,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, environmentsOf, findConfig, loadConfig, mentionsSpecifier, referencesCompileTime,
   supportedExtensions, transform, validateConfig,
 } from '#core';
 
@@ -167,7 +167,7 @@ function nestingRule({ description, anchor, check, message }) {
     create(context) {
       return {
         Program(program) {
-          if (!context.sourceCode.text.includes(COMPILE_TIME_SPECIFIER)) return;
+          if (!mentionsSpecifier(context.sourceCode.text)) return;
           const { config } = resolveConfig(context);
           if (!config) return;
           const all = new Set(config.environments);

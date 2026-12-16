@@ -395,6 +395,16 @@ async function verifySyntax() {
   });
   assert.match(deferred.outputFiles[0].text, /import defer \* as later from "\.\/later\.js"/);
 
+  // A specifier written with an escape is compiled too (#65).
+  await writeFile(join(dir, 'escaped.js'),
+    "import { env } from 'build\\x2dgates/compile\\u{2d}time';\nconsole.log(env('E3') ? 'E3 on' : 'E3 off');\n");
+  const escaped = join(root, 'out', `syntax-${outputs++}.mjs`);
+  await esbuild.build({
+    absWorkingDir: root, entryPoints: [join(dir, 'escaped.js')], outfile: escaped, bundle: true, platform: 'node',
+    format: 'esm', logLevel: 'silent', plugins: [buildGates({ target: 'E3' })],
+  });
+  assert.equal(run([escaped]).stdout, 'E3 on');
+
   // Without the plugin, the compile-time import fails resolution and nothing is written.
   const bare = join(root, 'out', `syntax-${outputs++}.mjs`);
   await assert.rejects(esbuild.build({
@@ -402,7 +412,7 @@ async function verifySyntax() {
     format: 'esm', target: 'es2022', logLevel: 'silent',
   }), resolutionError);
   await assertMissing(bare);
-  console.log('esbuild: TC39 decorators and assert import attributes compiled, a decorated module that only mentions the specifier in a comment built, a module Build Gates cannot parse that only mentions it was left to esbuild, and without the plugin the build failed');
+  console.log('esbuild: TC39 decorators and assert import attributes compiled, a decorated module that only mentions the specifier in a comment built, a module Build Gates cannot parse that only mentions it was left to esbuild, a specifier written with escapes compiled, and without the plugin the build failed');
 }
 
 const cwd = process.cwd();

@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { parse } from '@babel/parser';
 
-import { BuildGatesError, referencesCompileTime, transform, validateConfig } from '../src/index.js';
+import { BuildGatesError, mentionsSpecifier, referencesCompileTime, transform, validateConfig } from '../src/index.js';
 
 const config = validateConfig({ environments: ['E0', 'E1', 'E2', 'E3', 'prod-eu', 'PROD'] });
 const IMPORT = "import { env } from 'build-gates/compile-time';\n";
@@ -195,6 +195,22 @@ describe('transform: predicate replacement', () => {
       "console.log('build-gates/compile-time', `build-gates/compile-time`);",
     ]) {
       assert.equal(compile(source), null, source);
+    }
+  });
+
+  test('compiles a specifier written with escapes (#65)', () => {
+    const B = '\\';
+    for (const spelling of [
+      `build${B}u002dgates/compile-time`, `build${B}x2Dgates/compile${B}u{00002d}time`,
+      `build-gates${B}/compile-time`, `build${B}-gates/compile-time`, `bui${B}\nld-gates/compile-time`,
+    ]) {
+      const source = `import { env } from '${spelling}';\nlog(env('E3'), env('E2'));`;
+      assert.equal(mentionsSpecifier(source), true, spelling);
+      assert.equal(referencesCompileTime(source, 'module.ts'), true, spelling);
+      assert.equal(squash(compile(source).code), 'log(true, false);', spelling);
+    }
+    for (const other of ['BUILD-GATES/COMPILE-TIME', `build${B}x2gates/compile-time`, `build-gates/compile-ti${B}u0045e`]) {
+      assert.equal(mentionsSpecifier(`import x from '${other}';`), false, other);
     }
   });
 

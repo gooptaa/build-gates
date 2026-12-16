@@ -9,6 +9,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A module that writes the specifier with an escape, such as
+  `'build\u002dgates/compile-time'`, is compiled by every adapter and
+  checked by `validate` and the ESLint rule. Before, they skipped it, and
+  the host failed the build (#65).
 - A module that only mentions `build-gates/compile-time`, in a comment or a
   string, is left to the host after the parse, without a traversal or a
   source map: a 3.7 MB module took 1 second instead of 8. Aliases of `env`

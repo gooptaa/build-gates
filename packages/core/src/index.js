@@ -16,7 +16,7 @@ export {
   DEFAULT_MANIFEST_FILE, createManifest, parseManifestOption, serializeManifest,
 } from './manifest.js';
 export {
-  COMPILE_TIME_SPECIFIER, referencesCompileTime, supportedExtensions, transform,
+  COMPILE_TIME_SPECIFIER, mentionsSpecifier, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';
 
 const { version } = createRequire(import.meta.url)('../package.json');
