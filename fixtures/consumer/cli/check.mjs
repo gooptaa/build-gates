@@ -313,6 +313,10 @@ async function verifyProvenance() {
     `<!doctype html>\n<html><body><script type="module">console.log(1); /*! build-gates ${e2Stamp} */</script></body></html>\n`);
   assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ }),
     /out\/inline\/index\.html: compiled by Build Gates for another target or config/);
+  // A script inside an HTML comment never runs, so its stamp does not count.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<!doctype html>\n<html><body><!-- <script>console.log(1); /*! build-gates ${e2Stamp} */</script> --><script>console.log(2);</script></body></html>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
   output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/deploy'], { fails: /1 problem in/ });
   assert.match(output, /out\/deploy\/remote\/build-gates\.json: compiled by Build Gates for another target or config \(bg1:[0-9a-f]{16}, for "E2"\), not for "E3"/);
   cli(['scan', '--allow-map-sources', '--target', 'E2', 'out/stamp-E3'], { fails: /not for "E2"/ });
