@@ -683,7 +683,9 @@ async function scan(args) {
     if (target !== undefined) entry.targets.add(target);
     stamps.set(stamp, entry);
   };
-  for (const file of (await findFiles(positionals, path => basename(path) === 'build-gates.json'))
+  // Manifests anywhere under the paths, dot directories and node_modules
+  // included: a framework's server output, such as .next/server, has its own.
+  for (const file of (await findFiles(positionals, path => basename(path) === 'build-gates.json', { everything: true }))
     .filter(path => basename(path) === 'build-gates.json')) {
     let manifest;
     try {

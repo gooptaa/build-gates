@@ -22,11 +22,16 @@ const readJson = file => {
 function pnpmPackages(file) {
   const patterns = [];
   let inList = false;
+  const unquote = item => item.trim().replace(/^(['"])(.*)\1$/, '$2');
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    if (/^packages\s*:/.test(line)) {
+    // A flow-style list on one line: packages: [apps/*, 'libs/*']
+    const inline = /^packages\s*:\s*\[(.*)\]\s*(?:#.*)?$/.exec(line);
+    if (inline) {
+      patterns.push(...inline[1].split(',').map(unquote).filter(Boolean));
+    } else if (/^packages\s*:/.test(line)) {
       inList = true;
     } else if (inList && /^\s*-\s*/.test(line)) {
-      patterns.push(line.replace(/^\s*-\s*/, '').replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2'));
+      patterns.push(unquote(line.replace(/^\s*-\s*/, '').replace(/\s+#.*$/, '')));
     } else if (inList && /^\S/.test(line)) {
       inList = false;
     }
@@ -123,8 +128,15 @@ export function checkWorkspaceLibraries(cwd) {
     return [{ rel, name: pkg?.name, dependencies, library: project?.projectType === 'library', configs: pluginConfigs(dir) }];
   });
 
+  // The workspace root can be the app that depends on its libraries.
+  const rootPackage = existsSync(join(root, 'package.json')) ? readJson(join(root, 'package.json')) : undefined;
+  const consumers = [...packages, {
+    rel: '(the workspace root)',
+    dependencies: new Set(['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+      .flatMap(field => Object.keys(rootPackage?.[field] ?? {}))),
+  }];
   const found = packages.filter(({ configs }) => configs.length > 0).flatMap(item => {
-    const dependents = item.name ? packages.filter(other => other !== item && other.dependencies.has(item.name)) : [];
+    const dependents = item.name ? consumers.filter(other => other !== item && other.dependencies.has(item.name)) : [];
     if (dependents.length === 0 && !item.library) return [];
     const why = dependents.length > 0
       ? `${dependents.map(({ rel }) => rel).join(', ')} ${dependents.length === 1 ? 'depends' : 'depend'} on it`

@@ -361,7 +361,8 @@ fails because it publishes the code the build removed (see
 `--allow-map-sources` if you keep your maps private.
 
 `scan` also reads the stamps builds record: in each `build-gates.json` under
-the paths, and in stamp comments that survived. It fails when it finds more
+the paths, dot directories and `node_modules` included, and in stamp
+comments that survived in the files it checks. It fails when it finds more
 than one, as in a deploy directory that combines a Module Federation host
 and a remote, or an app and a library, built for different targets. With
 `--target`, which reads the config, every stamp must be that target's. A

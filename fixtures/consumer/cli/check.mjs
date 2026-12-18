@@ -300,6 +300,12 @@ async function verifyProvenance() {
   let output = cli(['scan', '--allow-map-sources', 'out/deploy'], { fails: /compiled for 2 targets or configs; one deploy should hold one/ });
   assert.match(output, /out\/deploy\/remote\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E2"/);
   assert.match(output, /out\/deploy\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E3"/);
+  // A manifest under a dot directory, as .next/server holds, counts too.
+  await cp(join(root, 'out/stamp-E3'), join(root, 'out/dotted'), { recursive: true });
+  await mkdir(join(root, 'out/dotted/.next/server'), { recursive: true });
+  await cp(join(root, 'out/stamp-E2/build-gates.json'), join(root, 'out/dotted/.next/server/build-gates.json'));
+  assert.match(cli(['scan', '--allow-map-sources', 'out/dotted'], { fails: /compiled for 2 targets or configs/ }),
+    /out\/dotted\/\.next\/server\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E2"/);
   output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/deploy'], { fails: /1 problem in/ });
   assert.match(output, /out\/deploy\/remote\/build-gates\.json: compiled by Build Gates for another target or config \(bg1:[0-9a-f]{16}, for "E2"\), not for "E3"/);
   cli(['scan', '--allow-map-sources', '--target', 'E2', 'out/stamp-E3'], { fails: /not for "E2"/ });
@@ -333,7 +339,15 @@ async function verifyProvenance() {
   await write(join(ws, 'libs/nx-lib/project.json'), { name: 'nx-lib', projectType: 'library' });
   await write(join(ws, 'libs/nx-lib/rollup.config.mjs'), "import { buildGates } from 'build-gates/rollup';\n");
   assert.match(doctorIn(ws), /^warn\s+workspace libraries\s+libs\/nx-lib builds with a Build Gates plugin in rollup\.config\.mjs \(build-gates\/rollup\), and its Nx project is a library$/m);
-  console.log('cli doctor: warned about a workspace library and an Nx library built with a plugin, not about an app or a test config');
+  // The workspace root as the app, and pnpm's inline package list.
+  const pnpmWs = join(root, 'workspaces/pnpm-root');
+  await write(join(pnpmWs, 'package.json'), { name: 'root-app', private: true, dependencies: { '@acme/ui': 'workspace:*' } });
+  await write(join(pnpmWs, 'pnpm-workspace.yaml'), "packages: ['packages/*']\n");
+  await write(join(pnpmWs, 'build-gates.config.js'), "export default { environments: ['E2', 'E3'] };\n");
+  await write(join(pnpmWs, 'packages/ui/package.json'), { name: '@acme/ui' });
+  await write(join(pnpmWs, 'packages/ui/vite.config.js'), plugin);
+  assert.match(doctorIn(pnpmWs), /^warn\s+workspace libraries\s+packages\/ui builds with a Build Gates plugin in vite\.config\.js \(build-gates\/vite\), and \(the workspace root\) depends on it$/m);
+  console.log('cli doctor: warned about a workspace library and an Nx library built with a plugin, not about an app or a test config; the workspace root counts as a dependent, and pnpm\'s inline list is read');
 }
 
 async function verifyGroups() {
