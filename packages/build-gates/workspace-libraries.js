@@ -18,6 +18,32 @@ const readJson = file => {
   }
 };
 
+/** A flow list's items, split on commas outside quotes and braces: 'a/{b,c}', d. */
+function flowItems(text) {
+  const items = [];
+  let current = '';
+  let quote;
+  let depth = 0;
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth = Math.max(0, depth - 1);
+    } else if (char === ',' && depth === 0) {
+      items.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  items.push(current);
+  return items;
+}
+
 /** The `packages:` list of a pnpm-workspace.yaml, read line by line. */
 function pnpmPackages(file) {
   const patterns = [];
@@ -27,7 +53,7 @@ function pnpmPackages(file) {
     // A flow-style list on one line: packages: [apps/*, 'libs/*']
     const inline = /^packages\s*:\s*\[(.*)\]\s*(?:#.*)?$/.exec(line);
     if (inline) {
-      patterns.push(...inline[1].split(',').map(unquote).filter(Boolean));
+      patterns.push(...flowItems(inline[1]).map(unquote).filter(Boolean));
     } else if (/^packages\s*:/.test(line)) {
       inList = true;
     } else if (inList && /^\s*-\s*/.test(line)) {

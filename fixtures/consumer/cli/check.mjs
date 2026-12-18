@@ -347,6 +347,9 @@ async function verifyProvenance() {
   await write(join(pnpmWs, 'packages/ui/package.json'), { name: '@acme/ui' });
   await write(join(pnpmWs, 'packages/ui/vite.config.js'), plugin);
   assert.match(doctorIn(pnpmWs), /^warn\s+workspace libraries\s+packages\/ui builds with a Build Gates plugin in vite\.config\.js \(build-gates\/vite\), and \(the workspace root\) depends on it$/m);
+  // A brace pattern's comma is not an item separator.
+  await write(join(pnpmWs, 'pnpm-workspace.yaml'), "packages: ['packages/{ui,shared}', tools/*]  # inline\n");
+  assert.match(doctorIn(pnpmWs), /^warn\s+workspace libraries\s+packages\/ui builds with a Build Gates plugin/m);
   console.log('cli doctor: warned about a workspace library and an Nx library built with a plugin, not about an app or a test config; the workspace root counts as a dependent, and pnpm\'s inline list is read');
 }
 
