@@ -640,6 +640,21 @@ const gatedSources = map => embeddedSources(map)
   .filter(({ name, content }) => referencesCompileTime(content, name.replace(/[?#].*$/, '')))
   .map(({ name }) => name);
 
+/** The bodies of an HTML document's script elements, found by plain search. */
+function inlineScripts(html) {
+  const lower = html.toLowerCase();
+  const scripts = [];
+  for (let at = lower.indexOf('<script'); at >= 0; at = lower.indexOf('<script', at + 1)) {
+    const open = lower.indexOf('>', at);
+    if (open < 0) break;
+    const close = lower.indexOf('</script', open);
+    if (close < 0) break;
+    scripts.push(html.slice(open + 1, close));
+    at = close;
+  }
+  return scripts;
+}
+
 async function scan(args) {
   const { values, positionals } = parse(args, {
     'allow-map-sources': { type: 'boolean' }, forbid: { type: 'string', multiple: true },
@@ -727,7 +742,9 @@ async function scan(args) {
     for (const at of positions(text, COMPILE_TIME_SPECIFIER)) {
       problems.push(`${display(file)}:${at}: contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`);
     }
-    for (const stamp of stampsIn(text)) record(stamp, file);
+    for (const script of /\.html?$/i.test(file) ? inlineScripts(text) : [text]) {
+      for (const stamp of stampsIn(script)) record(stamp, file);
+    }
     for (const forbiddenText of forbidden) {
       for (const at of positions(text, forbiddenText)) {
         problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(forbiddenText)}`);
