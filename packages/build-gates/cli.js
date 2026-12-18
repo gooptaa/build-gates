@@ -641,51 +641,56 @@ const gatedSources = map => embeddedSources(map)
   .map(({ name }) => name);
 
 /**
- * The bodies of an HTML document's script elements, found by plain search,
- * outside HTML comments: a commented-out script never runs.
+ * The bodies of an HTML document's script elements. A small tokenizer: it
+ * skips comments, and reads every tag's attributes with their quotes, so
+ * `<!--` or `<script` in an attribute value is not markup. Names fold ASCII
+ * case only, so offsets into the document stay the same.
  */
 function inlineScripts(html) {
-  const lower = html.toLowerCase();
-  // A tag name ends at whitespace, a slash or >, as in <script> but not
-  // <scripts> or </script-template>.
-  const ends = index => index >= lower.length || /[\s/>]/.test(lower[index]);
-  const find = (name, from) => {
-    for (let index = lower.indexOf(name, from); index >= 0; index = lower.indexOf(name, index + 1)) {
-      if (ends(index + name.length)) return index;
-    }
-    return -1;
-  };
+  const lower = html.replace(/[A-Z]+/g, letters => letters.toLowerCase());
+  const nameChar = /[a-z0-9-]/;
   const scripts = [];
   let at = 0;
-  while (at < lower.length) {
-    const comment = lower.indexOf('<!--', at);
-    const script = find('<script', at);
-    if (script < 0) break;
-    if (comment >= 0 && comment < script) {
-      const end = lower.indexOf('-->', comment + 4);
+  while (at < html.length) {
+    const lt = lower.indexOf('<', at);
+    if (lt < 0) break;
+    if (lower.startsWith('<!--', lt)) {
+      const end = lower.indexOf('-->', lt + 4);
       if (end < 0) break;
       at = end + 3;
       continue;
     }
-    // The opening tag ends at the first > outside a quoted attribute value.
-    let open = -1;
+    const closing = lower[lt + 1] === '/';
+    let index = lt + (closing ? 2 : 1);
+    if (!/[a-z]/.test(lower[index] ?? '')) {
+      // Not a tag, such as `a < b` in text, or `<!doctype>`: skip the <.
+      at = lt + 1;
+      continue;
+    }
+    const nameStart = index;
+    while (index < lower.length && nameChar.test(lower[index])) index += 1;
+    const name = lower.slice(nameStart, index);
+    // The tag ends at the first > outside a quoted attribute value.
     let quote;
-    for (let index = script + 7; index < lower.length; index += 1) {
+    for (; index < lower.length; index += 1) {
       const char = lower[index];
       if (quote) {
         if (char === quote) quote = undefined;
       } else if (char === '"' || char === "'") {
         quote = char;
       } else if (char === '>') {
-        open = index;
         break;
       }
     }
-    if (open < 0) break;
-    const close = find('</script', open);
+    if (index >= lower.length) break;
+    at = index + 1;
+    if (closing || name !== 'script') continue;
+    // The body runs to </script followed by whitespace, a slash or >.
+    let close = lower.indexOf('</script', at);
+    while (close >= 0 && !/^[\s/>]?$/.test(lower[close + 8] ?? '')) close = lower.indexOf('</script', close + 1);
     if (close < 0) break;
-    scripts.push(html.slice(open + 1, close));
-    at = close + 1;
+    scripts.push(html.slice(at, close));
+    at = close;
   }
   return scripts;
 }

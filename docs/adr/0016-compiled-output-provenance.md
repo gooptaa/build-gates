@@ -177,11 +177,10 @@ for its own target.
 - **`scan` and `doctor`.** `scan` reads the stamps in `build-gates.json`
   files under its paths and in comments in the scripts it checks, comments
   only, and names each file with a stamp that differs. In HTML it reads the
-  body of each `script` element outside comments, found by a plain search
-  that honors quoted attributes and tag-name boundaries; it is not a full
-  HTML parser, so unusual markup, such as `<script` inside another
-  element's attribute value, can hide a stamp or count one that is not in a
-  script. `--target` takes
+  body of each `script` element, found by a small tokenizer that skips
+  comments and reads each tag's quoted attributes. It is not a full HTML
+  parser: it does not know the other raw-text elements, such as `textarea`
+  or `template` content, so markup inside them can be misread. `--target` takes
   `--config` and not `BUILD_GATES_TARGET`, so a scan without a config needs
   none. `doctor` reads the workspace's packages from npm, Yarn, and Bun
   `workspaces`, `pnpm-workspace.yaml`, and Nx `project.json` files. It warns

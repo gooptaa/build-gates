@@ -323,6 +323,15 @@ async function verifyProvenance() {
     `<scripts>/*! build-gates bg1:0000000000000000 */</scripts>\n<script>const t = "</script-template>"; /*! build-gates ${e2Stamp} */</script>\n`);
   output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ });
   assert.match(output, /index\.html: compiled by Build Gates for another target or config \(bg1:(?!0{16})/);
+  // Text before the script whose lowercase is longer, and <!-- in an
+  // attribute value, do not hide the script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<p>İstanbul</p><div data-marker="<!--"></div><script>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  // <script in another element's attribute value is not a script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<div title="<script>/*! build-gates ${e2Stamp} */</script>"></div>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
   // A script inside an HTML comment never runs, so its stamp does not count.
   await writeFile(join(root, 'out/inline/index.html'),
     `<!doctype html>\n<html><body><!-- <script>console.log(1); /*! build-gates ${e2Stamp} */</script> --><script>console.log(2);</script></body></html>\n`);
