@@ -658,7 +658,20 @@ function inlineScripts(html) {
       at = end + 3;
       continue;
     }
-    const open = lower.indexOf('>', script);
+    // The opening tag ends at the first > outside a quoted attribute value.
+    let open = -1;
+    let quote;
+    for (let index = script + 7; index < lower.length; index += 1) {
+      const char = lower[index];
+      if (quote) {
+        if (char === quote) quote = undefined;
+      } else if (char === '"' || char === "'") {
+        quote = char;
+      } else if (char === '>') {
+        open = index;
+        break;
+      }
+    }
     if (open < 0) break;
     const close = lower.indexOf('</script', open);
     if (close < 0) break;

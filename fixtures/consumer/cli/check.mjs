@@ -313,6 +313,10 @@ async function verifyProvenance() {
     `<!doctype html>\n<html><body><script type="module">console.log(1); /*! build-gates ${e2Stamp} */</script></body></html>\n`);
   assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ }),
     /out\/inline\/index\.html: compiled by Build Gates for another target or config/);
+  // A > inside a quoted attribute does not end the opening tag.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<!doctype html>\n<script data-label="a > b" type='module'>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
   // A script inside an HTML comment never runs, so its stamp does not count.
   await writeFile(join(root, 'out/inline/index.html'),
     `<!doctype html>\n<html><body><!-- <script>console.log(1); /*! build-gates ${e2Stamp} */</script> --><script>console.log(2);</script></body></html>\n`);
