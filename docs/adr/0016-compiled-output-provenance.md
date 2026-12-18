@@ -178,9 +178,11 @@ for its own target.
   files under its paths and in comments in the scripts it checks, comments
   only, and names each file with a stamp that differs. In HTML it reads the
   body of each `script` element, found by a small tokenizer that skips
-  comments and reads each tag's quoted attributes. It is not a full HTML
-  parser: it does not know the other raw-text elements, such as `textarea`
-  or `template` content, so markup inside them can be misread. `--target` takes
+  comments and the text of text-only elements (`style`, `textarea`,
+  `title`, `xmp`, `iframe`, `noembed`, `noframes`), and reads each tag's
+  quoted attributes. It is not a full HTML parser: foreign content, such as
+  SVG's own `script` and CDATA, and the parser's error recovery are not
+  modeled. `--target` takes
   `--config` and not `BUILD_GATES_TARGET`, so a scan without a config needs
   none. `doctor` reads the workspace's packages from npm, Yarn, and Bun
   `workspaces`, `pnpm-workspace.yaml`, and Nx `project.json` files. It warns

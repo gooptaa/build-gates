@@ -328,6 +328,14 @@ async function verifyProvenance() {
   await writeFile(join(root, 'out/inline/index.html'),
     `<p>İstanbul</p><div data-marker="<!--"></div><script>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
   cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  // A text-only element's content is text: <!-- in a textarea does not hide
+  // the script after it, and <script> in a style or title is not a script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<textarea><!--</textarea><script>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<title><script>/*! build-gates ${e2Stamp} */</script></title><style>a::after { content: "<script>/*! build-gates ${e2Stamp} */</script>"; }</style>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
   // <script in another element's attribute value is not a script.
   await writeFile(join(root, 'out/inline/index.html'),
     `<div title="<script>/*! build-gates ${e2Stamp} */</script>"></div>\n`);

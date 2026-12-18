@@ -642,13 +642,16 @@ const gatedSources = map => embeddedSources(map)
 
 /**
  * The bodies of an HTML document's script elements. A small tokenizer: it
- * skips comments, and reads every tag's attributes with their quotes, so
- * `<!--` or `<script` in an attribute value is not markup. Names fold ASCII
+ * skips comments and the text of text-only elements, such as `textarea`
+ * and `style`, and reads every tag's attributes with their quotes, so
+ * `<!--` or `<script` in an attribute value or such text is not markup. Names fold ASCII
  * case only, so offsets into the document stay the same.
  */
 function inlineScripts(html) {
   const lower = html.replace(/[A-Z]+/g, letters => letters.toLowerCase());
   const nameChar = /[a-z0-9-]/;
+  // Elements whose content is text, not markup, up to their closing tag.
+  const textOnly = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']);
   const scripts = [];
   let at = 0;
   while (at < html.length) {
@@ -684,12 +687,14 @@ function inlineScripts(html) {
     }
     if (index >= lower.length) break;
     at = index + 1;
-    if (closing || name !== 'script') continue;
-    // The body runs to </script followed by whitespace, a slash or >.
-    let close = lower.indexOf('</script', at);
-    while (close >= 0 && !/^[\s/>]?$/.test(lower[close + 8] ?? '')) close = lower.indexOf('</script', close + 1);
+    if (closing || !textOnly.has(name)) continue;
+    // A script's body, or another text-only element's text, runs to its
+    // closing tag: the name followed by whitespace, a slash or >.
+    const end = `</${name}`;
+    let close = lower.indexOf(end, at);
+    while (close >= 0 && !/^[\s/>]?$/.test(lower[close + end.length] ?? '')) close = lower.indexOf(end, close + 1);
     if (close < 0) break;
-    scripts.push(html.slice(at, close));
+    if (name === 'script') scripts.push(html.slice(at, close));
     at = close;
   }
   return scripts;
