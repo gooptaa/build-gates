@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `build-gates scan` fails when the output holds more than one Build Gates
+  stamp, as a deploy that mixes builds for different targets does, and with
+  `--target`, when any stamp is not that target's. `build-gates doctor` warns
+  about a workspace library built with a Build Gates plugin (#61,
+  [ADR 0016](docs/adr/0016-compiled-output-provenance.md)).
 - A build fails with `BG302` when it bundles a library compiled by Build
   Gates for another target or config, such as an Nx buildable library or a
   package published already compiled. Every plugin now writes

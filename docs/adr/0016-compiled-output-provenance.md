@@ -1,8 +1,8 @@
 # ADR 0016 — Detecting output compiled for another target
 
 **Status:** Accepted (issue #61); the maintainer settled the open questions
-on 2026-12-16, below. Items 1–3 are implemented, as the implementation notes
-below record; `scan` (item 4) and the `doctor` warning are not yet. Amends
+on 2026-12-16, below. Implemented, as the implementation notes below
+record. Amends
 [ADR 0003](0003-compiler-transform.md), [ADR 0008](0008-cli.md), and
 [ADR 0009](0009-build-manifest.md).
 
@@ -173,6 +173,22 @@ for its own target.
 - **Cache keys.** Whether the manifest is on changes what a module compiles
   to, the stamp comment, so it is part of the Webpack and Rspack cache version
   and the Rollup and Vitest cache keys.
+
+- **`scan` and `doctor`.** `scan` reads the stamps in `build-gates.json`
+  files under its paths and in comments in the scripts it checks, comments
+  only, and names each file with a stamp that differs. In HTML it reads the
+  body of each `script` element, found by a small tokenizer that skips
+  comments and the text of text-only elements (`style`, `textarea`,
+  `title`, `xmp`, `iframe`, `noembed`, `noframes`), and reads each tag's
+  quoted attributes. It is not a full HTML parser: foreign content, such as
+  SVG's own `script` and CDATA, and the parser's error recovery are not
+  modeled. `--target` takes
+  `--config` and not `BUILD_GATES_TARGET`, so a scan without a config needs
+  none. `doctor` reads the workspace's packages from npm, Yarn, and Bun
+  `workspaces`, `pnpm-workspace.yaml`, and Nx `project.json` files. It warns
+  about one whose `*.config.*` file, other than a test, lint, or Build Gates
+  config, imports a Build Gates plugin, when another package depends on it
+  or its Nx project is a library.
 
 ## Alternatives considered
 
