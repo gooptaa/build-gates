@@ -30,8 +30,25 @@ export function stripJsonc(text) {
       out += char;
     }
   }
-  // A comma before a closing bracket, outside strings (strings were copied whole above).
-  return out.replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (match, string, close) => string ?? close);
+  // Drop a comma before a closing bracket, outside strings, in one pass: a
+  // regular expression that looks past whitespace backtracks on long runs.
+  let result = '';
+  for (let index = 0; index < out.length; index += 1) {
+    const char = out[index];
+    if (char === '"') {
+      let end = index + 1;
+      while (end < out.length && out[end] !== '"') end += out[end] === '\\' ? 2 : 1;
+      result += out.slice(index, end + 1);
+      index = end;
+    } else if (char === ',') {
+      let next = index + 1;
+      while (next < out.length && /\s/.test(out[next])) next += 1;
+      if (out[next] !== '}' && out[next] !== ']') result += char;
+    } else {
+      result += char;
+    }
+  }
+  return result;
 }
 
 const readJson = file => {
