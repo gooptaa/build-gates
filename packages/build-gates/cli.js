@@ -646,11 +646,20 @@ const gatedSources = map => embeddedSources(map)
  */
 function inlineScripts(html) {
   const lower = html.toLowerCase();
+  // A tag name ends at whitespace, a slash or >, as in <script> but not
+  // <scripts> or </script-template>.
+  const ends = index => index >= lower.length || /[\s/>]/.test(lower[index]);
+  const find = (name, from) => {
+    for (let index = lower.indexOf(name, from); index >= 0; index = lower.indexOf(name, index + 1)) {
+      if (ends(index + name.length)) return index;
+    }
+    return -1;
+  };
   const scripts = [];
   let at = 0;
   while (at < lower.length) {
     const comment = lower.indexOf('<!--', at);
-    const script = lower.indexOf('<script', at);
+    const script = find('<script', at);
     if (script < 0) break;
     if (comment >= 0 && comment < script) {
       const end = lower.indexOf('-->', comment + 4);
@@ -673,7 +682,7 @@ function inlineScripts(html) {
       }
     }
     if (open < 0) break;
-    const close = lower.indexOf('</script', open);
+    const close = find('</script', open);
     if (close < 0) break;
     scripts.push(html.slice(open + 1, close));
     at = close + 1;

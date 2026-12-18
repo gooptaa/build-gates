@@ -317,6 +317,12 @@ async function verifyProvenance() {
   await writeFile(join(root, 'out/inline/index.html'),
     `<!doctype html>\n<script data-label="a > b" type='module'>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
   cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  // </script-template> in a string does not close the script, and <scripts>
+  // does not open one.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<scripts>/*! build-gates bg1:0000000000000000 */</scripts>\n<script>const t = "</script-template>"; /*! build-gates ${e2Stamp} */</script>\n`);
+  output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ });
+  assert.match(output, /index\.html: compiled by Build Gates for another target or config \(bg1:(?!0{16})/);
   // A script inside an HTML comment never runs, so its stamp does not count.
   await writeFile(join(root, 'out/inline/index.html'),
     `<!doctype html>\n<html><body><!-- <script>console.log(1); /*! build-gates ${e2Stamp} */</script> --><script>console.log(2);</script></body></html>\n`);
