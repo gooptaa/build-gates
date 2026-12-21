@@ -1,6 +1,6 @@
 # ADR 0010 — Supported versions
 
-**Status:** Accepted; Rspack added by [ADR 0014](0014-rspack.md). Proven by the CI `test` matrix, which runs `npm test`
+**Status:** Accepted; Rspack added by [ADR 0014](0014-rspack.md); Rollup 5 added (#101), see [Rollup 5](#rollup-5). Proven by the CI `test` matrix, which runs `npm test`
 on each Node version below with the newest hosts, and on Node 22.18.0 and
 24.23.0 with the oldest hosts.
 
@@ -32,7 +32,7 @@ pass with, and ends at its next major:
 | webpack-cli | (not a peer) | 7.0.0 | 7.3.1 | First release of the major. |
 | Rspack (`@rspack/core`) | `^2.2.0` | 2.2.0 | 2.3.7 | Earlier 2.x releases recompile modules that use Build Gates on every warm build (ADR 0014). |
 | @rspack/cli | (not a peer) | 2.2.0 | 2.3.7 | Matches `@rspack/core`. |
-| Rollup | `^4.0.0` | 4.0.0 | 4.70.0 | First release of the major. |
+| Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 | 4.70.0; 5.0.4 in its own check | First release of the major. |
 | @rollup/plugin-node-resolve | (not a peer) | 16.0.0 | 16.0.3 | First release of the major. |
 | Vite | `^8.0.0` | 8.0.0 | 8.4.1 | First release of the major. |
 | Vitest | `^5.1.2` | 5.1.2 | 5.1.2 | npm 10.9, the npm of Node 22, crashes installing any earlier Vitest 5 release. |
@@ -62,6 +62,26 @@ the npm of Node 22 releases, crash with `Cannot read properties of null (reading
 `build-gates`. Vitest 5.1.2 installs, so it is the floor: older releases may
 work for projects on npm 11, but are not tested.
 
+### Rollup 5
+
+Rollup 5 declares `engines.node` `>=22.22.0`, above the Node 22 floor, and
+every check installs with `--engine-strict`. The newest host set is installed
+into the workspace on every Node in the matrix, Node 22.18.0 included, so it
+stays on Rollup 4. Rollup 5 is tested like TypeScript 7:
+`npm run test:rollup5` runs the Rollup consumer check with the Rollup version in
+`fixtures/consumer/rollup5/package.json` installed in the consumer, with the
+newest host set, on each Node release that satisfies Rollup 5's `engines`
+(22.23.5, 24.11.0, and 24.23.0 in the matrix), and prints that it skipped on
+the others. The fixture's `engines.node` is Rollup's own, and the check fails
+when the installed Rollup declares another, so a Rollup 5 release that raises
+its floor cannot leave a skip that hides a failure. Dependabot proposes Rollup
+5 releases for that file and ignores Rollup majors in the workspace.
+
+The peer range is `^4.0.0 || ^5.0.0`, as ESLint's spans two majors. Rollup 5
+on Node 22.18.0 to 22.21 is outside Rollup's own support, not Build Gates'.
+The contract, optimizer, and browser checks run with Rollup 4; with Rollup
+5.0.2 in the workspace on Node 24.23.0, `npm test` passed.
+
 ## Alternatives considered
 
 - **Testing every combination.** Rejected as too slow for each pull request.
@@ -71,6 +91,8 @@ work for projects on npm 11, but are not tested.
   CLI profile. Revisit if users need them.
 - **Jest 30.0 and 30.1 with Babel 7.** A second Babel profile. Revisit if
   users need them.
+- **Rollup 5 as the newest host.** It would raise the Node floor to 22.22.0,
+  a breaking change, or need a newest set per Node release.
 - **Node 20.** Out of support upstream, and it would need an asynchronous
   config loader.
 - **Node 22.12 to 22.17.** The checks passed there with npm's default,

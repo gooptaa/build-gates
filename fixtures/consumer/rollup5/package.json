@@ -1,0 +1,11 @@
+{
+  "name": "build-gates-rollup5-check",
+  "private": true,
+  "description": "The Rollup 5 version the rollup5 consumer check installs. The workspace stays on Rollup 4, the newest major that supports every Node release Build Gates does; engines is Rollup 5's own, and the check runs only where Node satisfies it. Dependabot updates this file.",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "devDependencies": {
+    "rollup": "5.0.4"
+  }
+}

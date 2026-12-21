@@ -1,9 +1,9 @@
 // Fail when the tested versions in docs/compatibility.md differ from the
 // versions the checks install: the root package.json devDependencies (the
 // newest hosts and every other tool), fixtures/consumer/hosts.json (the
-// oldest hosts), and the TypeScript 7 check's own package.json. Also fail
-// when an example's package.json pins a version other than the root's, so
-// the examples users copy name what was tested.
+// oldest hosts), and the TypeScript 7 and Rollup 5 checks' own package.json
+// files. Also fail when an example's package.json pins a version other than
+// the root's, so the examples users copy name what was tested.
 //
 // With --fix, rewrite the tables and pins to match instead, and fail only on
 // what cannot be rewritten: a table row or example dependency this script
@@ -21,6 +21,7 @@ const read = async path => readFile(url(path), 'utf8');
 const { devDependencies: newest } = JSON.parse(await read('package.json'));
 const { oldest } = JSON.parse(await read('fixtures/consumer/hosts.json'));
 const { devDependencies: typescript7 } = JSON.parse(await read('fixtures/consumer/typescript7/package.json'));
+const rollup5 = JSON.parse(await read('fixtures/consumer/rollup5/package.json'));
 const docPath = 'docs/compatibility.md';
 const lines = (await read(docPath)).split('\n');
 
@@ -41,7 +42,8 @@ const hosts = {
   Webpack: `${oldest.webpack} with webpack-cli ${oldest['webpack-cli']}; ${newest.webpack} with webpack-cli ${newest['webpack-cli']}`,
   Rspack: `${oldest['@rspack/core']} with @rspack/cli ${oldest['@rspack/cli']}; ${newest['@rspack/core']} with @rspack/cli ${newest['@rspack/cli']}`,
   Rollup: `${oldest.rollup} with @rollup/plugin-node-resolve ${oldest['@rollup/plugin-node-resolve']}; ` +
-    `${newest.rollup} with ${newest['@rollup/plugin-node-resolve']}`,
+    `${newest.rollup} with ${newest['@rollup/plugin-node-resolve']}; ` +
+    `${rollup5.devDependencies.rollup} with ${newest['@rollup/plugin-node-resolve']}, on Node ${rollup5.engines.node.replace(/^>=/, '')} and later`,
   Vite: both('vite'),
   Vitest: both('vitest'),
   esbuild: both('esbuild'),
