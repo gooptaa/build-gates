@@ -8,9 +8,9 @@
     "test:e3:swc": "BUILD_GATES_TARGET=E3 jest --config jest.swc.config.js"
   },
   "devDependencies": {
-    "@babel/core": "8.1.5",
+    "@babel/core": "8.1.9",
     "@babel/preset-env": "8.1.5",
-    "@babel/preset-typescript": "8.1.5",
+    "@babel/preset-typescript": "8.1.8",
     "@swc/core": "1.16.31",
     "@swc/jest": "0.2.39",
     "build-gates": "file:../../packages/build-gates",

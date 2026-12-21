@@ -39,9 +39,9 @@
     "test:docs": "node scripts/check-docs-versions.mjs"
   },
   "devDependencies": {
-    "@babel/core": "8.1.5",
+    "@babel/core": "8.1.9",
     "@babel/preset-env": "8.1.5",
-    "@babel/preset-typescript": "8.1.5",
+    "@babel/preset-typescript": "8.1.8",
     "@jridgewell/trace-mapping": "0.3.31",
     "@module-federation/runtime-tools": "2.9.7",
     "@rollup/plugin-node-resolve": "16.1.0",
