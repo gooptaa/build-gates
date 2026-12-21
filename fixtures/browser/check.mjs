@@ -29,9 +29,10 @@ const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
 const sourceFile = join(root, 'src/checkout.js');
 // The throw shares a line with a replaced call, so only the Build Gates map
-// puts it at its original column: compiled, `throw` and `new` start 5
-// columns earlier.
-const boom = { file: 'src/boom.js', line: 3, columns: [15, 21] };
+// puts it at its original column: compiled, `throw`, `new` and `Error` start
+// 5 columns earlier. The frame starts at `Error` when the minifier drops
+// `new`, as Webpack 5.114's does (`throw Error(...)`).
+const boom = { file: 'src/boom.js', line: 3, columns: [15, 21, 25] };
 let plugins;
 let browser;
 

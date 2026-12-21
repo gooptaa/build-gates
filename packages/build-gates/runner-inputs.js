@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 const TARGET_VARIABLE = 'BUILD_GATES_TARGET';
 
 /** JSON with comments and trailing commas, which Nx and Turborepo both accept, as plain JSON. */
-function stripJsonc(text) {
+export function stripJsonc(text) {
   let out = '';
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
@@ -30,8 +30,25 @@ function stripJsonc(text) {
       out += char;
     }
   }
-  // A comma before a closing bracket, outside strings (strings were copied whole above).
-  return out.replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (match, string, close) => string ?? close);
+  // Drop a comma before a closing bracket, outside strings, in one pass: a
+  // regular expression that looks past whitespace backtracks on long runs.
+  let result = '';
+  for (let index = 0; index < out.length; index += 1) {
+    const char = out[index];
+    if (char === '"') {
+      let end = index + 1;
+      while (end < out.length && out[end] !== '"') end += out[end] === '\\' ? 2 : 1;
+      result += out.slice(index, end + 1);
+      index = end;
+    } else if (char === ',') {
+      let next = index + 1;
+      while (next < out.length && /\s/.test(out[next])) next += 1;
+      if (out[next] !== '}' && out[next] !== ']') result += char;
+    } else {
+      result += char;
+    }
+  }
+  return result;
 }
 
 const readJson = file => {
@@ -66,7 +83,7 @@ function findUp(start, accept, stop) {
 }
 
 /** A glob, as Nx and Turborepo write them, as a regular expression over posix paths. */
-function globToRegExp(glob) {
+export function globToRegExp(glob) {
   let source = '';
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index];
