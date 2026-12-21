@@ -69,14 +69,11 @@ is named; where none can, the risk is stated.
 | `build-gates doctor` | The config, target, tool versions, plugin setup, TypeScript resolution, config location, and declared task-runner inputs look right. | That a build is correct. It reads files; it runs neither the build nor the runner. |
 | `build-gates report --verify <manifest> --target E3` | The manifest names E3 and matches the current config. | That the files beside the manifest came from that build, or that libraries compiled elsewhere used E3. |
 | `build-gates scan dist` | No `.js`, `.mjs`, `.cjs`, `.html`, `.htm`, or `.map` file, and no inline source map, imports the specifier or embeds a module that uses `env()`. It skips `node_modules` and dot directories, such as `.next`. | Anything about other files, compressed files, or the directories it skips: use `--forbid` for those. That an alias was not used, or that gated code is gone. |
+| `build-gates scan dist --target E3` | Every stamp in the output, in a `build-gates.json` or a surviving comment, is E3's under the config; without `--target`, the output holds at most one stamp. | That output with no stamp was built for E3: a build with `manifest: false`, or a library minified without its manifest, records none. |
 | `build-gates scan dist --forbid '<text>'` | The text appears nowhere under `dist`, including compressed files and the sources maps embed. | That code without that text is gone. Choose text only the gated code contains. |
 | The ESLint plugin | The same problems as the compiler, in your editor, and gates that can never be true. | Anything the build needs: the compiler checks everything again. |
 
 ## Known gaps
 
-These are open issues, listed here until they are fixed:
-
-- `build-gates scan` does not yet compare the stamps in a deploy directory,
-  and `doctor` does not yet warn about a workspace library built with a Build
-  Gates plugin ([ADR 0016](../adr/0016-compiled-output-provenance.md),
-  [#61](https://github.com/gooptaa/build-gates/issues/61)).
+No issue is open against these guarantees. Open issues are listed here
+until they are fixed.
