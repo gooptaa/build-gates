@@ -67,7 +67,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
-| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.16.0 |
+| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.17.0 |
 
 The checks also use these tools, at one version each:
 
