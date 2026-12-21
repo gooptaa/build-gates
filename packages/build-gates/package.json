@@ -46,6 +46,7 @@
     "jest.d.ts",
     "plugin-core.js",
     "runner-inputs.js",
+    "workspace-libraries.js",
     "rollup.js",
     "rollup.d.ts",
     "vite.js",
