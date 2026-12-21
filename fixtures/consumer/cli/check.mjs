@@ -3,7 +3,7 @@
 // validate, test across targets with Vitest as the host, report, doctor, and
 // scan of Vite builds with and without Build Gates.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
@@ -279,6 +279,118 @@ async function verifyScan() {
  * Groups (ADR 0013): targets stay environments, a group is never one, and a
  * manifest records the groups, so a membership change fails --verify.
  */
+/**
+ * ADR 0016: scan compares the stamps that builds record, and doctor warns
+ * about a workspace library built with a Build Gates plugin (issue #61).
+ */
+async function verifyProvenance() {
+  const viteBin = join(root, 'node_modules/vite/bin/vite.js');
+  for (const target of ['E2', 'E3']) {
+    run([viteBin, 'build', '--outDir', `out/stamp-${target}`, '--emptyOutDir'], { env: { BUILD_GATES_TARGET: target } });
+  }
+  // A string with the comment's text is not a stamp.
+  await writeFile(join(root, 'out/stamp-E3/example.js'), "export const s = '/*! build-gates bg1:0000000000000000 */';\n");
+  assert.match(cli(['scan', '--allow-map-sources', 'out/stamp-E2']), /Every Build Gates stamp is bg1:[0-9a-f]{16}, for "E2"\./);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/stamp-E3']), /Every Build Gates stamp is "E3"'s \(bg1:[0-9a-f]{16}\)\./);
+
+  // A deploy that combines a build for E3 with a part built for E2, as a
+  // Module Federation host and a remote, or an app and a library, can.
+  await cp(join(root, 'out/stamp-E3'), join(root, 'out/deploy'), { recursive: true });
+  await cp(join(root, 'out/stamp-E2'), join(root, 'out/deploy/remote'), { recursive: true });
+  let output = cli(['scan', '--allow-map-sources', 'out/deploy'], { fails: /compiled for 2 targets or configs; one deploy should hold one/ });
+  assert.match(output, /out\/deploy\/remote\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E2"/);
+  assert.match(output, /out\/deploy\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E3"/);
+  // A manifest under a dot directory, as .next/server holds, counts too.
+  await cp(join(root, 'out/stamp-E3'), join(root, 'out/dotted'), { recursive: true });
+  await mkdir(join(root, 'out/dotted/.next/server'), { recursive: true });
+  await cp(join(root, 'out/stamp-E2/build-gates.json'), join(root, 'out/dotted/.next/server/build-gates.json'));
+  assert.match(cli(['scan', '--allow-map-sources', 'out/dotted'], { fails: /compiled for 2 targets or configs/ }),
+    /out\/dotted\/\.next\/server\/build-gates\.json: compiled by Build Gates with stamp bg1:[0-9a-f]{16}, for "E2"/);
+  // A stamp comment in an inline script of an HTML file.
+  await mkdir(join(root, 'out/inline'), { recursive: true });
+  const e2Stamp = JSON.parse(await readFile(join(root, 'out/stamp-E2/build-gates.json'), 'utf8')).stamp;
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<!doctype html>\n<html><body><script type="module">console.log(1); /*! build-gates ${e2Stamp} */</script></body></html>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ }),
+    /out\/inline\/index\.html: compiled by Build Gates for another target or config/);
+  // A > inside a quoted attribute does not end the opening tag.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<!doctype html>\n<script data-label="a > b" type='module'>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  // </script-template> in a string does not close the script, and <scripts>
+  // does not open one.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<scripts>/*! build-gates bg1:0000000000000000 */</scripts>\n<script>const t = "</script-template>"; /*! build-gates ${e2Stamp} */</script>\n`);
+  output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /1 problem in/ });
+  assert.match(output, /index\.html: compiled by Build Gates for another target or config \(bg1:(?!0{16})/);
+  // Text before the script whose lowercase is longer, and <!-- in an
+  // attribute value, do not hide the script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<p>İstanbul</p><div data-marker="<!--"></div><script>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  // A text-only element's content is text: <!-- in a textarea does not hide
+  // the script after it, and <script> in a style or title is not a script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<textarea><!--</textarea><script>console.log(1); /*! build-gates ${e2Stamp} */</script>\n`);
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline'], { fails: /index\.html: compiled by Build Gates for another target/ });
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<title><script>/*! build-gates ${e2Stamp} */</script></title><style>a::after { content: "<script>/*! build-gates ${e2Stamp} */</script>"; }</style>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
+  // <script in another element's attribute value is not a script.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<div title="<script>/*! build-gates ${e2Stamp} */</script>"></div>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
+  // A script inside an HTML comment never runs, so its stamp does not count.
+  await writeFile(join(root, 'out/inline/index.html'),
+    `<!doctype html>\n<html><body><!-- <script>console.log(1); /*! build-gates ${e2Stamp} */</script> --><script>console.log(2);</script></body></html>\n`);
+  assert.match(cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/inline']), /No Build Gates stamp was found\./);
+  output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/deploy'], { fails: /1 problem in/ });
+  assert.match(output, /out\/deploy\/remote\/build-gates\.json: compiled by Build Gates for another target or config \(bg1:[0-9a-f]{16}, for "E2"\), not for "E3"/);
+  cli(['scan', '--allow-map-sources', '--target', 'E2', 'out/stamp-E3'], { fails: /not for "E2"/ });
+  cli(['scan', '--target', 'E9', 'out/stamp-E3'], { fails: /\[BG002\]/ });
+  cli(['scan', '--config', 'build-gates.config.js', 'out/stamp-E3'], { fails: usageError });
+  console.log('cli scan: one build passed with its stamp; a deploy mixing E2 and E3 builds failed, and with --target E3 named the E2 part');
+
+  // doctor: a workspace library built with a plugin, and an Nx library.
+  const ws = join(root, 'workspaces/libraries');
+  const write = async (path, contents) => {
+    await mkdir(join(path, '..'), { recursive: true });
+    await writeFile(path, typeof contents === 'string' ? contents : JSON.stringify(contents));
+  };
+  const plugin = "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates()] };\n";
+  await write(join(ws, 'package.json'), { private: true, type: 'module', workspaces: ['apps/*', 'libs/*'] });
+  await write(join(ws, 'build-gates.config.js'), "export default { environments: ['E2', 'E3'] };\n");
+  await write(join(ws, 'apps/web/package.json'), { name: 'web', dependencies: { '@acme/ui': '*', '@acme/tested': '*' } });
+  await write(join(ws, 'apps/web/vite.config.js'), plugin);
+  await write(join(ws, 'libs/ui/package.json'), { name: '@acme/ui' });
+  await write(join(ws, 'libs/ui/vite.config.ts'), plugin);
+  await write(join(ws, 'libs/tested/package.json'), { name: '@acme/tested' });
+  await write(join(ws, 'libs/tested/vitest.config.ts'), plugin);
+  const doctorIn = dir => runIn(dir, { ...baseEnv, BUILD_GATES_TARGET: 'E3' })([bin, 'doctor']).stdout;
+  output = doctorIn(join(ws, 'apps/web'));
+  assert.match(output, /^warn\s+workspace libraries\s+libs\/ui builds with a Build Gates plugin in vite\.config\.ts \(build-gates\/vite\), and apps\/web depends on it$/m);
+  assert.doesNotMatch(output, /libs\/tested builds/);
+  await rm(join(ws, 'libs/ui/vite.config.ts'));
+  assert.match(doctorIn(ws), /^ok\s+workspace libraries\s+no library among 3 workspace packages builds with a Build Gates plugin$/m);
+  // Nx: a project.json library without a package.json of its own.
+  await write(join(ws, 'nx.json'), {});
+  await write(join(ws, 'libs/nx-lib/project.json'), { name: 'nx-lib', projectType: 'library' });
+  await write(join(ws, 'libs/nx-lib/rollup.config.mjs'), "import { buildGates } from 'build-gates/rollup';\n");
+  assert.match(doctorIn(ws), /^warn\s+workspace libraries\s+libs\/nx-lib builds with a Build Gates plugin in rollup\.config\.mjs \(build-gates\/rollup\), and its Nx project is a library$/m);
+  // The workspace root as the app, and pnpm's inline package list.
+  const pnpmWs = join(root, 'workspaces/pnpm-root');
+  await write(join(pnpmWs, 'package.json'), { name: 'root-app', private: true, dependencies: { '@acme/ui': 'workspace:*' } });
+  await write(join(pnpmWs, 'pnpm-workspace.yaml'), "packages: ['packages/*']\n");
+  await write(join(pnpmWs, 'build-gates.config.js'), "export default { environments: ['E2', 'E3'] };\n");
+  await write(join(pnpmWs, 'packages/ui/package.json'), { name: '@acme/ui' });
+  await write(join(pnpmWs, 'packages/ui/vite.config.js'), plugin);
+  assert.match(doctorIn(pnpmWs), /^warn\s+workspace libraries\s+packages\/ui builds with a Build Gates plugin in vite\.config\.js \(build-gates\/vite\), and \(the workspace root\) depends on it$/m);
+  // A brace pattern's comma is not an item separator.
+  await write(join(pnpmWs, 'pnpm-workspace.yaml'), "packages: ['packages/{ui,shared}', tools/*]  # inline\n");
+  assert.match(doctorIn(pnpmWs), /^warn\s+workspace libraries\s+packages\/ui builds with a Build Gates plugin/m);
+  console.log('cli doctor: warned about a workspace library and an Nx library built with a plugin, not about an app or a test config; the workspace root counts as a dependent, and pnpm\'s inline list is read');
+}
+
 async function verifyGroups() {
   const configFile = join(root, 'build-gates.config.js');
   const original = await readFile(configFile, 'utf8');
@@ -554,6 +666,7 @@ try {
   await verifyReport();
   await verifyGroups();
   await verifyScan();
+  await verifyProvenance();
   await verifyDoctor();
   await verifyRunnerInputs();
   await verifyStrayConfig();
