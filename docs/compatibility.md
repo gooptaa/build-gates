@@ -67,27 +67,27 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
-| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.16.0 |
+| ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.17.0 |
 
 The checks also use these tools, at one version each:
 
 | Tool | Tested |
 | --- | --- |
 | TypeScript | 6.0.3 |
-| TypeScript 7, in its own consumer check | 7.0.2 |
+| TypeScript 7, in its own consumer check | 7.1.2 |
 | tslib | 2.9.1 |
 | Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
-| `@swc/core` | 1.16.30 |
+| `@swc/core` | 1.16.31 |
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.75.0 |
-| Playwright | 1.66.0 |
+| Playwright | 1.66.1 |
 | pnpm | 12.29.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Bun | 1.4.5 |
 | Nx | 24.1.1 |
-| Turborepo | 2.11.14 |
+| Turborepo | 2.11.17 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
@@ -504,6 +504,8 @@ and runs the installed `node_modules/.bin/build-gates` link
 | `report` | Prints the manifest for `--target` or `BUILD_GATES_TARGET`; no target fails with `BG001`, `E9` with `BG002`. `--output` writes the same bytes into a new directory, with `--source-revision`. `--verify` passes for the config, and for the matching target; it fails for another target, another config, a file that is not a manifest, and a missing file. |
 | Config from above the repository (#81) | In a project whose directory has `.git` and no config, with a config two directories up, `doctor` warns that the config is outside the repository, and with `--config` naming it, reports `ok`. `report` records `"configFile": "../../build-gates.config.js"`, and `report --verify` prints it. In the project with its own config, the manifest records `"configFile": "build-gates.config.js"`. |
 | `scan` | A Vite build of E2 with the plugin and `sourcemap: true` emits no specifier; its map embeds `src/checkout.js`, so the scan fails, and passes with `--allow-map-sources`. A build without the plugin that marks the specifier external fails at the import's line and column, and its inline map fails too. An indexed map whose section embeds the module fails. Maps without sources, a module that names the specifier only in a comment, and files under `node_modules` pass. `--forbid 'new checkout'` passes on the E2 code and fails on its map's sources; `--forbid 'classic checkout'` fails at its line and column. A missing path, a `package.json` argument, and an empty `--forbid` exit with 2, and a directory with nothing to scan fails. |
+| `scan` stamps (ADR 0016) | Vite builds of E2 and E3 each pass with their one stamp, and a module with a stamp-shaped string passes. A directory holding the E3 build and the E2 build under `remote/` fails, naming both manifests, and so does the E3 build with the E2 manifest under `.next/server`; with `--target E3` it fails naming only the E2 one. `--target E2` on the E3 build fails, `--target E9` fails with `BG002`, and `--config` without `--target` exits with 2. |
+| `doctor` workspace libraries (ADR 0016) | In an npm workspace, a library whose `vite.config.ts` imports `build-gates/vite` and that an app depends on is a warning naming both; the app's config and a library's `vitest.config.ts` are not. Without it, the check is `ok`. In an Nx workspace, a `project.json` library with a `rollup.config.mjs` that imports `build-gates/rollup` is a warning. A pnpm workspace with an inline `packages: ['packages/*']` whose root package depends on such a library is a warning that names the root. |
 | `scan --forbid` | Beside a clean `main.js`, the forbidden text is found in `.json`, `.css`, `.svg`, `.rsc`, `.txt`, `.webmanifest` and `.jsx` files, in `.next/server/…` and `standalone/node_modules/…`, in a `.js.gz` and a `.css.br` file (decompressed), and in a binary file by byte offset. Text under `.git` is not reported. Scanning `standalone`, which holds only `node_modules`, finds it. A `.gz` file that is not gzip fails the scan (#64). |
 | Usage errors | `--target` with `--all-targets`, a missing path, an unknown command, `--verify` with `--output`, and `scan` without a path or with a file it does not read exit with 2. |
 
