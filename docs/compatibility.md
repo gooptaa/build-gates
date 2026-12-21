@@ -82,7 +82,7 @@ The checks also use these tools, at one version each:
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.75.0 |
-| Playwright | 1.66.0 |
+| Playwright | 1.66.1 |
 | pnpm | 12.29.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Bun | 1.4.5 |
