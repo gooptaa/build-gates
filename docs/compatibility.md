@@ -73,7 +73,7 @@ The checks also use these tools, at one version each:
 
 | Tool | Tested |
 | --- | --- |
-| TypeScript | 6.0.3 |
+| TypeScript | 7.1.2 |
 | TypeScript 7, in its own consumer check | 7.0.2 |
 | tslib | 2.9.1 |
 | Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
@@ -81,7 +81,7 @@ The checks also use these tools, at one version each:
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
-| `@typescript-eslint/parser` | 8.75.0 |
+| `@typescript-eslint/parser` | 8.76.0 |
 | Playwright | 1.66.0 |
 | pnpm | 12.29.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
