@@ -87,7 +87,7 @@ The checks also use these tools, at one version each:
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Bun | 1.4.5 |
 | Nx | 24.1.1 |
-| Turborepo | 2.11.14 |
+| Turborepo | 2.11.17 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
