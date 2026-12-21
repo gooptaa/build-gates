@@ -11,7 +11,7 @@
     "@babel/core": "8.1.5",
     "@babel/preset-env": "8.1.5",
     "@babel/preset-typescript": "8.1.5",
-    "@swc/core": "1.16.30",
+    "@swc/core": "1.16.31",
     "@swc/jest": "0.2.39",
     "build-gates": "file:../../packages/build-gates",
     "jest": "30.5.2"
