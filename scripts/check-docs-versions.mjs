@@ -52,7 +52,10 @@ const tools = {
   TypeScript: ['typescript'],
   'TypeScript 7, in its own consumer check': ['typescript7'],
   tslib: ['tslib'],
-  'Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`)': ['@babel/core', '@babel/preset-env', '@babel/preset-typescript'],
+  // Babel releases its packages separately: @babel/preset-env can lag the others.
+  '`@babel/core`': ['@babel/core'],
+  '`@babel/preset-env`': ['@babel/preset-env'],
+  '`@babel/preset-typescript`': ['@babel/preset-typescript'],
   '`@swc/core`': ['@swc/core'],
   '`@swc/jest`': ['@swc/jest'],
   '`ts-loader`': ['ts-loader'],
