@@ -77,7 +77,7 @@ The checks also use these tools, at one version each:
 | TypeScript 7, in its own consumer check | 7.0.2 |
 | tslib | 2.9.1 |
 | Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
-| `@swc/core` | 1.16.30 |
+| `@swc/core` | 1.16.31 |
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
