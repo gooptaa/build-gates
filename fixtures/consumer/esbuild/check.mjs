@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -234,28 +234,26 @@ async function verifyRebuild() {
 
 /** Run a watch session, calling one step per completed build. */
 async function watchSession(pluginOptions, file, steps, { entry = 'src/index.js' } = {}) {
-  let step = 0;
-  let timeout;
+  const runner = watchSteps(steps);
+  const timeout = setTimeout(() => runner.fail(new Error(`esbuild watch timed out at step ${runner.step}`)), 60_000);
   let context;
   try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error(`esbuild watch timed out at step ${step}`)), 60_000);
-      const observer = {
-        name: 'observer',
-        setup(build) {
-          build.onEnd(result => {
-            const errors = result.errors.map(item => item.text).join('\n');
-            Promise.resolve(steps[step++](errors || undefined))
-              .then(() => step === steps.length && resolve(), reject);
-          });
-        },
-      };
-      esbuild.context(options(file, pluginOptions, { plugins: [observer], options: { entryPoints: [entry] } }))
-        .then(created => { context = created; return created.watch(); })
-        .catch(reject);
-    });
+    const observer = {
+      name: 'observer',
+      setup(build) {
+        build.onEnd(result => {
+          const errors = result.errors.map(item => item.text).join('\n');
+          runner.next(errors || undefined);
+        });
+      },
+    };
+    esbuild.context(options(file, pluginOptions, { plugins: [observer], options: { entryPoints: [entry] } }))
+      .then(created => { context = created; return created.watch(); })
+      .catch(runner.fail);
+    await runner.done;
   } finally {
     clearTimeout(timeout);
+    await runner.idle();
     await context?.dispose();
   }
 }
