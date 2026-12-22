@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build-package.mjs",
     "hosts:install": "node scripts/install-hosts.mjs",
-    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rspack && npm run test:federation && npm run test:rollup && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:typescript7 && npm run test:optimizer && npm run test:eslint && npm run test:pnpm && npm run test:yarn-pnp && npm run test:bun && npm run test:nx && npm run test:turborepo && npm run test:groups",
+    "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rspack && npm run test:federation && npm run test:rollup && npm run test:rollup5 && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:typescript7 && npm run test:optimizer && npm run test:eslint && npm run test:pnpm && npm run test:yarn-pnp && npm run test:bun && npm run test:nx && npm run test:turborepo && npm run test:groups",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
@@ -26,6 +26,7 @@
     "test:browser": "node fixtures/browser/check.mjs",
     "test:cli": "node fixtures/consumer/cli/check.mjs",
     "test:typescript7": "node fixtures/consumer/typescript7/check.mjs",
+    "test:rollup5": "node fixtures/consumer/rollup5/check.mjs",
     "test:optimizer": "node fixtures/consumer/optimizer/check.mjs",
     "test:eslint": "node fixtures/consumer/eslint/check.mjs",
     "test:pnpm": "node fixtures/consumer/pnpm/check.mjs",

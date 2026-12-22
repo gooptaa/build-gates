@@ -62,7 +62,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Node | `^22.18.0 \|\| ^24.11.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3) |
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.0 with webpack-cli 7.3.3 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
-| Rollup | `^4.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.2 with 16.1.0 |
+| Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.2 with 16.1.0; 5.0.4 with 16.1.0, on Node 22.22.0 and later |
 | Vite | `^8.0.0` | 8.0.0, 8.4.4 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
@@ -534,6 +534,27 @@ version in `fixtures/consumer/typescript7/package.json`.
 
 Before this check, `doctor` crashed with a `TypeError` in a project with
 TypeScript 7.
+
+### Rollup 5
+
+Rollup 5 requires Node 22.22.0, above the Node 22 floor Build Gates
+supports, so the workspace and the newest host set stay on Rollup 4.
+`npm run test:rollup5` runs the Rollup check (`npm run test:rollup`) with the
+Rollup version in `fixtures/consumer/rollup5/package.json` installed in the
+consumer, with the newest hosts, on each Node release in the matrix that
+satisfies Rollup 5's `engines` (22.23.5, 24.11.0, and 24.23.0). It prints
+that it skipped on the others, and fails if Rollup's Node floor changes.
+
+| Check | Result |
+| --- | --- |
+| CLI | E2 and E3 builds pass. The plugin removed, a missing or unknown target, an excluded module that imports the compile-time API, and the plugin added twice (`BG301`) fail without output. |
+| Source map | Tokens after replaced calls map to their original line and column. |
+| `cache` and watch | Cached modules recompile for each target, config, and group membership. Config edits and deletion fail rebuilds without output, and a fix recovers. |
+| Manifest | Each of two outputs from one bundle has a manifest for the target. |
+
+The contract, optimizer, and browser checks run with Rollup 4. With
+Rollup 5.0.2 in the workspace, on Node 24.23.0, `npm test` passed as well
+(#101).
 
 ## Build manifest
 

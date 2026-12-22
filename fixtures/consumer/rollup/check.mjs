@@ -1,13 +1,14 @@
 // Production evidence for build-gates/rollup (ADR 0005). Installs the packed
 // package into a copy of examples/rollup and drives the rollup CLI, the cache
-// option, and a watch session.
+// option, and a watch session. It drives the workspace's Rollup, from the
+// selected host set, unless BUILD_GATES_ROLLUP names a version: the Rollup 5
+// check (fixtures/consumer/rollup5) sets it, and this check then installs that
+// Rollup into the consumer and drives it there.
 import assert from 'node:assert/strict';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-import { rollup, watch } from 'rollup';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
@@ -15,12 +16,15 @@ import {
   prepareConsumer,
   resolutionError, runIn, verifyMapping, verifySource,
 } from '../support.mjs';
-import { spec } from '../hosts.mjs';
+import { installedVersion, spec } from '../hosts.mjs';
 
-const require = createRequire(import.meta.url);
-const cli = require.resolve('rollup/dist/bin/rollup');
+const rollupVersion = process.env.BUILD_GATES_ROLLUP;
 const baseEnv = cleanEnv();
 const root = await createRoot('rollup');
+/** The Rollup the check drives: its CLI, and its rollup() and watch() APIs. */
+let cli;
+let rollup;
+let watch;
 const run = runIn(root, baseEnv);
 const configFile = join(root, 'build-gates.config.js');
 let outputs = 0;
@@ -45,7 +49,19 @@ async function prepare() {
     root, run, example: 'rollup',
     files: ['src', 'build-gates.config.js', 'rollup.config.js'],
     packages: [spec('@rollup/plugin-node-resolve')],
+    pinned: rollupVersion ? [`rollup@${rollupVersion}`] : [],
   });
+  const require = createRequire(rollupVersion ? join(root, 'package.json') : import.meta.url);
+  if (rollupVersion) {
+    assert.equal(installedVersion('rollup', root), rollupVersion);
+    // The rollup5 check skips Node releases below its engines.node, which
+    // must stay Rollup's own.
+    const fixture = JSON.parse(await readFile(new URL('../rollup5/package.json', import.meta.url), 'utf8'));
+    assert.equal(require('rollup/package.json').engines.node, fixture.engines.node,
+      'Rollup changed its Node floor: update engines in fixtures/consumer/rollup5/package.json');
+  }
+  cli = require.resolve('rollup/dist/bin/rollup');
+  ({ rollup, watch } = await import(pathToFileURL(require.resolve('rollup')).href));
   const variant = (name, body) => writeFile(join(root, name), [
     "import { nodeResolve } from '@rollup/plugin-node-resolve';",
     "import { buildGates, failOnUnresolvedImport } from 'build-gates/rollup';",
