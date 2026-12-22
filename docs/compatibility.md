@@ -63,7 +63,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.0 with webpack-cli 7.3.3 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.70.2 with 16.1.0; 5.0.4 with 16.1.0, on Node 22.22.0 and later |
-| Vite | `^8.0.0` | 8.0.0, 8.4.2 |
+| Vite | `^8.0.0` | 8.0.0, 8.4.4 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
@@ -76,7 +76,9 @@ The checks also use these tools, at one version each:
 | TypeScript | 6.0.3 |
 | TypeScript 7, in its own consumer check | 7.1.2 |
 | tslib | 2.9.1 |
-| Babel (`@babel/core`, `@babel/preset-env`, `@babel/preset-typescript`) | 8.1.5 |
+| `@babel/core` | 8.1.9 |
+| `@babel/preset-env` | 8.1.5 |
+| `@babel/preset-typescript` | 8.1.8 |
 | `@swc/core` | 1.16.31 |
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
