@@ -13,7 +13,7 @@ import { spec } from '../hosts.mjs';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps,
 } from '../support.mjs';
 
 const root = await createRoot('rspack');
@@ -290,18 +290,17 @@ async function watchSession({ target, entry, outDir }, steps) {
     output: { path: outDir, filename: 'main.cjs' },
   });
   let watching;
-  let timeout;
+  const runner = watchSteps(steps);
+  const timeout = setTimeout(() => runner.fail(new Error('rspack watch timed out')), 60_000);
   try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('rspack watch timed out')), 60_000);
-      let step = 0;
-      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
-        if (error) return reject(error);
-        if (step < steps.length) steps[step++](stats).then(() => step === steps.length && resolve(), reject);
-      });
+    watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+      if (error) runner.fail(error);
+      else runner.next(stats);
     });
+    await runner.done;
   } finally {
     clearTimeout(timeout);
+    await runner.idle();
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await new Promise(resolve => compiler.close(resolve));
   }
