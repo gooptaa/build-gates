@@ -13,7 +13,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
   prepareConsumer,
-  resolutionError, runIn, verifyMapping, verifySource,
+  resolutionError, runIn, verifyMapping, verifySource, watchSteps,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -281,26 +281,24 @@ async function verifyWatch() {
     output: { file, format: 'es' },
     watch: { buildDelay: 50 },
   });
-  let timeout;
+  const runner = watchSteps(steps);
+  const timeout = setTimeout(() => runner.fail(new Error('rollup watch timed out')), 60_000);
   try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('rollup watch timed out')), 60_000);
-      let step = 0;
-      const next = error => steps[step++](error).then(() => step === steps.length && resolve(), reject);
-      // One step per build: ERROR (if any) precedes the build's END event.
-      let failure;
-      watcher.on('event', event => {
-        if (event.result) event.result.close();
-        if (event.code === 'ERROR') failure = event.error;
-        if (event.code === 'END') {
-          const error = failure;
-          failure = undefined;
-          next(error);
-        }
-      });
+    // One step per build: ERROR (if any) precedes the build's END event.
+    let failure;
+    watcher.on('event', event => {
+      if (event.result) event.result.close();
+      if (event.code === 'ERROR') failure = event.error;
+      if (event.code === 'END') {
+        const error = failure;
+        failure = undefined;
+        runner.next(error);
+      }
     });
+    await runner.done;
   } finally {
     clearTimeout(timeout);
+    await runner.idle();
     await watcher.close();
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));

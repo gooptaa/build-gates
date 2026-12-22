@@ -14,7 +14,7 @@ import webpack from 'webpack';
 
 import { releaseAgeArg } from '../hosts.mjs';
 import {
-  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile,
+  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -436,18 +436,17 @@ async function verifyWatch() {
   ];
 
   let watching;
-  let timeout;
+  const runner = watchSteps(steps);
+  const timeout = setTimeout(() => runner.fail(new Error('webpack watch timed out')), 60_000);
   try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('webpack watch timed out')), 60_000);
-      let step = 0;
-      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
-        if (error) return reject(error);
-        steps[step++](stats).then(() => step === steps.length && resolve(), reject);
-      });
+    watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+      if (error) runner.fail(error);
+      else runner.next(stats);
     });
+    await runner.done;
   } finally {
     clearTimeout(timeout);
+    await runner.idle();
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
     await writeFile(sourceFile, source);
     await replaceFile(configFile, configSource(allNames));
@@ -468,18 +467,17 @@ async function watchSession({ target, entry, outDir }, steps) {
     output: { path: outDir, filename: 'main.cjs' },
   });
   let watching;
-  let timeout;
+  const runner = watchSteps(steps);
+  const timeout = setTimeout(() => runner.fail(new Error('webpack watch timed out')), 60_000);
   try {
-    await new Promise((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('webpack watch timed out')), 60_000);
-      let step = 0;
-      watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
-        if (error) return reject(error);
-        steps[step++](stats).then(() => step === steps.length && resolve(), reject);
-      });
+    watching = compiler.watch({ aggregateTimeout: 50 }, (error, stats) => {
+      if (error) runner.fail(error);
+      else runner.next(stats);
     });
+    await runner.done;
   } finally {
     clearTimeout(timeout);
+    await runner.idle();
     await new Promise(resolve => (watching ? watching.close(resolve) : resolve()));
   }
 }

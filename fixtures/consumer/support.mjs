@@ -30,15 +30,56 @@ export function cleanEnv() {
   return env;
 }
 
+let replacements = 0;
+
 /**
  * Replace a file's contents in one step: write a sibling and rename it over
  * the file. A watcher that reads the file while writeFile has truncated it
- * would otherwise see it empty and rebuild with that.
+ * would otherwise see it empty and rebuild with that. Each call has its own
+ * temporary file, so two replacements that overlap cannot rename each
+ * other's.
  */
 export async function replaceFile(path, text) {
-  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${replacements++}.tmp`);
   await writeFile(temporary, text);
   await rename(temporary, path);
+}
+
+/**
+ * Run a watch session's `steps` in order, one per completed build. Call
+ * `next(result)` from the host's build callback. A build that completes while
+ * a step is running waits for that step, so a step's edits never overlap the
+ * next step's; builds after the last step, or after a failure, are ignored.
+ * `done` resolves after the last step and rejects with the first failure, or
+ * with the error passed to `fail`, such as a timeout. Await `idle()` before
+ * cleaning up, so no step is still editing files when cleanup does.
+ */
+export function watchSteps(steps) {
+  let step = 0;
+  let failed = false;
+  let queue = Promise.resolve();
+  let settle;
+  const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+  // A failure before the session awaits `done`, such as a timeout while the
+  // host starts, must not be an unhandled rejection; awaiting it still throws.
+  done.catch(() => {});
+  const fail = error => {
+    if (!failed) settle.reject(error);
+    failed = true;
+  };
+  return {
+    done,
+    fail,
+    get step() { return step; },
+    next(result) {
+      queue = queue.then(async () => {
+        if (failed || step >= steps.length) return;
+        await steps[step++](result);
+        if (step === steps.length) settle.resolve();
+      }).catch(fail);
+    },
+    idle: () => queue,
+  };
 }
 
 export async function createRoot(name) {
