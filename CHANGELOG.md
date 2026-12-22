@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+## 0.1.0-beta.2
+
+The third beta: fixes from a stress test of the beta, detection of libraries
+compiled for another target, Rollup 5 support, and tested installs under
+Yarn Plug'n'Play and Bun.
+
 - Rollup 5 is supported: the peer range is now `^4.0.0 || ^5.0.0`. Rollup 5
   itself requires Node 22.22.0; on older Node 22 releases, use Rollup 4.
   The Rollup consumer check runs against Rollup 5 on each tested Node
