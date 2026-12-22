@@ -33,11 +33,28 @@ updates:
         patterns: ['@swc/*']
       typescript:
         patterns: [typescript, tslib, '@typescript-eslint/*']
+    ignore:
+      # Rollup 5 requires Node 22.22.0, above the supported Node 22 floor, so
+      # the workspace stays on Rollup 4; the Rollup 5 check's own directory,
+      # below, tracks Rollup 5 (issue #101).
+      - dependency-name: rollup
+        update-types: ['version-update:semver-major']
 
   # The TypeScript 7 consumer check's version, until the workspace moves to
   # TypeScript 7 (issue #38).
   - package-ecosystem: npm
     directory: /fixtures/consumer/typescript7
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+
+  # The Rollup 5 consumer check's version, while the workspace stays on
+  # Rollup 4 (issue #101).
+  - package-ecosystem: npm
+    directory: /fixtures/consumer/rollup5
     schedule:
       interval: weekly
       day: monday

@@ -9,6 +9,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Rollup 5 is supported: the peer range is now `^4.0.0 || ^5.0.0`. Rollup 5
+  itself requires Node 22.22.0; on older Node 22 releases, use Rollup 4.
+  The Rollup consumer check runs against Rollup 5 on each tested Node
+  release that meets that requirement (#101).
 - `build-gates scan` fails when the output holds more than one Build Gates
   stamp, as a deploy that mixes builds for different targets does, and with
   `--target`, when any stamp is not that target's. `build-gates doctor` warns

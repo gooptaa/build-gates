@@ -136,10 +136,12 @@ export async function packageTarball(root, run) {
  * Pack build-gates, copy the example's files into `root`, and install the
  * tarball there with a fresh package.json, plus any `packages` the example's
  * config imports. `from` is the directory to copy from, by default the
- * example's.
+ * example's. A host in `packages` must resolve at its version in the selected
+ * host set; `pinned` packages are installed at a version the check chooses,
+ * such as the Rollup 5 check's Rollup, and the check asserts it.
  */
 export async function prepareConsumer({
-  root, run, example, files, packages = [], from = join(repo, 'examples', example),
+  root, run, example, files, packages = [], pinned = [], from = join(repo, 'examples', example),
 }) {
   const npm = process.env.npm_execpath;
   const tarball = await packageTarball(root, run);
@@ -154,7 +156,7 @@ export async function prepareConsumer({
   // must declare support for this Node, not only run on it. No --prefer-offline:
   // a stale cached packument misses versions that a newer dependency requires.
   // releaseAgeArg skips versions too new to be installable everywhere yet.
-  run([npm, 'install', `./${tarball}`, ...packages, '--ignore-scripts',
+  run([npm, 'install', `./${tarball}`, ...packages, ...pinned, '--ignore-scripts',
     '--no-audit', '--no-fund', '--no-package-lock', '--engine-strict', releaseAgeArg]);
   // The consumer resolves each host it installed at the selected version.
   const installed = packages.map(item => item.slice(0, item.lastIndexOf('@')));
