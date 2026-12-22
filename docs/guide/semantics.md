@@ -137,7 +137,7 @@ check fails if a bundler changes them:
 | **The value passed through code first** | | | | |
 | `const on = env('E3'); if (on)` | removed | removed | **kept** | removed |
 | `export const on = env('E3')`, imported by another module | minified only | removed | minified only | removed |
-| `function on() { return env('E3'); }` | minified only | removed | **kept** | **kept** |
+| `function on() { return env('E3'); }` | minified only | removed | **kept** | minified only |
 | `const features = { on: env('E3') }` | minified only | removed | **kept** | **kept** |
 | `function f(on = env('E3'))` | **kept** | **kept** | **kept** | **kept** |
 | **Declared outside the gate, used only inside it** | | | | |
@@ -154,7 +154,7 @@ check fails if a bundler changes them:
 | `import()` inside the gate | removed | removed | removed | removed |
 
 - The oldest supported Webpack, unminified, also keeps: `const on = env('E3'); if (on)`.
-- The oldest supported Vite, minified, also keeps: `switch (env('E3'))`.
+- The oldest supported Vite, minified, also keeps: `switch (env('E3'))`; `function on() { return env('E3'); }`.
 - The oldest supported Vite, unminified, also keeps: `switch (env('E3'))`.
 <!-- removal-table:end -->
 
