@@ -85,7 +85,7 @@ The checks also use these tools, at one version each:
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.75.0 |
 | Playwright | 1.66.1 |
-| pnpm | 12.29.0 |
+| pnpm | 12.30.1 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Bun | 1.4.5 |
 | Nx | 24.1.1 |
