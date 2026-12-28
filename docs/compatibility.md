@@ -88,7 +88,7 @@ The checks also use these tools, at one version each:
 | pnpm | 12.30.1 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
 | Bun | 1.5.0 |
-| Nx | 24.1.1 |
+| Nx | 24.2.1 |
 | Turborepo | 2.11.17 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
 
