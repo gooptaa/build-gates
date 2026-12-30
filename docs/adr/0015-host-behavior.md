@@ -99,6 +99,7 @@ the manifest, are recorded but not otherwise protected.
 | `onStart`, `onResolve`, `onLoad`, `onEnd`, `build.resolve`, `watchFiles`, changing `initialOptions` in `setup`, changing the result in `onEnd` | Documented | Yes | esbuild checks |
 | `watchFiles` count only from a result with a path | Undocumented | No: the workaround, re-resolving each entry point with `build.resolve`, uses only documented APIs, and keeps working if esbuild changes | Recorded. The watch check edits the config of a build with no Build Gates module |
 | The shape of an entry pushed to `outputFiles` for the manifest with `write: false` | Undocumented | Manifest only | The esbuild check reads it |
+| esbuild leaves an entry pushed to `outputFiles` as it is, so that its `contents` are generated when the caller reads them (#165) | Undocumented | Manifest only: read earlier, it lists fewer of the parallel builds' outputs until the process exits | The esbuild check's three parallel builds each list all three outputs |
 
 ### Jest (`build-gates/jest`)
 

@@ -11,7 +11,7 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
-  componentExtensions, componentReferencesCompileTime, configDigest, createManifest, inlineScripts, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
+  componentExtensions, componentReferencesCompileTime, configDigest, createManifest, inlineScripts, manifestRecords, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
   resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
@@ -526,6 +526,12 @@ function help(synopsis) {
 const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((item, index) => item === b[index]);
 
 /** Check a build's manifest against the current config and, if one is selected, the target. */
+/** The records of files beside a manifest that were compiled for another target or config than it names (#164). */
+const leftovers = (manifest, dir) => manifestRecords(manifest)
+  .filter(({ stamp }) => stamp !== targetStamp(manifest))
+  .map(record => ({ ...record, outputs: record.outputs.filter(output => existsSync(resolve(dir, output))) }))
+  .filter(({ outputs }) => outputs.length > 0);
+
 async function verifyManifest(file, values) {
   let manifest;
   try {
@@ -548,6 +554,10 @@ async function verifyManifest(file, values) {
       problems.push(`its target ${JSON.stringify(manifest.target)} is not a configured environment`);
     } else if (expected !== undefined && manifest.target !== expected) {
       problems.push(`its target is ${manifest.target}, not ${expected}`);
+    }
+    for (const { target, outputs } of leftovers(manifest, dirname(file))) {
+      problems.push(`${outputs.join(', ')} beside it ${outputs.length === 1 ? 'was' : 'were'} compiled for ${target}`
+        + `${target === manifest.target ? ' under another config' : ''} by an earlier build`);
     }
   }
   if (problems.length > 0) {
@@ -699,6 +709,9 @@ async function scan(args) {
     }
     if (manifest?.tool === 'build-gates' && typeof manifest.stamp === 'string') {
       record(manifest.stamp, file, typeof manifest.target === 'string' ? manifest.target : undefined);
+    }
+    for (const { stamp, target, outputs } of leftovers(manifest, dirname(file))) {
+      for (const output of outputs) record(stamp, resolve(dirname(file), output), target);
     }
   }
   const problems = [];

@@ -483,6 +483,33 @@ async function verifyManifest() {
   }
   console.log('esbuild: the manifest is in outputFiles with write: false; without an output path the build fails; an override is recorded');
 
+  // A caller that runs one build per format at the same time and writes the
+  // files itself, as tsup does (#165): each manifest it writes to the one path
+  // can land on another, and the last can be any of them.
+  const shared = join(root, 'out', `formats-${outputs++}`);
+  const script = join(root, 'formats.mjs');
+  await writeFile(script, `
+    import { mkdirSync, writeFileSync } from 'node:fs';
+    import * as esbuild from 'esbuild';
+    import { buildGates } from 'build-gates/esbuild';
+    const results = await Promise.all(['esm', 'cjs', 'iife'].map(format => esbuild.build({
+      entryPoints: { ['index-' + format]: 'src/index.js' }, bundle: true, platform: 'node', format, write: false,
+      outdir: ${JSON.stringify(shared)}, legalComments: 'none', plugins: [buildGates({ target: 'E2' })],
+    })));
+    mkdirSync(${JSON.stringify(shared)}, { recursive: true });
+    const files = results.flatMap(result => result.outputFiles);
+    for (const file of files) if (!file.path.endsWith('.json')) writeFileSync(file.path, file.contents);
+    const [first, ...rest] = files.filter(file => file.path.endsWith('.json')).map(file => file.text);
+    console.log([first, ...rest].map(text => JSON.parse(text).outputs.length).join());
+    // A shorter manifest on a longer one.
+    const short = JSON.stringify({ ...JSON.parse(first), outputs: ['index-esm.js'] }, null, 2);
+    writeFileSync(${JSON.stringify(join(shared, 'build-gates.json'))}, short + first.slice(short.length));
+  `);
+  assert.equal(run([script]).stdout, '3,3,3');
+  assert.deepEqual(JSON.parse(await readFile(join(shared, 'build-gates.json'), 'utf8')).outputs,
+    ['index-cjs.js', 'index-esm.js', 'index-iife.js']);
+  console.log('esbuild: three parallel write: false builds each listed every output, and a manifest their caller garbled was repaired at exit');
+
   // The plugin added twice: the first one's target was used, and the
   // manifest named the second (#77).
   const twice = join(root, 'out', `twice-${outputs++}`);

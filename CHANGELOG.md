@@ -10,6 +10,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 ## Unreleased
 
 - esbuild 0.25, 0.26 and 0.27 are supported, as well as 0.28 (#153).
+- A build for another target into the same directory no longer drops the record
+  of the files an earlier build left there. The manifest lists them under
+  `others`, with their target, so bundling one fails with `BG302`. `scan` and
+  `report --verify` now fail while such files are there: clean the directory, or
+  use one per target (#164).
+- With esbuild's `write: false`, as tsup uses it, the manifest lists the outputs
+  of every format, not only one. An app for another target could bundle an
+  unlisted format when `legalComments: 'none'` removed its stamp (#165).
 - `build-gates/jest` works with `transformer: 'ts-jest'`, which failed with "has no
   process or processAsync method". It needs `isolatedModules: true` (#166).
 - Vite 7 and Jest 29 are supported. npm refused to install `build-gates` next to

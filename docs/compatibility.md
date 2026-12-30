@@ -490,7 +490,9 @@ module whose string holds the comment's text builds and runs on every host.
 Each host also builds the library twice into one directory under two names
 (#129). The manifest lists both, and with the first output's comment removed,
 an E3 build that bundles it fails with `BG302` and an E2 build runs it. An E3
-build into the same directory then lists only its own output, and two more
+build into the same directory then lists its own output, and the first one
+under `others` as E2's, so an E3 build that bundles that still fails with
+`BG302` (#164). With 0.1.0-beta.3 it had no record. Two more E3 builds
 that run in parallel, on every host but Vite, are both listed. With
 0.1.0-beta.2, the second build's manifest listed only its own output.
 
@@ -629,7 +631,13 @@ and leaves that output unreplaced.
 writes `build-gates.json`. `npm run test:esbuild` checks that with
 `write: false` the manifest is in `outputFiles` and not on disk, and that the
 option without `outdir` or `outfile` fails with `BG301`. The result has no
-`metafile` unless the build asks for one.
+`metafile` unless the build asks for one. Three builds that run in parallel
+with `write: false` each list all three outputs, and a manifest that their
+caller garbled is whole after the process exits (#165). By hand, on macOS with
+Node 24.23.0, tsup 9 and esbuild 0.28 with `legalComments: 'none'`, 50 builds
+of two formats and 150 of three each left a manifest with every format, and an
+app for another target failed with `BG302` on each of two formats. tsup is not
+part of the automated checks.
 
 When a lower target source named another target, the manifest also records
 `targetSource` and `overridden` (#63). `npm run test:core` checks the fields,
