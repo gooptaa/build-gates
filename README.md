@@ -143,6 +143,7 @@ CI tests the oldest and newest of each range; see the
 
 - [Contributing](CONTRIBUTING.md): development, verification, and review.
   Use the Node version in `.nvmrc`, then `npm ci && npm test`.
+- [Security policy](SECURITY.md): how to report a vulnerability.
 - [Architecture](docs/architecture.md) and the [decision records](docs/adr).
 - [Compatibility](docs/compatibility.md): what each check proves.
 - [Roadmap](docs/roadmap.md): what the beta covers and what comes next.
