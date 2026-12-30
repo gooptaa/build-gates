@@ -110,7 +110,6 @@
     "vite": {
       "minified": {
         "kept": [
-          "object-property",
           "default-parameter"
         ],
         "output": [
