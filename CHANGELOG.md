@@ -2,7 +2,7 @@
 
 Each release of the `build-gates` npm package. Versions below 1.0 may break
 the API in a minor release; prereleases (`-alpha`, `-beta`, `-rc`) are
-published under their own npm dist-tags. Until `0.1.0`, npm's `latest` tag
+published under their own npm dist-tags. Until `1.0.0`, npm's `latest` tag
 is moved by hand to the newest beta, so a plain `npm install build-gates`
 installs that.
 See [ADR 0011](docs/adr/0011-release-and-distribution.md).

@@ -6,7 +6,7 @@ Write ordinary Boolean conditions, compile them for one target per build, and
 let your bundler remove code that cannot run. If the plugin is missing, the
 build fails instead of quietly shipping code that decides at run time.
 
-> **Beta.** The API may change before 0.1.0. Install it with
+> **Beta.** The API may change before 1.0.0. Install it with
 > `npm install --save-dev build-gates@beta`.
 
 ```js
@@ -63,6 +63,7 @@ diagnoses setup problems, and verifies build manifests.
 - [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
 - [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
 - [ESLint plugin](https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md)
+- [Stability and support](https://github.com/gooptaa/build-gates/blob/main/docs/guide/stability.md)
 - [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)
 
 Licensed under the Apache License 2.0.

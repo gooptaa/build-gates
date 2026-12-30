@@ -14,8 +14,8 @@ See [compatibility](../compatibility.md#supported-versions) for what is tested.
 npm install --save-dev build-gates@beta
 ```
 
-Build Gates is in beta: the API may change before 0.1.0. Pin the exact
-version you install.
+Build Gates is in beta: the API may change before 1.0.0, which will follow the
+[stability policy](stability.md). Pin the exact version you install.
 
 ## The config
 
