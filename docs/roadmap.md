@@ -3,7 +3,9 @@
 ## Status
 
 `build-gates` is in beta: `0.1.0-beta.N` versions are published with
-provenance under the `beta` dist-tag, and the API may change before `0.1.0`.
+provenance under the `beta` dist-tag, and the API may change before `1.0.0`, the next
+stable release. The [stability policy](guide/stability.md) applies from then on, and
+[#162](https://github.com/gooptaa/build-gates/issues/162) tracks what comes before it.
 The [changelog](../CHANGELOG.md) lists what each release added, the [ADRs](adr/README.md) record the decisions
 behind it, and the [compatibility record](compatibility.md) has the evidence
 for every supported host.
