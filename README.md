@@ -131,6 +131,7 @@ CI tests the oldest and newest of each range; see the
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
 - [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
   it relies on your setup and other tools for, and what each check proves.
+- [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
 - [Stability and support](docs/guide/stability.md): what a version number
   promises, and how long Node and tool versions are supported.
 - [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can

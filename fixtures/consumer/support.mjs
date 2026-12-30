@@ -221,7 +221,7 @@ export function runIn(root, baseEnv) {
     } else {
       assert.equal(result.status, 0, output);
     }
-    return { output, stdout: result.stdout.trim() };
+    return { output, stdout: result.stdout.trim(), status: result.status };
   };
 }
 

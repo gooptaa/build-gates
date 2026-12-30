@@ -614,6 +614,12 @@ The contract, optimizer, and browser checks run with Rollup 4. With
 Rollup 5.0.2 in the workspace, on Node 24.23.0, `npm test` passed as well
 (#101).
 
+`npm run test:cli` also runs `validate`, `test`, `doctor`, `scan` and
+`report --verify` with `--format json` and `--format github` (issue #149). It
+parses all of stdout as one document, compares its fields, and asserts the exit
+code of each kind of failure. The annotations were checked as text, not in a
+GitHub pull request.
+
 ## Build manifest
 
 With the `manifest` option ([ADR 0009](adr/0009-build-manifest.md)), every

@@ -63,6 +63,7 @@ diagnoses setup problems, and verifies build manifests.
 - [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
 - [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
 - [ESLint plugin](https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md)
+- [Build Gates in CI](https://github.com/gooptaa/build-gates/blob/main/docs/guide/ci.md)
 - [Stability and support](https://github.com/gooptaa/build-gates/blob/main/docs/guide/stability.md)
 - [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)
 

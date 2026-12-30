@@ -14,6 +14,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   bundle that file until the watcher ended (#179).
 - A file that another process replaced with one without gates no longer fails with
   `BG302` after this process builds again, unless its caller writes the files (#180).
+- `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
+  versioned JSON document on stdout, and `--format github`, annotations on the pull
+  request. See [Build Gates in CI](docs/guide/ci.md) (#149).
+- **Breaking:** a command that could not check exits with 2, not 1: a missing or
+  invalid config, a missing or unknown target, a manifest file that is missing,
+  nothing to scan, a file `scan` cannot decompress, a test command that does not
+  start, or a Node that cannot load the CLI. 1 now means only that the check found
+  a problem (#149).
 - esbuild 0.25, 0.26 and 0.27 are supported, as well as 0.28 (#153).
 - A build for another target into the same directory no longer drops the record
   of the files an earlier build left there. The manifest lists them under

@@ -36,6 +36,7 @@
   "files": [
     "bin.js",
     "cli.js",
+    "cli-output.js",
     "compile-time.d.ts",
     "config.js",
     "config.d.ts",
