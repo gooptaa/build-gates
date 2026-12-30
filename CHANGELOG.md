@@ -11,6 +11,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 - Vite 7 and Jest 29 are supported. npm refused to install `build-gates` next to
   them. Jest 29 needs Babel 7 with `babel-jest` (#153).
+- TypeScript can check and complete the names in `env()`: register your config
+  in the new `Register` interface of `build-gates/compile-time`. Without a
+  registration, `env()` takes any string, as before (#145).
 - `validate` and `doctor` fail on a `.vue`, `.svelte`, `.astro` or `.mdx` file
   that uses `env()`, as a build does. They said that nothing used it. The errors
   now say that Build Gates doesn't compile those files, and what to do (#142).
