@@ -370,9 +370,12 @@ export function createPlugin(options, { name, host, nested }) {
       const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
       const listed = JSON.parse(text).outputs ?? [];
       const base = posix.dirname(manifest.fileName);
+      const nameOf = output => posix.relative(base, output.fileName);
       settleOutputs(file, text, {
-        other: Object.values(bundle).filter(output => output.type === 'chunk')
-          .map(output => posix.relative(base, output.fileName)).filter(name => !listed.includes(name)),
+        // A worker's outputs are assets of the app's bundle.
+        compiled: Object.values(bundle).map(nameOf).filter(name => listed.includes(name)),
+        other: Object.values(bundle).filter(output => output.type === 'chunk').map(nameOf)
+          .filter(name => !listed.includes(name)),
       });
     },
   };

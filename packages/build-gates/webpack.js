@@ -269,12 +269,12 @@ export class BuildGatesPlugin {
         // Another build that writes to this directory, such as another
         // config of a multi-compiler, may have recorded its outputs in the
         // same manifest: keep them (issue #129).
-        const other = compiledAny ? [] : outputs;
+        const own = { compiled: compiledAny ? outputs : [], other: compiledAny ? [] : outputs };
         const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
-          compiled: compiledAny ? outputs : [], other, fs: compiler.outputFileSystem,
+          ...own, fs: compiler.outputFileSystem,
         });
         const source = serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }));
-        emitted.set(compilation, { source, other });
+        emitted.set(compilation, { source, own });
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(source));
       });
     });
@@ -283,8 +283,8 @@ export class BuildGatesPlugin {
     // manifest meanwhile, and for outputs that output.clean removed.
     if (manifest) {
       compiler.hooks.afterEmit.tap(NAME, compilation => {
-        const own = emitted.get(compilation);
-        if (own) settleOutputs(manifestFile(compilation), own.source, { other: own.other, fs: compiler.outputFileSystem });
+        const written = emitted.get(compilation);
+        if (written) settleOutputs(manifestFile(compilation), written.source, { ...written.own, fs: compiler.outputFileSystem });
       });
     }
 

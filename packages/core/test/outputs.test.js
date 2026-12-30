@@ -35,7 +35,7 @@ function generate(file, resolution, names, { compiled = true, fs } = {}) {
       for (const name of names) writeFileSync(join(dirname(file), name), '');
       writeFileSync(file, text);
     },
-    settle: () => settleOutputs(file, source, { other, fs }),
+    settle: () => settleOutputs(file, source, { compiled: compiled ? names : [], other, fs }),
     finish() { this.write(); this.settle(); },
   };
 }
@@ -105,6 +105,17 @@ describe('outputs of builds that share a manifest (#129)', () => {
     second.write(`${second.source}"trailing"\n}\n`);
     second.settle();
     assert.deepEqual(readOutputs(file), ['lib.cjs', 'lib.mjs']);
+  });
+
+  test('a slower build does not bring back an output that another one replaced without compiled code', () => {
+    const file = newManifest();
+    build(file, E3, ['first.js']);
+    const slow = generate(file, E3, ['second.js']);
+    build(file, E3, ['first.js'], { compiled: false });
+    slow.finish();
+    assert.deepEqual(readOutputs(file), ['second.js']);
+    build(file, E3, ['first.js']);
+    assert.deepEqual(readOutputs(file), ['first.js', 'second.js']);
   });
 
   test('a build that fails before it writes records nothing', () => {

@@ -12,7 +12,8 @@ import { isStampedManifest, targetStamp } from './provenance.js';
  * The compiled outputs that builds in this process have written, by manifest
  * path. Parallel builds can each replace the manifest the other wrote, so the
  * file alone does not have them. An output is added once it is written, so a
- * build that fails adds none.
+ * build that fails adds none. `replaced` are those that a later build wrote
+ * without compiled code, which a slower build may still list.
  */
 const written = new Map();
 
@@ -57,6 +58,8 @@ export function combineOutputs(file, resolution, { compiled, other = [], fs = no
   if (isStampedManifest(earlier) && earlier.stamp === stamp) {
     for (const output of earlier.outputs) {
       if (!other.includes(output) && fs.existsSync(resolve(dirname(file), output))) outputs.add(output);
+      // Another process may have compiled it again.
+      written.get(file)?.replaced.delete(output);
     }
   } else if (isManifest(earlier) && targetStamp(earlier) !== stamp) {
     // Another build, perhaps in another process, has since written here for
@@ -76,10 +79,11 @@ export function combineOutputs(file, resolution, { compiled, other = [], fs = no
  *
  * @param {string} file the manifest's absolute path
  * @param {string} source the manifest this build wrote
- * @param {{ other?: readonly string[], fs?: typeof nodeFs }} [options] `other`
- *   as for `combineOutputs`
+ * @param {{ compiled: readonly string[], other?: readonly string[], fs?: typeof nodeFs }} options
+ *   `compiled` and `other` as for `combineOutputs`: this build's own outputs,
+ *   without those its manifest took over from an earlier one
  */
-export function settleOutputs(file, source, { other = [], fs = nodeFs } = {}) {
+export function settleOutputs(file, source, { compiled, other = [], fs = nodeFs }) {
   if (!isUsable(fs) || !fs.existsSync(file)) return;
   const own = JSON.parse(source);
   const stamp = targetStamp(own);
@@ -88,11 +92,13 @@ export function settleOutputs(file, source, { other = [], fs = nodeFs } = {}) {
   // Replaced since by a build for another target, or by something else.
   if (current !== undefined && !(isManifest(current) && targetStamp(current) === stamp)) return;
 
-  if (written.get(file)?.stamp !== stamp) written.set(file, { stamp, outputs: new Set() });
-  const { outputs } = written.get(file);
-  for (const output of [...current?.outputs ?? [], ...own.outputs ?? []]) outputs.add(output);
+  if (written.get(file)?.stamp !== stamp) written.set(file, { stamp, outputs: new Set(), replaced: new Set() });
+  const { outputs, replaced } = written.get(file);
+  for (const output of compiled) replaced.delete(output);
+  for (const output of other) replaced.add(output);
+  for (const output of [...current?.outputs ?? own.outputs ?? [], ...compiled]) outputs.add(output);
   for (const output of outputs) {
-    if (other.includes(output) || !fs.existsSync(resolve(dirname(file), output))) outputs.delete(output);
+    if (replaced.has(output) || !fs.existsSync(resolve(dirname(file), output))) outputs.delete(output);
   }
   const { stamp: _stamp, outputs: _outputs, ...rest } = own;
   const settled = serializeManifest(outputs.size > 0 ? { ...rest, stamp, outputs: [...outputs].sort() } : rest);
