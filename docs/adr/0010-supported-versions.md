@@ -2,7 +2,7 @@
 
 **Status:** Accepted; Rspack added by [ADR 0014](0014-rspack.md); Rollup 5 added (#101), see [Rollup 5](#rollup-5). Proven by the CI `test` matrix, which runs `npm test`
 on each Node version below with the newest hosts, and on Node 22.18.0 and
-24.23.0 with the oldest hosts.
+26.15.1 with the oldest hosts. Node 26 added, see [Node 26](#node-26).
 
 ## Context
 
@@ -13,13 +13,14 @@ named only those versions.
 
 ## Decision
 
-**Node.** `engines` is `^22.18.0 || ^24.11.0` in every package. CI tests
-22.18.0, 22.23.5, 24.11.0, and 24.23.0. The floors are those of the
+**Node.** `engines` is `^22.18.0 || ^24.11.0 || ^26.13.0` in every
+package. CI tests 22.18.0, 22.23.5, 24.11.0, 24.23.0, 26.13.0, and 26.15.1. The
+floors for Node 22 and 24 are those of the
 compiler's runtime dependencies: `@babel/parser` and `@babel/traverse` 8
 declare `^22.18.0 || >=24.11.0`. (Config modules also load synchronously with
 `require()` of ES modules, which Node runs without a flag from 22.12.0.) Each
-job uses the npm that ships with its Node: 10.9.3, 10.9.9, 11.6.1, and
-11.21.3. Every consumer the checks install uses `--engine-strict`, so a
+job uses the npm that ships with its Node: 10.9.3, 10.9.9, 11.6.1, 11.21.3,
+11.20.0, and 11.21.3. Every consumer the checks install uses `--engine-strict`, so a
 package, `build-gates` or any dependency, that does not declare support for
 the Node in use fails the check rather than printing a warning.
 
@@ -62,6 +63,16 @@ the npm of Node 22 releases, crash with `Cannot read properties of null (reading
 `build-gates`. Vitest 5.1.2 installs, so it is the floor: older releases may
 work for projects on npm 11, but are not tested.
 
+### Node 26
+
+The Node 26 floor is 26.13.0, its first LTS release, as 24.11.0 is Node 24's.
+Babel 8 would allow any 26.x, but the releases before LTS were superseded and
+are not tested. The oldest hosts moved from Node 24.23.0 to 26.15.1, the newest
+Node. No adapter, compiler, or CLI code changed. A new Node line is added once
+it is LTS and passes the matrix, so odd-numbered and pre-LTS releases stay
+outside `engines`. `.nvmrc`, which the browser checks and the release workflow
+use, stays on Node 24.
+
 ### Rollup 5
 
 Rollup 5 declares `engines.node` `>=22.22.0`, above the Node 22 floor, and
@@ -71,7 +82,7 @@ stays on Rollup 4. Rollup 5 is tested like TypeScript 7:
 `npm run test:rollup5` runs the Rollup consumer check with the Rollup version in
 `fixtures/consumer/rollup5/package.json` installed in the consumer, with the
 newest host set, on each Node release that satisfies Rollup 5's `engines`
-(22.23.5, 24.11.0, and 24.23.0 in the matrix), and prints that it skipped on
+(all but 22.18.0 in the matrix), and prints that it skipped on
 the others. The fixture's `engines.node` is Rollup's own, and the check fails
 when the installed Rollup declares another, so a Rollup 5 release that raises
 its floor cannot leave a skip that hides a failure. Dependabot proposes Rollup

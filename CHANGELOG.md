@@ -9,6 +9,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Node 26 is supported, from its first LTS release: `engines` is now
+  `^22.18.0 || ^24.11.0 || ^26.13.0`. Before, installing on Node 26 warned, or
+  failed with `engine-strict` (#140).
+
 ## 0.1.0-beta.3
 
 The fourth beta: fixes for builds that could pass with a library compiled for
