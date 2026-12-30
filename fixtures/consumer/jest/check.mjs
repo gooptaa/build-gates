@@ -1,6 +1,6 @@
 // Production evidence for build-gates/jest (TEST-001). Installs the packed
-// package into a copy of examples/jest and runs the Jest CLI with Babel and
-// with SWC after Build Gates, in CommonJS and ESM modes. Every run shares one
+// package into a copy of examples/jest and runs the Jest CLI with Babel,
+// SWC and ts-jest after Build Gates, in CommonJS and ESM modes. Every run shares one
 // Jest cache, so a stale cache entry, after a target, config, or group
 // change, would show up as a wrong result.
 import assert from 'node:assert/strict';
@@ -25,9 +25,16 @@ const bothPassed = /Tests:\s+2 passed, 2 total/;
 const oneFailed = /Test Suites:\s+1 failed, 1 passed, 2 total/;
 let jest;
 
+const tsJestOptions = (esm, isolatedModules = true) => ({
+  useESM: esm, diagnostics: false,
+  tsconfig: { isolatedModules, target: 'es2022', module: esm ? 'esnext' : 'commonjs', moduleResolution: 'bundler', allowImportingTsExtensions: true, noEmit: false },
+});
 const downstreams = {
   babel: { transformer: 'babel-jest' },
   swc: { transformer: '@swc/jest', transformerOptions: { jsc: { parser: { syntax: 'typescript' } } } },
+  // ts-jest is CommonJS compiled from an ES module: its transformer is one
+  // `default` further in (#166).
+  tsJest: { transformer: 'ts-jest', transformerOptions: esm => tsJestOptions(esm) },
   custom: { transformer: './custom-transformer.cjs', transformerOptions: { module: 'commonjs' } },
 };
 
@@ -35,7 +42,7 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'jest',
     files: ['src', 'build-gates.config.js', 'babel.config.json', 'jest.config.js', 'jest.swc.config.js'],
-    packages: [spec('jest'), ...['@babel/core', '@babel/preset-env', '@babel/preset-typescript', '@swc/core', '@swc/jest'].map(toolSpec)],
+    packages: [spec('jest'), ...['@babel/core', '@babel/preset-env', '@babel/preset-typescript', '@swc/core', '@swc/jest', 'ts-jest', 'typescript'].map(toolSpec)],
   });
   jest = join(root, 'node_modules/jest/bin/jest.js');
   // A module that throws on the same line as a replaced call, for stack traces.
@@ -60,8 +67,9 @@ async function prepare() {
 }
 
 /** A Jest config for one profile, as JSON on the command line. */
-function jestConfig({ downstream, esm, gates = true, testMatch = ['<rootDir>/src/**/*.test.ts'] }) {
-  const { transformer, transformerOptions } = downstreams[downstream];
+function jestConfig({ downstream, esm, gates = true, testMatch = ['<rootDir>/src/**/*.test.ts'], options }) {
+  const { transformer, transformerOptions: given } = downstreams[downstream];
+  const transformerOptions = options ?? (typeof given === 'function' ? given(esm) : given);
   return JSON.stringify({
     rootDir: root,
     testEnvironment: 'node',
@@ -95,6 +103,22 @@ async function verifyCustom() {
   // which expects E2, gets code compiled for E3. The run says why (#63).
   const output = jestRun(profile, { target: 'E2', env: { BUILD_GATES_CLI_TARGET: 'E3' }, fails: oneFailed });
   assert.match(output, /\[BG007\] Build Gates: the target "E3" from the BUILD_GATES_CLI_TARGET environment variable overrides "E2" from the BUILD_GATES_TARGET[^]*env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET/);
+}
+
+/**
+ * Without isolatedModules, ts-jest's type checker reads a file it has not seen
+ * from disk, not the code it is given (#166). A test file that calls env() then
+ * keeps the import, which fails to load: it never runs with a wrong branch.
+ */
+async function verifyTypeChecked() {
+  await writeFile(join(root, 'own.test.ts'), [
+    "import { env } from 'build-gates/compile-time';",
+    "test('own', () => { expect(env('E3') ? 'E3' : 'other').toBe('E3'); });",
+  ].join('\n'));
+  const testMatch = ['<rootDir>/own.test.ts'];
+  const profile = { downstream: 'tsJest', esm: false, testMatch };
+  assert.match(jestRun(profile, { target: 'E3' }), /Tests:\s+1 passed/);
+  jestRun(profile, { target: 'E3', options: tsJestOptions(false, false), fails: /Cannot find module 'build-gates\/compile-time'/ });
 }
 
 async function verifyProfile(profile) {
@@ -141,19 +165,23 @@ async function verifyProfile(profile) {
 
   // `throw` and `new` start at columns 16 and 22 in the source, and 5 columns
   // earlier after Build Gates, so only a chained source map gives these.
+  // ts-jest does not read the map it is given: its line is right, and its
+  // column is the one after Build Gates.
   const output = jestRun(profile, { target: 'E3', testMatch: ['<rootDir>/boom.test.ts'], fails: /boom/ });
-  assert.match(output, /src\/boom\.ts:3:(?:16|22)\b/);
+  assert.match(output, profile.downstream === 'tsJest' ? /src\/boom\.ts:3:(?:11|17)\b/ : /src\/boom\.ts:3:(?:16|22)\b/);
 }
 
 try {
   await prepare();
-  for (const downstream of ['babel', 'swc']) {
+  for (const downstream of ['babel', 'swc', 'tsJest']) {
     for (const esm of [false, true]) {
-      const name = `${downstream === 'babel' ? 'babel-jest' : '@swc/jest'} ${esm ? 'ESM' : 'CommonJS'}`;
+      const name = `${downstreams[downstream].transformer} ${esm ? 'ESM' : 'CommonJS'}`;
       await verifyProfile({ downstream, esm });
       console.log(`jest: ${name} passed every case`);
     }
   }
+  await verifyTypeChecked();
+  console.log('jest: a test file that calls env() passed through ts-jest with isolatedModules, and failed to load without it');
   await verifyCustom();
   console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3; a stray BUILD_GATES_CLI_TARGET warned with BG007');
 } finally {

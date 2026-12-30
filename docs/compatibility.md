@@ -81,6 +81,7 @@ The checks also use these tools, at one version each:
 | `@babel/preset-typescript` | 8.1.8 |
 | `@swc/core` | 1.16.32 |
 | `@swc/jest` | 0.2.39 |
+| `ts-jest` | 29.4.16 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.77.0 |
@@ -374,7 +375,12 @@ With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
 `babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
 plugins only enable parser syntax, and every profile above passes with them.
 
-Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, and coverage are
+`ts-jest` (#166) runs the same cases as `babel-jest` and `@swc/jest`, in
+CommonJS and ESM, with `isolatedModules`. It does not chain the source map it is
+given, so a stack trace names the source's line and the compiled code's column.
+Without `isolatedModules`, a test file that calls `env()` fails to load.
+
+Watch mode, Babel 7 with Jest 30, the `jsdom` environment, and coverage are
 not tested.
 
 ## esbuild adapter
@@ -571,7 +577,7 @@ oldest, 7.0.0 and 29.0.0, with the oldest set.
 | The Vite check: builds, workers, the dev server, watch, source maps, and the builds with the plugin missing or skipped | Vite 7 |
 | The Vitest check | Vitest 5 on Vite 7 |
 | The contract's four Vite profiles and the library cases | Vite 7 |
-| The Jest check, with `babel-jest` and `@swc/jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
+| The Jest check, with `babel-jest`, `@swc/jest` and `ts-jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
 
 No plugin code changed for either. Without the plugin, Vite 7 can word the
 failure as `No known conditions for "./compile-time" specifier in "build-gates"

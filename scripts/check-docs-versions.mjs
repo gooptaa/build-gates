@@ -64,6 +64,7 @@ const tools = {
   '`@babel/preset-typescript`': ['@babel/preset-typescript'],
   '`@swc/core`': ['@swc/core'],
   '`@swc/jest`': ['@swc/jest'],
+  '`ts-jest`': ['ts-jest'],
   '`ts-loader`': ['ts-loader'],
   '`@rollup/plugin-typescript`': ['@rollup/plugin-typescript'],
   '`@typescript-eslint/parser`': ['@typescript-eslint/parser'],
