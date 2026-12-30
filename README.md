@@ -117,12 +117,18 @@ it only warns. See [errors](docs/guide/errors.md).
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
-On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x.
+On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x, on
+Linux, macOS and Windows.
 CI tests the oldest and newest of each range; see the
 [compatibility record](docs/compatibility.md#supported-versions).
 
 ## Guide
 
+- [When to use Build Gates](docs/guide/choosing.md): how it compares with
+  `DefinePlugin`, `import.meta.env` and runtime feature flags, and what to do if you
+  build once and promote.
+- [Recipes](docs/guide/recipes.md): moving from `DefinePlugin` or `import.meta.env`,
+  and gating a route, a component, a stylesheet and tests.
 - [Setup](docs/guide/setup.md): the config, choosing a target, each build
   tool, TypeScript, the `build-gates` CLI, and the build manifest.
 - [What Build Gates does to your code](docs/guide/semantics.md): the rules for
@@ -131,6 +137,8 @@ CI tests the oldest and newest of each range; see the
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
 - [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
   it relies on your setup and other tools for, and what each check proves.
+- [Sharing gated libraries](docs/guide/libraries.md): publish a library with its
+  `env()` calls, and compile it in each app.
 - [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
 - [Stability and support](docs/guide/stability.md): what a version number
   promises, and how long Node and tool versions are supported.
@@ -141,6 +149,7 @@ CI tests the oldest and newest of each range; see the
 
 - [Contributing](CONTRIBUTING.md): development, verification, and review.
   Use the Node version in `.nvmrc`, then `npm ci && npm test`.
+- [Security policy](SECURITY.md): how to report a vulnerability.
 - [Architecture](docs/architecture.md) and the [decision records](docs/adr).
 - [Compatibility](docs/compatibility.md): what each check proves.
 - [Roadmap](docs/roadmap.md): what the beta covers and what comes next.

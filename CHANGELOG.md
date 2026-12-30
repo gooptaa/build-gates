@@ -12,6 +12,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).
+- Windows is supported and tested. Three things failed there (#150): the Vite dev
+  server could miss an edit to the Build Gates config and go on serving the code
+  compiled for the old one, `build-gates test` could not start `npm` or a package's
+  command, and some paths in `--format json` had backslashes. `build-gates` now
+  depends on `cross-spawn`.
+- The bundler plugins take `packages`, the installed packages to compile, such as
+  `packages: ['@acme/ui']`. The `exclude` pattern the guide gave for that did not work
+  with pnpm. See [Sharing gated libraries](docs/guide/libraries.md) (#155).
 - A watcher whose files are written by its caller, as with tsup, no longer hides
   that something else has since built one of them for another target. An app could
   bundle that file until the watcher ended (#179).

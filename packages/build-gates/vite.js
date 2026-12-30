@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { BuildGatesError, codes } from '#core';
 
 import { createPlugin, duplicatePlugins } from './plugin-core.js';
@@ -91,8 +93,12 @@ export function buildGates(options = {}) {
   }
   /** The dev server's file watcher, when there is one. */
   let watcher;
-  /** Whether a file is the config or one of the files it imports. */
-  const isConfigInput = file => (getState().files ?? []).includes(file);
+  /**
+   * Whether a file is the config or one of the files it imports. On Windows,
+   * hotUpdate gets paths with forward slashes, and the watcher's events and
+   * the config's files have backslashes (issue #150).
+   */
+  const isConfigInput = file => (getState().files ?? []).some(input => resolve(input) === resolve(file));
 
   /**
    * Run `reload` again, after the watcher's throttle window, if the config's
@@ -131,6 +137,14 @@ export function buildGates(options = {}) {
   return {
     ...plugin,
     enforce: 'pre',
+
+    // Vite's dev server bundles installed packages ahead of time, and SSR
+    // builds and Vitest leave them to Node. Neither runs the plugin on them.
+    config() {
+      const { packages } = options;
+      return packages?.length > 0
+        ? { optimizeDeps: { exclude: [...packages] }, ssr: { noExternal: [...packages] } } : undefined;
+    },
 
     // The dev server's buildStart is not given the plugins, so check here:
     // this fails vite build, the dev server, and Vitest alike.

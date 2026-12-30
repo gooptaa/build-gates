@@ -14,7 +14,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
   prepareConsumer,
-  overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
+  overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil, removeRoot,
 } from '../support.mjs';
 import { installedVersion, spec } from '../hosts.mjs';
 
@@ -403,5 +403,5 @@ try {
   await verifyWatch();
 } finally {
   process.chdir(cwd);
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

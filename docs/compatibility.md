@@ -60,7 +60,8 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | | Supported | Tested |
 | --- | --- | --- |
 | Node | `^22.18.0 \|\| ^24.11.0 \|\| ^26.13.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3), 26.13.0 (npm 11.20.0), 26.15.1 (npm 11.21.3) |
-| Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
+| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server with Node 24.23.0 and the newest hosts. macOS by hand, not in CI. |
+| Webpack | `^5.101.0`, with webpack-cli 7 or 8 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
 | Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0, 7.3.8, 8.0.0, 8.4.6 |
@@ -104,7 +105,7 @@ Findings from adding the matrix:
   `--engine-strict`, which would have failed there.
 
 - **webpack-cli 7** requires Webpack 5.101.0 or later, so that is the
-  Webpack floor.
+  Webpack floor. webpack-cli 8 requires 5.112.0.
 - **babel-jest** supports Babel 8 from Jest 30.2.0, so that is the Jest floor.
 - **npm 10.9.0 and 10.9.9**, the npm of Node 22 releases, crash (`Cannot read
   properties of null (reading 'edgesOut')`) installing Vitest 5.0.0 through
@@ -522,6 +523,17 @@ Findings from adding these profiles:
   Rollup's output directory. Vite needs `/** @jsxRuntime classic */` for a
   classic `@jsx` pragma.
 
+## Installed libraries
+
+A library in `node_modules`, installed in pnpm's layout with its `env()` calls in
+place, compiles for E2 and E3 when the `packages` option names it (issue #155): in
+the contract check with Webpack, Rspack, Rollup, esbuild and a Vite SSR build, in the
+Vite dev server, and in Vitest. Without the option, with the plugin removed, or for
+a dependency it doesn't name, the build fails without output. Under Jest, the guide's
+`transformIgnorePatterns` does the same with `babel-jest` and `@swc/jest`, and
+with Build Gates removed the run fails. Yarn
+Plug'n'Play and Bun were not checked with an installed library.
+
 ## CLI
 
 `npm run test:cli` installs the packed package, Vite, Vitest, and
@@ -546,8 +558,7 @@ TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
 'node10'` too, through the package's file layout rather than its exports.
 
 `doctor` is also checked with Rspack and ESLint configs, in their own
-checks, and runs without failures in the pnpm check's Webpack app. Windows,
-Yarn's bin links, and `doctor` with Rollup, esbuild, and Jest configs are not
+checks, and runs without failures in the pnpm check's Webpack app. Yarn's bin links, and `doctor` with Rollup, esbuild, and Jest configs are not
 tested.
 
 ### TypeScript 7
@@ -697,10 +708,23 @@ both nesting rules with groups. `npm run test:consumer` (TypeScript 6) and
 `defineConfig`, and that a member that is not an environment, a group in a
 group, and a group named like an environment are type errors.
 
+## Recipes
+
+`npm run test:recipes` writes each code block of the
+[recipes guide](guide/recipes.md) that names its file into a consumer app, and
+builds it.
+
+| Case | Result |
+| --- | --- |
+| Webpack with `DefinePlugin` and `env()` from one variable | Both agree in dev, QA and production, and the other targets' code is gone. Without the variable the build fails with `BG001`. |
+| Vite with the target from `--mode` | The gated page, component, stylesheet and image are only in their targets' builds. A mode that is not an environment fails with `BG002`, and the build with the plugin removed fails to resolve the import. |
+| A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
+| `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
+
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)
-with Webpack, Rollup, esbuild, and a Vite SSR build, for E2 and E3 minified
+with Webpack, Rspack, Rollup, esbuild, and a Vite SSR build, for E2 and E3 minified
 and E2 unminified, runs each output, and asserts its output and which marker
 strings remain. The entry uses a pure module, a module with a top-level side
 effect, and a lazily imported module only behind `env('E3')`.
@@ -709,9 +733,9 @@ effect, and a lazily imported module only behind `env('E3')`.
 | --- | --- |
 | Every build | The side-effect module's top-level code runs, for both targets. |
 | Minified E2 | Every host removes the unselected branch, the unused pure module, the unused function of the side-effect module, and the module behind the false-branch `import()`. One output file. |
-| E3 | Every host keeps all three modules. Webpack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
-| Unminified E2 | Webpack keeps the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
-| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
+| E3 | Every host keeps all three modules. Webpack, Rspack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
+| Unminified E2 | Webpack and Rspack keep the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
+| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's and Rspack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
 
 The removal cases (issue #28) build [one module per way of writing gated
 code](../fixtures/consumer/optimizer/cases), 23 in all, with every host, for

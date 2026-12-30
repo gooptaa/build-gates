@@ -7,13 +7,13 @@
 // needs Babel 7, so its check uses that toolchain.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { hostSetName } from '../hosts.mjs';
-import { packageTarball, runIn } from '../support.mjs';
+import { packageTarball, runIn, removeRoot } from '../support.mjs';
 
 const { devDependencies } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 const { oldestPrevious, earlierEsbuild } = JSON.parse(await readFile(new URL('../hosts.json', import.meta.url), 'utf8'));
@@ -59,5 +59,5 @@ try {
   }
   assert.deepEqual(results.filter(({ status }) => status !== 0).map(({ name }) => name), []);
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

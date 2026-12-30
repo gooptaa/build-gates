@@ -8,6 +8,8 @@ import {
   validateConfig,
 } from '#core';
 
+import { excludePackages } from './plugin-core.js';
+
 /** Shared with the loader, which reads the plugin's state from its context. */
 export const STATE = Symbol.for('build-gates.webpack.state');
 /** The stamp the loader appends to each compiled module, when the build writes a manifest (ADR 0016). */
@@ -18,7 +20,7 @@ const APPLIED = Symbol.for('build-gates.webpack.applied');
 const NAME = 'BuildGatesPlugin';
 const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
 const libraryLoader = fileURLToPath(new URL('./webpack-library-loader.js', import.meta.url));
-const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'manifest']);
+const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'packages', 'manifest']);
 
 // Rspack wraps a loader's error in a ModuleBuildError that keeps only its
 // message, so recognize a Build Gates error by that message too. Match the
@@ -47,9 +49,10 @@ function cacheSegment(target) {
 export class BuildGatesPlugin {
   /**
    * @param {{ target?: string, config?: string, test?: unknown, include?: unknown,
-   *   exclude?: unknown }} [options] `target` and `config` follow ADR 0002. `test`,
+   *   exclude?: unknown, packages?: string[] }} [options] `target` and `config` follow ADR 0002. `test`,
    *   `include`, and `exclude` are Webpack rule conditions for the modules to compile;
-   *   by default every JS and TS module outside node_modules.
+   *   by default every JS and TS module outside node_modules. `packages` names
+   *   the installed packages to compile too.
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
@@ -59,7 +62,9 @@ export class BuildGatesPlugin {
     if (unknown.length > 0) {
       throw new TypeError(`Unknown BuildGatesPlugin options: ${unknown.join(', ')}.`);
     }
-    this.options = { test: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/, ...options };
+    this.options = { test: /\.[cm]?[jt]sx?$/, ...options };
+    // An explicit exclude: undefined skips nothing, as before.
+    if (options.packages !== undefined || !Object.hasOwn(options, 'exclude')) this.options.exclude = excludePackages(options);
     this.manifest = parseManifestOption(options.manifest);
   }
 

@@ -5,18 +5,18 @@
 // target, and records what a host built for one target runs when it loads a
 // remote built for another.
 import assert from 'node:assert/strict';
-import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { spec, toolSpec } from '../hosts.mjs';
 import {
-  assertMissing, cleanEnv, createRoot, prepareConsumer, resolutionError, runIn,
+  assertMissing, cleanEnv, createRoot, prepareConsumer, resolutionError, runIn, installedBin, removeRoot,
 } from '../support.mjs';
 
 const root = await createRoot('federation');
 const run = runIn(root, cleanEnv());
-const bin = join(root, 'node_modules/.bin/build-gates');
+const bin = installedBin(root);
 
 // Each bundler's CLI, config, and arguments for one side of the federation.
 const bundlers = {
@@ -133,5 +133,5 @@ try {
     console.log(`module federation (${name}): the remote and the host each failed without output with the plugin removed or no target`);
   }
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

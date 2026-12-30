@@ -7,11 +7,11 @@
 // case; `projectRoot` declares the per-app path instead, which names no file,
 // so a root config edit restores a stale build (issue #62).
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { spec, toolSpec } from '../hosts.mjs';
-import { cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, runIn } from '../support.mjs';
+import { cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, runIn, removeRoot } from '../support.mjs';
 
 const root = await createRoot('nx');
 const run = runIn(root, {
@@ -177,5 +177,5 @@ try {
   await verifyInherited();
   await verifyDoctor();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

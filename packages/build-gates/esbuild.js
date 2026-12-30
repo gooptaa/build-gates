@@ -7,7 +7,7 @@ import {
   serializeManifest, targetStamp, transform, unsupportedFileReason,
 } from '#core';
 
-import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
+import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions, packageReason } from './plugin-core.js';
 
 const loaders = {
   '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
@@ -225,7 +225,7 @@ export function buildGates(options = {}) {
       build.onResolve({ filter: specifierFilter }, ({ importer }) => ({
         errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
           `${COMPILE_TIME_SPECIFIER} reached module resolution, so the importing module was not ` +
-          `compiled by Build Gates. ${unsupportedFileReason(importer) ?? 'Check the include and exclude options, '
+          `compiled by Build Gates. ${unsupportedFileReason(importer) ?? packageReason(importer) ?? 'Check the include and exclude options, '
             + 'and place buildGates() before plugins that load the same files.'}`, { file: importer })),
       }));
 

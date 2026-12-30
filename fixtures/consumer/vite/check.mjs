@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
+  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil, removeRoot, installTeamLibrary,
 } from '../support.mjs';
 import { importHost, isOverridden, spec } from '../hosts.mjs';
 
@@ -153,11 +153,11 @@ function inlineMap(body) {
   return JSON.parse(Buffer.from(data, 'base64').toString('utf8'));
 }
 
-async function withServer(target, check) {
+async function withServer(target, check, configFile = 'vite.config.js') {
   if (target === undefined) delete process.env.BUILD_GATES_TARGET;
   else process.env.BUILD_GATES_TARGET = target;
   const server = await createServer({
-    root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
+    root, configFile: join(root, configFile), logLevel: 'silent',
     server: { host: '127.0.0.1', port: 0, ws: false },
   });
   try {
@@ -166,6 +166,34 @@ async function withServer(target, check) {
     await server.close();
     delete process.env.BUILD_GATES_TARGET;
   }
+}
+
+/** Issue #155: the dev server bundles installed packages ahead of time, without plugins, except those named. */
+async function verifyDevPackages() {
+  await installTeamLibrary(root);
+  await writeFile(join(root, 'src/uses-ui.js'), "import { ui } from '@acme/ui';\nconsole.log(ui());\n");
+  await writeFile(join(root, 'vite.packages.config.js'),
+    "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates({ packages: ['@acme/ui'] })] };\n");
+  await withServer('E3', async server => {
+    await server.listen();
+    const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const { body } = await poll(`${base}/src/uses-ui.js`, ({ status }) => status === 200, 'the module');
+    const [, library] = /from "([^"]*@acme[^"]*)"/.exec(body) ?? assert.fail(body);
+    assert.doesNotMatch(library, /\.vite\/deps/);
+    await poll(`${base}${library}`, ({ status, body }) => status === 200 && /\(?true\)? \? ["']ui for E3/.test(body)
+      && !body.includes('build-gates/compile-time'), 'the compiled library');
+  }, 'vite.packages.config.js');
+  // With the plugin removed, the server bundles the library ahead of time, and
+  // that or the import in it fails: no response has the library's code for a target.
+  await withServer('E3', async server => {
+    await server.listen();
+    const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const { status, body } = await fetch(`${base}/src/uses-ui.js`).then(async response => ({ status: response.status, body: await response.text() }));
+    const [, library] = /from "([^"]*(?:@acme|deps)[^"]*)"/.exec(body) ?? [];
+    const served = library && await fetch(`${base}${library}`).then(async response => ({ status: response.status, body: await response.text() }));
+    assert.ok(status !== 200 || !served || served.status !== 200 || !/ui for/.test(served.body), `served without the plugin: ${served?.body}`);
+  }, 'vite.no-plugin.config.js');
+  console.log('vite dev: an installed library named in packages was served compiled for the target');
 }
 
 async function verifyDevServer() {
@@ -604,6 +632,7 @@ try {
   await verifyTwice();
   await verifySyntax();
   await verifyDevServer();
+  await verifyDevPackages();
   const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
   await verifyMidBuildEdit({
     host: 'vite build', root, configFile,
@@ -618,5 +647,5 @@ try {
   });
   await verifyBuildWatch();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

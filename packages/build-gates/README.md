@@ -59,10 +59,13 @@ Node `^22.18.0 || ^24.11.0 || ^26.13.0`. The package also installs a
 `build-gates` command that validates sources for every target, runs a command once per target,
 diagnoses setup problems, and verifies build manifests.
 
+- [When to use Build Gates](https://github.com/gooptaa/build-gates/blob/main/docs/guide/choosing.md)
+- [Recipes, and moving from DefinePlugin or import.meta.env](https://github.com/gooptaa/build-gates/blob/main/docs/guide/recipes.md)
 - [Setup for each tool](https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md)
 - [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
 - [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
 - [ESLint plugin](https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md)
+- [Sharing gated libraries](https://github.com/gooptaa/build-gates/blob/main/docs/guide/libraries.md)
 - [Build Gates in CI](https://github.com/gooptaa/build-gates/blob/main/docs/guide/ci.md)
 - [Stability and support](https://github.com/gooptaa/build-gates/blob/main/docs/guide/stability.md)
 - [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)

@@ -78,6 +78,20 @@ Each build has exactly one target. The first of these that is set decides:
 2. The plugin's `target` option.
 3. The `BUILD_GATES_TARGET` environment variable.
 
+The way to set a variable depends on the shell. These docs show the first form:
+
+| Shell | Build E3 |
+| --- | --- |
+| macOS, Linux, Git Bash | `BUILD_GATES_TARGET=E3 npx vite build` |
+| PowerShell | `$env:BUILD_GATES_TARGET = 'E3'; npx vite build` |
+| Windows Command Prompt | `set "BUILD_GATES_TARGET=E3" && npx vite build` |
+
+In PowerShell and the Command Prompt the variable stays set for later commands in that
+window. npm runs the scripts in `package.json` with the Command Prompt on Windows, so
+the first form fails there. For a script that works everywhere, set the target
+through your build tool, such as `webpack --env target=E3`, or use
+[cross-env](https://www.npmjs.com/package/cross-env).
+
 There is no default. A build with no target fails with `BG001`, and a target
 the config does not list fails with `BG002`.
 
@@ -123,8 +137,9 @@ a dependency the build leaves external, as a Vite SSR build does with
 ([what Build Gates guarantees](guarantees.md#what-build-gates-relies-on)). A workspace package linked from outside
 `node_modules` is compiled by default. A package installed into
 `node_modules` is skipped, so the build fails resolving
-`build-gates/compile-time` until you opt the package in with the plugin's
-`exclude` option, such as `exclude: /[\\/]node_modules[\\/](?!@acme[\\/])/`.
+`build-gates/compile-time` until you name the package in the plugin's
+`packages` option, such as `packages: ['@acme/ui']`. See
+[sharing gated libraries](libraries.md).
 
 **Cache by target.** Each plugin's own cache, such as Webpack's persistent
 cache, already depends on the target and the config. A task runner that
@@ -205,7 +220,7 @@ npx build-gates report --verify remote/build-gates.json --target E3
 
 Rspack's `ModuleFederationPlugin` needs `@module-federation/runtime-tools`
 installed. By default the Webpack plugin skips `node_modules`, so a published package in
-`shared` is not compiled. A workspace package that the package manager links
+`shared` is compiled only if its [`packages` option](libraries.md) names it. A workspace package that the package manager links
 from outside `node_modules` is compiled.
 
 ## Webpack
@@ -428,6 +443,10 @@ The `build-gates` command ships with the package.
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
 | `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, on source maps that embed modules that use it, and on output compiled for more than one target. |
 | `build-gates scan dist --target E3` | Also checks that every Build Gates stamp in the output is E3's under the config. |
+
+`test` starts the command directly, without a shell, so `&&`, `*` and `$VAR` in it are
+passed on as they are. On Windows, where npm and the commands of packages are `.cmd`
+files, it finds and starts them too.
 
 [Build Gates in CI](ci.md) has a workflow, the exit codes, and the JSON and GitHub
 annotation output (`--format`).
