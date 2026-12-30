@@ -41,7 +41,7 @@ composition, and the CLI. [Rspack](#rspack) has its own check.
 
 The CI `test` matrix runs `npm test`, every check below except the browser
 checks, on each supported Node line's oldest and newest release with the
-newest hosts, and with the oldest hosts on Node 22.18.0 and 24.23.0
+newest hosts, and with the oldest hosts on Node 22.18.0 and 26.15.1
 ([ADR 0010](adr/0010-supported-versions.md)). Each job uses the npm that
 ships with its Node, and installs every consumer with `--engine-strict`. Every
 check passes on the whole matrix. The other sections do not repeat these
@@ -59,7 +59,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 
 | | Supported | Tested |
 | --- | --- | --- |
-| Node | `^22.18.0 \|\| ^24.11.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3) |
+| Node | `^22.18.0 \|\| ^24.11.0 \|\| ^26.13.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3), 26.13.0 (npm 11.20.0), 26.15.1 (npm 11.21.3) |
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.3 with webpack-cli 7.3.4 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
@@ -97,7 +97,8 @@ The browser checks run on Node 24.23.0 with the newest hosts.
 Findings from adding the matrix:
 
 - **Babel 8**, the compiler's parser, declares `^22.18.0 || >=24.11.0`, so
-  those are the Node floors. The checks passed on Node 22.12.0 and 24.0.0
+  those are the Node 22 and 24 floors. Node 26 starts at its first LTS
+  release, 26.13.0, as Node 24 does. The checks passed on Node 22.12.0 and 24.0.0
   with npm's warning-only engine check; they now install with
   `--engine-strict`, which would have failed there.
 
@@ -564,7 +565,7 @@ supports, so the workspace and the newest host set stay on Rollup 4.
 `npm run test:rollup5` runs the Rollup check (`npm run test:rollup`) with the
 Rollup version in `fixtures/consumer/rollup5/package.json` installed in the
 consumer, with the newest hosts, on each Node release in the matrix that
-satisfies Rollup 5's `engines` (22.23.5, 24.11.0, and 24.23.0). It prints
+satisfies Rollup 5's `engines` (all but 22.18.0). It prints
 that it skipped on the others, and fails if Rollup's Node floor changes.
 
 | Check | Result |

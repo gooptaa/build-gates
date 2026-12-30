@@ -55,8 +55,8 @@ no runtime module.
 | Jest | `build-gates/jest` | 30.2 and later 30.x |
 | ESLint (optional) | `build-gates/eslint` | 9.x and 10.x, flat config |
 
-Node `^22.18.0 || ^24.11.0`. The package also installs a `build-gates` command
-that validates sources for every target, runs a command once per target,
+Node `^22.18.0 || ^24.11.0 || ^26.13.0`. The package also installs a
+`build-gates` command that validates sources for every target, runs a command once per target,
 diagnoses setup problems, and verifies build manifests.
 
 - [Setup for each tool](https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md)

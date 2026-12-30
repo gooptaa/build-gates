@@ -23,7 +23,7 @@ What the beta covers:
   ([ADR 0008](adr/0008-cli.md)) and the build manifest
   ([ADR 0009](adr/0009-build-manifest.md)).
 - An optional ESLint plugin ([ADR 0012](adr/0012-eslint-plugin.md)).
-- Oldest and newest hosts on Node 22 and 24 ([ADR 0010](adr/0010-supported-versions.md)),
+- Oldest and newest hosts on Node 22, 24, and 26 ([ADR 0010](adr/0010-supported-versions.md)),
   plus pnpm, Yarn Plug'n'Play, Bun installs, Webpack and Rspack Module Federation, Nx, Turborepo, and
   TypeScript 7 consumers.
 - A release workflow that tests the tarball, stages it for approval with 2FA,

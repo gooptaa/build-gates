@@ -68,7 +68,7 @@ against the oldest, as CI does, install that set into the workspace without
 changing the lockfile, then select it:
 `node scripts/install-hosts.mjs oldest && BUILD_GATES_HOSTS=oldest npm test`.
 `npm ci` restores the newest set. CI runs the suite on Node 22.18.0, 22.23.5,
-24.11.0, and 24.23.0 ([ADR 0010](docs/adr/0010-supported-versions.md)).
+24.11.0, 24.23.0, 26.13.0, and 26.15.1 ([ADR 0010](docs/adr/0010-supported-versions.md)).
 
 ## Keeping up with host releases
 
