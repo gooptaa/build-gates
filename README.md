@@ -8,7 +8,7 @@ integration part of the contract: if the plugin is missing, the build fails
 instead of quietly shipping code that decides at run time.
 
 **Status:** beta. Install it with `npm install --save-dev build-gates@beta`;
-the API may change before 0.1.0. See the [changelog](CHANGELOG.md).
+the API may change before 1.0.0. See the [changelog](CHANGELOG.md).
 
 These docs describe the branch or tag you are viewing, and `main` can be ahead of
 the latest release. For the version you installed, follow the links on
@@ -113,7 +113,7 @@ it only warns. See [errors](docs/guide/errors.md).
 | Rollup | 4.x and 5.x | [examples/rollup](examples/rollup/README.md) |
 | Vite | 7.x and 8.x | [examples/vite](examples/vite/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
-| esbuild | 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
+| esbuild | 0.25.x to 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
@@ -131,6 +131,9 @@ CI tests the oldest and newest of each range; see the
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
 - [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
   it relies on your setup and other tools for, and what each check proves.
+- [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
+- [Stability and support](docs/guide/stability.md): what a version number
+  promises, and how long Node and tool versions are supported.
 - [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
   never be true, in your editor.
 

@@ -33,7 +33,10 @@ function parseOptions(options = {}) {
 async function loadTransformer(name, options) {
   const resolved = createRequire(join(process.cwd(), 'package.json')).resolve(name);
   const module = await import(pathToFileURL(resolved).href);
-  const exported = module.default ?? module;
+  let exported = module.default ?? module;
+  // import() gives a CommonJS module's exports as the default. One compiled
+  // from an ES module, such as ts-jest, has its own default inside (#166).
+  if (exported.__esModule && exported.default) exported = exported.default;
   const factory = exported.createTransformer ?? module.createTransformer;
   const transformer = typeof factory === 'function' ? await factory(options) : exported;
   if (typeof transformer.process !== 'function' && typeof transformer.processAsync !== 'function') {

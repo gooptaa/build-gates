@@ -65,7 +65,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
 | Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0, 7.3.8, 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
-| esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
+| esbuild | `^0.25.0 \|\| ^0.26.0 \|\| ^0.27.0 \|\| ^0.28.0` | 0.25.0, 0.25.12, 0.26.0, 0.27.7, 0.28.0, 0.28.2 |
 | Jest | `^29.0.0 \|\| ^30.2.0` | 29.0.0, 29.7.0 with Babel 7.29.21; 30.2.0, 30.5.2 |
 | ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.17.0 |
 
@@ -81,6 +81,7 @@ The checks also use these tools, at one version each:
 | `@babel/preset-typescript` | 8.1.8 |
 | `@swc/core` | 1.16.32 |
 | `@swc/jest` | 0.2.39 |
+| `ts-jest` | 29.4.16 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.77.0 |
@@ -374,7 +375,12 @@ With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
 `babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
 plugins only enable parser syntax, and every profile above passes with them.
 
-Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, and coverage are
+`ts-jest` (#166) runs the same cases as `babel-jest` and `@swc/jest`, in
+CommonJS and ESM, with `isolatedModules`. It does not chain the source map it is
+given, so a stack trace names the source's line and the compiled code's column.
+Without `isolatedModules`, a test file that calls `env()` fails to load.
+
+Watch mode, Babel 7 with Jest 30, the `jsdom` environment, and coverage are
 not tested.
 
 ## esbuild adapter
@@ -484,7 +490,9 @@ module whose string holds the comment's text builds and runs on every host.
 Each host also builds the library twice into one directory under two names
 (#129). The manifest lists both, and with the first output's comment removed,
 an E3 build that bundles it fails with `BG302` and an E2 build runs it. An E3
-build into the same directory then lists only its own output, and two more
+build into the same directory then lists its own output, and the first one
+under `others` as E2's, so an E3 build that bundles that still fails with
+`BG302` (#164). With 0.1.0-beta.3 it had no record. Two more E3 builds
 that run in parallel, on every host but Vite, are both listed. With
 0.1.0-beta.2, the second build's manifest listed only its own output.
 
@@ -558,27 +566,32 @@ version in `fixtures/consumer/typescript7/package.json`.
 Before this check, `doctor` crashed with a `TypeError` in a project with
 TypeScript 7.
 
-### Vite 7 and Jest 29
+### Vite 7, Jest 29 and esbuild 0.25 to 0.27
 
-The workspace and both host sets have Vite 8 and Jest 30. `npm run test:previous`
+The workspace and both host sets have Vite 8, Jest 30 and esbuild 0.28. `npm run test:previous`
 (#153) installs the previous majors into the consumers of the existing checks
 and runs those checks unchanged: the newest releases, in
 `fixtures/consumer/previous/package.json`, with the newest host set, and the
-oldest, 7.0.0 and 29.0.0, with the oldest set.
+oldest, 7.0.0 and 29.0.0, with the oldest set. For esbuild, 0.25.12, 0.26.0 and
+0.27.7 run with the newest set and 0.25.0 with the oldest; `hosts.json` lists them.
 
 | Check | With |
 | --- | --- |
 | The Vite check: builds, workers, the dev server, watch, source maps, and the builds with the plugin missing or skipped | Vite 7 |
 | The Vitest check | Vitest 5 on Vite 7 |
 | The contract's four Vite profiles and the library cases | Vite 7 |
-| The Jest check, with `babel-jest` and `@swc/jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
+| The Jest check, with `babel-jest`, `@swc/jest` and `ts-jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
+| The esbuild check: the build script, watch and rebuild, `write: false`, syntax, and the builds with the plugin missing or skipped | esbuild 0.25, 0.26 and 0.27 |
+| The contract's four esbuild profiles and the library cases | esbuild 0.25, 0.26 and 0.27 |
 
-No plugin code changed for either. Without the plugin, Vite 7 can word the
+No plugin code changed for any of them. esbuild before 0.25.7 can't parse
+`import defer`, with or without the plugin, so the check leaves that case out
+there. Without the plugin, Vite 7 can word the
 failure as `No known conditions for "./compile-time" specifier in "build-gates"
 package`. npm installs `build-gates` beside Vite 7.0.0 and 7.3.8, which bring
 their own older esbuild, without `--legacy-peer-deps`. The optimizer, groups,
-browser and framework checks run with Vite 8 only, and the package manager
-checks don't include these majors.
+browser and framework checks run with Vite 8 and esbuild 0.28 only, and the package manager
+checks don't include these versions.
 
 ### Rollup 5
 
@@ -601,6 +614,12 @@ The contract, optimizer, and browser checks run with Rollup 4. With
 Rollup 5.0.2 in the workspace, on Node 24.23.0, `npm test` passed as well
 (#101).
 
+`npm run test:cli` also runs `validate`, `test`, `doctor`, `scan` and
+`report --verify` with `--format json` and `--format github` (issue #149). It
+parses all of stdout as one document, compares its fields, and asserts the exit
+code of each kind of failure. The annotations were checked as text, not in a
+GitHub pull request.
+
 ## Build manifest
 
 With the `manifest` option ([ADR 0009](adr/0009-build-manifest.md)), every
@@ -618,7 +637,13 @@ and leaves that output unreplaced.
 writes `build-gates.json`. `npm run test:esbuild` checks that with
 `write: false` the manifest is in `outputFiles` and not on disk, and that the
 option without `outdir` or `outfile` fails with `BG301`. The result has no
-`metafile` unless the build asks for one.
+`metafile` unless the build asks for one. Three builds that run in parallel
+with `write: false` each list all three outputs, and a manifest that their
+caller garbled is whole after the process exits (#165). By hand, on macOS with
+Node 24.23.0, tsup 9 and esbuild 0.28 with `legalComments: 'none'`, 50 builds
+of two formats and 150 of three each left a manifest with every format, and an
+app for another target failed with `BG302` on each of two formats. tsup is not
+part of the automated checks.
 
 When a lower target source named another target, the manifest also records
 `targetSource` and `overridden` (#63). `npm run test:core` checks the fields,

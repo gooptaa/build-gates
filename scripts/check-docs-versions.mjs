@@ -21,7 +21,7 @@ const fix = process.argv.includes('--fix');
 const url = path => new URL(`../${path}`, import.meta.url);
 const read = async path => readFile(url(path), 'utf8');
 const { devDependencies: newest } = JSON.parse(await read('package.json'));
-const { oldest, oldestPrevious } = JSON.parse(await read('fixtures/consumer/hosts.json'));
+const { oldest, oldestPrevious, earlierEsbuild } = JSON.parse(await read('fixtures/consumer/hosts.json'));
 const { devDependencies: previous } = JSON.parse(await read('fixtures/consumer/previous/package.json'));
 const { devDependencies: typescript7 } = JSON.parse(await read('fixtures/consumer/typescript7/package.json'));
 const rollup5 = JSON.parse(await read('fixtures/consumer/rollup5/package.json'));
@@ -50,7 +50,7 @@ const hosts = {
     `${rollup5.devDependencies.rollup} with ${newest['@rollup/plugin-node-resolve']}, on Node ${rollup5.engines.node.replace(/^>=/, '')} and later`,
   Vite: withPrevious('vite'),
   Vitest: both('vitest'),
-  esbuild: both('esbuild'),
+  esbuild: [oldestPrevious.esbuild, ...earlierEsbuild, both('esbuild')].join(', '),
   Jest: `${oldestPrevious.jest}, ${previous.jest} with Babel ${previous['@babel/core']}; ${both('jest')}`,
   ESLint: both('eslint'),
 };
@@ -64,6 +64,7 @@ const tools = {
   '`@babel/preset-typescript`': ['@babel/preset-typescript'],
   '`@swc/core`': ['@swc/core'],
   '`@swc/jest`': ['@swc/jest'],
+  '`ts-jest`': ['ts-jest'],
   '`ts-loader`': ['ts-loader'],
   '`@rollup/plugin-typescript`': ['@rollup/plugin-typescript'],
   '`@typescript-eslint/parser`': ['@typescript-eslint/parser'],
@@ -124,13 +125,14 @@ for (const example of await readdir(url('examples/'))) {
 // The supported versions users read first, against the peer ranges and engines
 // npm enforces (issue #144).
 const { peerDependencies: peers, engines } = JSON.parse(await read('packages/build-gates/package.json'));
-/** `^5.101.0` as "5.101 and later 5.x"; `^4.0.0 || ^5.0.0` as "4.x and 5.x"; `^0.28.0` as "0.28.x". */
-const inWords = range => range.split(' || ').map(part => {
+/** `^5.101.0` as "5.101 and later 5.x"; `^4.0.0 || ^5.0.0` as "4.x and 5.x"; `^0.28.0` as "0.28.x"; `^0.25.0 || … || ^0.28.0` as "0.25.x to 0.28.x". */
+const inWords = range => (/^\^0\.\d+\.0 \|\| .*\^0\.\d+\.0$/.test(range)
+  ? `${range.match(/0\.\d+/)[0]}.x to ${range.match(/0\.\d+(?=\.0$)/)[0]}.x` : range.split(' || ').map(part => {
   const [major, minor, patch] = part.slice(1).split('.');
   if (major === '0') return `0.${minor}.x`;
   if (minor === '0' && patch === '0') return `${major}.x`;
   return `${major}.${minor}${patch === '0' ? '' : `.${patch}`} and later ${major}.x`;
-}).join(' and ');
+}).join(' and '));
 const hostPeers = { Webpack: 'webpack', Rspack: '@rspack/core', Rollup: 'rollup', Vite: 'vite', Vitest: 'vitest', esbuild: 'esbuild', Jest: 'jest', ESLint: 'eslint' };
 const readmes = { 'README.md': 1, 'packages/build-gates/README.md': 2 };
 for (const [path, column] of Object.entries(readmes)) {

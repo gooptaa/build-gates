@@ -60,7 +60,8 @@ agree on every other field. Webpack and Rspack now emit the manifest at
 
 *Amended for issues #127 and #129.* Builds for the same target and config
 that write the same manifest file combine their `outputs` instead of
-replacing them; see [ADR 0016](0016-compiled-output-provenance.md). The same
+replacing them, and files for another target move to `others` (#164); see
+[ADR 0016](0016-compiled-output-provenance.md). The same
 bytes for the same inputs therefore holds for a clean output directory.
 
 It is serialized as two-space JSON with a final newline, without timestamps,

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, posix, resolve } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, beginOutputs, codes, combineOutputs, createManifest, createProvenanceCheck,
   mentionsSpecifier, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
   unsupportedFileReason,
 } from '#core';
@@ -382,6 +382,7 @@ export function createPlugin(options, { name, host, nested }) {
         // Another output or build that writes to this directory may have
         // recorded its outputs in the same manifest: keep them (issue #129).
         const file = isWrite ? manifestFile(outputOptions) : undefined;
+        own.began = beginOutputs(file);
         const stamped = file ? combineOutputs(file, resolution, own)
           : recorded.length > 0 ? { stamp, outputs: own.compiled } : {};
         const source = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));

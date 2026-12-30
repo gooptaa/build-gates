@@ -6,7 +6,8 @@ supported tool. The [examples](../../examples) are complete projects for each.
 
 Supported versions: Node `^22.18.0 || ^24.11.0 || ^26.13.0`, Webpack `^5.101.0`, Rspack
 `^2.2.0`, Rollup `^4.0.0 || ^5.0.0` (Rollup 5 itself requires Node 22.22.0),
-Vite `^7.0.0 || ^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`,
+Vite `^7.0.0 || ^8.0.0`, Vitest `^5.1.2`,
+esbuild `^0.25.0 || ^0.26.0 || ^0.27.0 || ^0.28.0`,
 Jest `^29.0.0 || ^30.2.0`, and
 optionally ESLint `^9.0.0 || ^10.0.0`.
 See [compatibility](../compatibility.md#supported-versions) for what is tested.
@@ -15,8 +16,8 @@ See [compatibility](../compatibility.md#supported-versions) for what is tested.
 npm install --save-dev build-gates@beta
 ```
 
-Build Gates is in beta: the API may change before 0.1.0. Pin the exact
-version you install.
+Build Gates is in beta: the API may change before 1.0.0, which will follow the
+[stability policy](stability.md). Pin the exact version you install.
 
 ## The config
 
@@ -337,6 +338,13 @@ and its options as `transformerOptions`: Build Gates compiles the modules that
 use `env()`, then hands every module to that transformer. `@swc/jest` works the
 same way.
 
+`ts-jest` works too, with `isolatedModules: true` in the `tsconfig.json` it uses.
+Without that, its type checker can read a test file from disk instead of the code
+Build Gates compiled, and the test fails with `Cannot find module
+'build-gates/compile-time'`. Check types with `tsc --noEmit` instead. In a file
+that uses `env()`, a stack trace through `ts-jest` has the right line, but its
+column can be off.
+
 ## Vue, Svelte, Astro and MDX files
 
 Build Gates compiles JavaScript and TypeScript modules. It does not compile code
@@ -421,6 +429,9 @@ The `build-gates` command ships with the package.
 | `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, on source maps that embed modules that use it, and on output compiled for more than one target. |
 | `build-gates scan dist --target E3` | Also checks that every Build Gates stamp in the output is E3's under the config. |
 
+[Build Gates in CI](ci.md) has a workflow, the exit codes, and the JSON and GitHub
+annotation output (`--format`).
+
 `scan` needs no config or target, and reads only the output, so it works
 whichever tool built it. It checks `.js`, `.mjs`, `.cjs`, `.html`, and `.map`
 files, and inline source maps, skipping `node_modules` and dot directories. A
@@ -433,7 +444,8 @@ fails because it publishes the code the build removed (see
 `scan` also reads the stamps builds record: in each `build-gates.json` under
 the paths, dot directories and `node_modules` included, and in stamp
 comments that survived in the files it checks, inline scripts in HTML included. It fails when it finds more
-than one, as in a deploy directory that combines a Module Federation host
+than one, a file for another target that a build left beside its manifest
+included, as in a deploy directory that combines a Module Federation host
 and a remote, or an app and a library, built for different targets. With
 `--target`, which reads the config, every stamp must be that target's. A
 stamp-shaped string is not a stamp. Output without a manifest whose comments
@@ -490,10 +502,16 @@ the stamp with its own and fails with `BG302` if they differ
 Builds that write to the same directory for the same target and config, such
 as one per library format, share the manifest: each keeps the outputs the
 others recorded, as long as the files exist. A build for another target or
-config replaces the manifest, so files left there by the earlier one are no
-longer listed. Clean the directory first, or use one directory per target.
-Builds that run at the same time in separate processes can also replace each
-other's record; give those a directory each.
+config names itself in the manifest and moves the files that an earlier build
+left there to `others`, with the target of each. Bundling one still fails with
+`BG302`, and `scan` and `report --verify` fail while such a file is there. Clean
+the directory first, or use one directory per target.
+Builds that run at the same time in separate processes can replace each
+other's record; give those a directory each. A tool that runs esbuild with
+`write: false` writes the manifest itself, and may write one per format to the
+same path at once, as tsup does. The plugin rewrites it when the process exits
+normally, so a watch session, or a script that bundles the library in the same
+process, can see an incomplete one before that.
 
 The manifest contains no timestamps, so the same build into a clean directory
 produces the same file.

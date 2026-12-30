@@ -2,7 +2,8 @@
 
 **Status:** Accepted. The tarball checks run in CI. Publishing is proven
 once `0.1.0-alpha.0` is on the registry and the release workflow has
-published a later version with provenance.
+published a later version with provenance. Amended for issue #156: the first
+stable version is `1.0.0`, not `0.1.0`.
 
 ## Context
 
@@ -31,14 +32,25 @@ npm dist-tag:
 | --- | --- | --- |
 | `0.1.0-alpha.N` | `alpha` | Claim the name and prove the publish pipeline. |
 | `0.1.0-beta.N` | `beta` | The first public beta (seed section 22): invite trial use. |
-| `0.1.0-rc.N` | `rc` | Optional, before `0.1.0`. |
-| `0.1.0` | `latest` | What `npm install build-gates` installs. |
+| `1.0.0-rc.N` | `rc` | Optional, before `1.0.0`. |
+| `1.0.0` | `latest` | What `npm install build-gates` installs. |
 
 `scripts/release-version.mjs` accepts only these shapes and chooses the
 dist-tag, so the workflow never tags a prerelease `latest`. npm itself gave
 the package's first version, `0.1.0-alpha.0`, the `latest` tag, which cannot
-be removed, only moved; it moves to `0.1.0` when that is published.
-`1.0.0` waits for the API to settle in use.
+be removed, only moved; it moves to `1.0.0` when that is published.
+
+*Amended for issue #156.* The plan was a stable `0.1.0` first, and `1.0.0` once
+the API had settled in use. The maintainer decided on 2026-12-30 to go from the
+betas to `1.0.0`: a `0.1.0` would be what `npm install` gives everyone, without a
+promise that it stays compatible. `1.0.0` waits for the work in
+[#162](https://github.com/gooptaa/build-gates/issues/162) instead.
+
+**What 1.0 promises** is in the [stability policy](../guide/stability.md): semver
+covers the exports, `env()`, the config, the CLI's flags and exit codes, the error
+codes, the manifest's fields, and the supported versions, but not message text.
+The policy is what one maintainer can keep, so older major versions get no
+promised fixes.
 
 **The tarball.** `scripts/pack-package.mjs` packs the package as published:
 the core copied in, the repository's LICENSE added, and the file list checked

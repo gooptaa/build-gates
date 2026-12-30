@@ -6,7 +6,7 @@ Write ordinary Boolean conditions, compile them for one target per build, and
 let your bundler remove code that cannot run. If the plugin is missing, the
 build fails instead of quietly shipping code that decides at run time.
 
-> **Beta.** The API may change before 0.1.0. Install it with
+> **Beta.** The API may change before 1.0.0. Install it with
 > `npm install --save-dev build-gates@beta`.
 
 ```js
@@ -51,7 +51,7 @@ no runtime module.
 | Rspack | `build-gates/webpack` | 2.2 and later 2.x |
 | Rollup | `build-gates/rollup` | 4.x and 5.x |
 | Vite and Vitest | `build-gates/vite` | Vite 7.x and 8.x, Vitest 5.1.2 and later 5.x |
-| esbuild | `build-gates/esbuild` | 0.28.x |
+| esbuild | `build-gates/esbuild` | 0.25.x to 0.28.x |
 | Jest | `build-gates/jest` | 29.x and 30.2 and later 30.x |
 | ESLint (optional) | `build-gates/eslint` | 9.x and 10.x, flat config |
 
@@ -63,6 +63,8 @@ diagnoses setup problems, and verifies build manifests.
 - [What Build Gates does to your code](https://github.com/gooptaa/build-gates/blob/main/docs/guide/semantics.md)
 - [Errors](https://github.com/gooptaa/build-gates/blob/main/docs/guide/errors.md)
 - [ESLint plugin](https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md)
+- [Build Gates in CI](https://github.com/gooptaa/build-gates/blob/main/docs/guide/ci.md)
+- [Stability and support](https://github.com/gooptaa/build-gates/blob/main/docs/guide/stability.md)
 - [Changelog](https://github.com/gooptaa/build-gates/blob/main/CHANGELOG.md)
 
 Licensed under the Apache License 2.0.

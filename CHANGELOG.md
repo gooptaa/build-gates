@@ -2,13 +2,32 @@
 
 Each release of the `build-gates` npm package. Versions below 1.0 may break
 the API in a minor release; prereleases (`-alpha`, `-beta`, `-rc`) are
-published under their own npm dist-tags. Until `0.1.0`, npm's `latest` tag
+published under their own npm dist-tags. Until `1.0.0`, npm's `latest` tag
 is moved by hand to the newest beta, so a plain `npm install build-gates`
 installs that.
 See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
+  versioned JSON document on stdout, and `--format github`, annotations on the pull
+  request. See [Build Gates in CI](docs/guide/ci.md) (#149).
+- **Breaking:** a command that could not check exits with 2, not 1: a missing or
+  invalid config, a missing or unknown target, a manifest file that is missing,
+  nothing to scan, a file `scan` cannot decompress, a test command that does not
+  start, or a Node that cannot load the CLI. 1 now means only that the check found
+  a problem (#149).
+- esbuild 0.25, 0.26 and 0.27 are supported, as well as 0.28 (#153).
+- A build for another target into the same directory no longer drops the record
+  of the files an earlier build left there. The manifest lists them under
+  `others`, with their target, so bundling one fails with `BG302`. `scan` and
+  `report --verify` now fail while such files are there: clean the directory, or
+  use one per target (#164).
+- With esbuild's `write: false`, as tsup uses it, the manifest lists the outputs
+  of every format, not only one. An app for another target could bundle an
+  unlisted format when `legalComments: 'none'` removed its stamp (#165).
+- `build-gates/jest` works with `transformer: 'ts-jest'`, which failed with "has no
+  process or processAsync method". It needs `isolatedModules: true` (#166).
 - Vite 7 and Jest 29 are supported. npm refused to install `build-gates` next to
   them. Jest 29 needs Babel 7 with `babel-jest` (#153).
 - TypeScript can check and complete the names in `env()`: register your config
