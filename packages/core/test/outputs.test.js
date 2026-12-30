@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  combineOutputs, createManifest, createProvenanceCheck, outputOrder, resolveBuildGates, serializeManifest, settleOutputs, settlePromised, targetStamp,
+  beginOutputs, combineOutputs, createManifest, createProvenanceCheck, resolveBuildGates, serializeManifest, settleOutputs, settlePromised, targetStamp,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-outputs-')));
@@ -26,7 +26,7 @@ function write(file, resolution, stamped, names) {
 /** A build up to its manifest's contents; `finish` writes its files, as a host does after generating them all. */
 function generate(file, resolution, names, { compiled = true, fs } = {}) {
   const other = compiled ? [] : names;
-  const began = outputOrder();
+  const began = beginOutputs(file, fs);
   const source = serializeManifest(createManifest(resolution,
     combineOutputs(file, resolution, { compiled: compiled ? names : [], other, fs })));
   return {
@@ -281,6 +281,41 @@ describe('outputs of builds that share a manifest (#129)', () => {
       settlePromised();
       assert.deepEqual(accepts(file, 'lib.js'), [resolution === E3, resolution === E0]);
     }
+  });
+
+  test('one process after another that builds one name for two targets: the later one has it (#170)', () => {
+    const file = newManifest();
+    write(file, E3, { stamp: targetStamp(E3), outputs: ['lib.js'] }, ['lib.js']);
+    build(file, E0, ['lib.js']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.js'], []]);
+  });
+
+  test('a promise its caller has not written yet outlives another build of the name (#170)', () => {
+    for (const change of ['', '// changed by the caller']) {
+      const file = newManifest();
+      const contents = Buffer.from('code for E3');
+      const promise = { build: {}, manifest: createManifest(E3), contents: new Map([['lib.js', contents]]) };
+      const source = () => serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: ['lib.js'], promise })));
+      source();
+      build(file, E0, ['lib.js']);
+      assert.deepEqual(accepts(file, 'lib.js'), [false, true], 'before the caller writes');
+      writeFileSync(join(dirname(file), 'lib.js'), contents + change);
+      writeFileSync(file, source());
+      settlePromised();
+      assert.deepEqual(accepts(file, 'lib.js'), [true, false], 'after');
+    }
+  });
+
+  test('a caller that writes between another build and its completion hook keeps its name (#170)', () => {
+    const file = newManifest();
+    const contents = Buffer.from('code for E3');
+    const promise = { build: {}, manifest: createManifest(E3), contents: new Map([['lib.js', contents]]) };
+    combineOutputs(file, E3, { compiled: ['lib.js'], promise });
+    const other = generate(file, E0, ['lib.js']);
+    other.write();
+    writeFileSync(join(dirname(file), 'lib.js'), contents);
+    other.settle();
+    assert.deepEqual(accepts(file, 'lib.js'), [true, false]);
   });
 
   test('another process that replaced a promised output has the last word (#170)', () => {

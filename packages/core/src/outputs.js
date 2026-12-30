@@ -34,12 +34,7 @@ const onDisk = new Map();
 const elsewhere = new WeakMap();
 
 let order = 0;
-/**
- * A point in the order of what builds here do. A build takes one before it
- * writes its files. What another build recorded after that point overlapped
- * with it, so either can have written last.
- */
-export const outputOrder = () => ++order;
+const nextOrder = () => ++order;
 
 /** Which file is at a path, and which version of it; undefined when there is none. */
 function versionOf(file, fs) {
@@ -91,6 +86,8 @@ const identityOf = ({ target, configDigest }) => ({ target, configDigest, stamp:
 
 const union = (...lists) => [...new Map(lists.flat().map(identity => [identity.stamp, identity])).values()];
 
+const sameStamps = (a, b) => union(a, b).length === a.length && a.length === b.length;
+
 const digestOf = contents => createHash('sha256').update(contents).digest('hex');
 
 const pathOf = (file, name) => resolve(dirname(file), name);
@@ -113,7 +110,7 @@ function adopt(state, text) {
   for (const [name, { identities }] of state.names) {
     if (identities.some(identity => identity.stamp !== stamp)) state.names.delete(name);
   }
-  const at = outputOrder();
+  const at = nextOrder();
   for (const { outputs, ...identity } of manifestRecords(manifest)) {
     for (const name of outputs) {
       const others = adopted.has(name) ? state.names.get(name).identities : [];
@@ -123,6 +120,17 @@ function adopt(state, text) {
   }
   state.seen = text;
   return adopted;
+}
+
+/**
+ * The point where a build starts to write its files, in the order of what
+ * builds here do. The manifest already at `file` is from before it, and what
+ * is recorded after it is from a build that overlaps, so that either can have
+ * written last.
+ */
+export function beginOutputs(file, fs = nodeFs) {
+  if (file !== undefined && isUsable(fs)) adopt(stateFor(file, fs), readText(file, fs));
+  return nextOrder();
 }
 
 /** The manifest's `stamp`, `outputs` and `others` for these names, for a build with this identity. */
@@ -197,7 +205,7 @@ function addPromise(state, file, fs, ours, { build, manifest, contents }, later)
     // Several builds that promised one name can still be writing it.
     if (entries.length > 1) continue;
     const identities = identitiesOf(entries, { file, fs, recorded: state.names.get(name), later: later.has(name) });
-    state.names.set(name, { identities, at: outputOrder() });
+    state.names.set(name, { identities, at: nextOrder() });
     for (const promised of state.promised.values()) promised.names = promised.names.filter(entry => entry !== entries[0]);
   }
   // Last, so that a rebuild counts as the latest to promise its names.
@@ -205,7 +213,7 @@ function addPromise(state, file, fs, ours, { build, manifest, contents }, later)
   state.promised.set(build, {
     manifest,
     names: ours.map(([name, identities]) => ({
-      name, identities, began: outputOrder(), before: versionOf(pathOf(file, name), fs),
+      name, identities, began: nextOrder(), before: versionOf(pathOf(file, name), fs),
       digest: contents?.has(name) ? digestOf(contents.get(name)) : undefined,
     })),
   });
@@ -299,9 +307,9 @@ export function combineOutputs(file, resolution, { compiled, other = [], fs = no
  * @param {{ compiled: readonly string[], other?: readonly string[], began?: number, fs?: typeof nodeFs }} options
  *   `compiled` and `other` as for `combineOutputs`: this build's own outputs,
  *   without those its manifest took over from an earlier one. `began` is an
- *   `outputOrder()` from before the build wrote any of them.
+ *   `beginOutputs()` from before the build wrote any of them.
  */
-export function settleOutputs(file, source, { compiled, other = [], began = outputOrder(), fs = nodeFs }) {
+export function settleOutputs(file, source, { compiled, other = [], began = nextOrder(), fs = nodeFs }) {
   if (!isUsable(fs) || !fs.existsSync(file)) return;
   const own = JSON.parse(source);
   const text = readText(file, fs);
@@ -320,9 +328,19 @@ export function settleOutputs(file, source, { compiled, other = [], began = outp
     // in any order, so it can be either's: record both, and a build for
     // either target that bundles it fails.
     const recorded = state.names.get(name);
-    const overlaps = recorded && recorded.at > began;
-    state.names.set(name, { identities: overlaps ? union(recorded.identities, identities) : identities, at: outputOrder() });
-    for (const promised of state.promised.values()) promised.names = promised.names.filter(entry => entry.name !== name);
+    const overlaps = recorded && recorded.at > began ? [recorded.identities] : [];
+    // So can the caller of a build that promised it.
+    const promises = [...state.promised.values()].flatMap(({ names }) => names).filter(entry => entry.name === name);
+    const now = versionOf(pathOf(file, name), fs);
+    let match;
+    if (now !== undefined && promises.some(entry => entry.digest !== undefined && !sameStamps(entry.identities, identities))) {
+      const digest = digestOf(fs.readFileSync(pathOf(file, name)));
+      match = promises.findLast(entry => entry.digest === digest);
+    }
+    for (const entry of promises) if (entry.began > began) overlaps.push(entry.identities);
+    state.names.set(name, { identities: match?.identities ?? union(...overlaps, identities), at: nextOrder() });
+    // A caller that writes its file from here on replaces this build's.
+    for (const entry of promises) Object.assign(entry, { before: now, began: nextOrder() });
   }
   const last = current !== undefined && targetStamp(current) !== targetStamp(own) ? current : own;
   const settled = withRecords(last, present(state, file, fs, later));
