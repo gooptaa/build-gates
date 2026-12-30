@@ -6,18 +6,20 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { spawn } from 'cross-spawn';
 
 import {
-  BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
+  BuildGatesError, codes, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
   componentExtensions, componentReferencesCompileTime, configDigest, createManifest, inlineScripts, manifestRecords, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
   resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
 import { dataPath, errorProblems, exitCodes, formats, relativeTo, toGithub, toJson } from './cli-output.js';
+import { adapterSteps, newConfig, runnerSteps } from './init.js';
 import { checkRunnerInputs } from './runner-inputs.js';
 import { checkWorkspaceLibraries } from './workspace-libraries.js';
 import { decompressZstd } from './zstd.js';
@@ -27,6 +29,9 @@ const pkg = createRequire(import.meta.url)('./package.json');
 const usage = `Usage: build-gates <command> [options]
 
 Commands:
+  init                   Write a config with --environments <names>, or with the names
+                         you type, and print what to add for each of the
+                         project's tools. Changes no existing file.
   validate [paths...]    Check that every module that uses ${COMPILE_TIME_SPECIFIER}
                          compiles for the target, or for every target.
   test -- <command>      Run a command once for each target and report each result.
@@ -52,6 +57,7 @@ Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
                          test accepts it more than once.
   --all-targets          Every configured environment (validate and test).
+  --environments <names> The environments for init, separated by commas.
   --config <path>        The config file. Defaults to the nearest one above the
                          working directory.
   --format <format>      text (the default), json for one JSON document on
@@ -441,10 +447,14 @@ function findUpDir(start, accept) {
   }
 }
 
-async function doctor(args) {
-  const { values, positionals } = parse(args, { target: { type: 'string' }, config: { type: 'string' } });
-  if (values.help) return help('doctor [--target <name>] [--config <path>] [--format <format>]');
-  if (positionals.length > 0) throw new UsageError('build-gates doctor takes no paths.');
+/** The repository the working directory is in, if `file` is outside it. */
+function repositoryWithout(file) {
+  const repository = findUpDir(process.cwd(), dir => existsSync(join(dir, '.git')));
+  return repository && relative(repository, file).startsWith('..') ? repository : undefined;
+}
+
+/** Every check of the project's setup, each { name, status, detail, problems }. */
+async function checkSetup(values = {}) {
   const checks = [];
   const report = (name, { status, detail, problems }) => checks.push({ name, status, detail, problems });
 
@@ -456,10 +466,9 @@ async function doctor(args) {
     const summary = `${display(configFile)}: ${config.environments.join(', ')}${groups.length ? `; groups ${groups.join(', ')}` : ''}`;
     // Discovery walks to the filesystem root (ADR 0002), so a project without
     // a config of its own uses one above it, even outside its repository (#81).
-    const repository = findUpDir(process.cwd(), dir => existsSync(join(dir, '.git')));
+    const repository = repositoryWithout(configFile);
     const named = values.config !== undefined || Boolean(process.env[CLI_CONFIG_ENV_VAR]);
-    const outside = !named && repository && relative(repository, configFile).startsWith('..');
-    report('config', outside
+    report('config', !named && repository
       ? {
         status: 'warn',
         detail: `${summary}\nThis config is outside the repository at ${repository}: no config was found ` +
@@ -535,25 +544,122 @@ async function doctor(args) {
   } else {
     report('sources', { status: 'skip', detail: 'needs a valid config' });
   }
+  return checks;
+}
 
+/** The checks with a status, as the problems or warnings of a result. */
+const withStatus = (checks, wanted) => checks.filter(({ status }) => status === wanted)
+  .flatMap(({ name, detail, problems }) => (problems ?? [{ message: detail }]).map(problem => ({ check: name, ...problem })));
+
+function printChecks(checks) {
   const width = Math.max(...checks.map(({ name }) => name.length));
   for (const { name, status, detail } of checks) {
     const [first, ...more] = detail.split('\n');
     say(`${status.padEnd(4)}  ${name.padEnd(width)}  ${first}`);
     for (const line of more) say(`${' '.repeat(width + 8)}${line}`);
   }
+}
+
+async function doctor(args) {
+  const { values, positionals } = parse(args, { target: { type: 'string' }, config: { type: 'string' } });
+  if (values.help) return help('doctor [--target <name>] [--config <path>] [--format <format>]');
+  if (positionals.length > 0) throw new UsageError('build-gates doctor takes no paths.');
+  const checks = await checkSetup(values);
+  printChecks(checks);
   say([
     '',
     `doctor checks setup; it is not a safeguard. A build or test run that reaches ${COMPILE_TIME_SPECIFIER}`,
     'without an adapter fails on its own. Not checked: that each build applies the adapter to every module,',
     'aliases and externals, and build and test results: run build-gates test --all-targets -- <command>.',
   ].join('\n'));
-  const withStatus = wanted => checks.filter(({ status }) => status === wanted)
-    .flatMap(({ name, detail, problems }) => (problems ?? [{ message: detail }]).map(problem => ({ check: name, ...problem })));
   return {
     checks: checks.map(({ name, status, detail }) => ({ name, status, detail })),
-    problems: withStatus('fail'),
-    warnings: withStatus('warn'),
+    problems: withStatus(checks, 'fail'),
+    warnings: withStatus(checks, 'warn'),
+  };
+}
+
+/** The config that builds here would use now, or undefined: one outside the repository is another project's. */
+function existingConfig() {
+  try {
+    const { file, config } = readConfig();
+    return repositoryWithout(file) ? undefined : { file, config };
+  } catch (error) {
+    if (error instanceof BuildGatesError && error.code === codes.CONFIG_NOT_FOUND) return undefined;
+    throw error;
+  }
+}
+
+/** The names from --environments, or from a person at a terminal. */
+async function askForEnvironments(given) {
+  let answer = given;
+  if (answer === undefined) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY || format !== 'text') {
+      throw new UsageError('build-gates init needs --environments, such as --environments dev,qa,prod.');
+    }
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    // Ctrl+C or Ctrl+D closes it without an answer.
+    const closed = new Promise(done => { terminal.once('close', () => done('')); });
+    answer = await Promise.race([terminal.question('Environments, separated by commas (such as dev, qa, prod): '), closed]);
+    terminal.close();
+  }
+  const names = answer.split(',').map(name => name.trim()).filter(Boolean);
+  if (names.length === 0) throw new UsageError('build-gates init needs at least one environment name.');
+  return validateConfig({ environments: names }).environments;
+}
+
+async function init(args) {
+  const { values, positionals } = parse(args, { environments: { type: 'string' } });
+  if (values.help) return help('init [--environments <name,name,...>] [--format <format>]');
+  if (positionals.length > 0) throw new UsageError('build-gates init takes no paths. Name environments with --environments.');
+  const cwd = process.cwd();
+  let existing = existingConfig();
+  // A config above this directory is shared. Naming environments asks for one here.
+  if (existing && values.environments !== undefined && dirname(existing.file) !== cwd) existing = undefined;
+  let { file: configFile, config } = existing ?? {};
+  if (existing) {
+    if (values.environments !== undefined && !sameList(await askForEnvironments(values.environments), config.environments)) {
+      throw new NotRunError(`${display(configFile)} already lists ${config.environments.join(', ')}. init changes no existing file: edit it instead.`);
+    }
+    say(`Using ${display(configFile)}: ${config.environments.join(', ')}.`);
+  } else {
+    const environments = await askForEnvironments(values.environments);
+    const { name, text } = newConfig(cwd, environments);
+    configFile = join(cwd, name);
+    // wx: never over a file that appeared in the meantime.
+    await writeFile(configFile, text, { flag: 'wx' });
+    config = { environments };
+    say(`Wrote ${name}: ${environments.join(', ')}.`);
+  }
+
+  const { steps, done } = adapterSteps(cwd, findUpDir(cwd, dir => existsSync(join(dir, '.git'))));
+  const checks = await checkSetup();
+  const covered = name => checks.some(check => check.name === name && check.status === 'ok');
+  const runners = runnerSteps(cwd, configFile)
+    .filter(({ tool }) => !covered(tool === 'Nx' ? 'nx inputs' : 'turborepo inputs'));
+  for (const { tool, file } of done) say(`${file} has the plugin for ${tool}.`);
+  if (steps.length === 0 && done.length === 0) {
+    say('\nNo supported build or test tool is in package.json. See https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md');
+  }
+  for (const { tool, file, exists, code, note } of [...steps, ...runners]) {
+    const where = file ? `${exists ? 'add this to' : 'create'} ${file}` : tool === 'Nx' ? 'add this to project.json or nx.json' : 'add this to your build script';
+    say(`\n${tool}: ${where}\n\n${code.replace(/^(?=.)/gm, '    ')}${note ? `\n\n${note}` : ''}`);
+  }
+
+  // What the steps above don't already say.
+  const stepped = /^(?:target|hosts|.* adapter|nx inputs|turborepo inputs)$/;
+  const found = checks.filter(({ name, status }) => (status === 'fail' || status === 'warn') && !stepped.test(name));
+  if (found.length > 0) {
+    say('\nbuild-gates doctor also found:\n');
+    printChecks(found);
+  }
+  const [first] = config.environments;
+  say(`\nThen set BUILD_GATES_TARGET to the environment to build, such as ${first}, use env(${JSON.stringify(first)}) in a module, ` +
+    'and check the setup with: npx build-gates doctor');
+  return {
+    configFile: dataPath(configFile), created: !existing, environments: [...config.environments],
+    steps: [...steps, ...runners].map(({ tool, file, code, note }) => ({ tool, file, code, note })),
+    problems: withStatus(found, 'fail'), warnings: withStatus(found, 'warn'),
   };
 }
 
@@ -894,7 +1000,7 @@ async function scan(args) {
   return result;
 }
 
-const commands = { validate, test, doctor, report, scan };
+const commands = { init, validate, test, doctor, report, scan };
 
 /** The --format given, even when the other arguments are wrong, so that error is reported in it too. */
 function requestedFormat(args) {

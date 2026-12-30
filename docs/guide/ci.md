@@ -43,7 +43,7 @@ can't decompress a file, it exits with 1. Treat every code but 0 as a failure.
 
 ## Output for tools
 
-`validate`, `test`, `doctor`, `scan` and `report --verify` take `--format`:
+`init`, `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format`:
 
 - `text`, the default, is for people, and its wording can change in any release.
 - `github` prints the text, then a GitHub Actions annotation for each problem and
@@ -74,6 +74,7 @@ The rest depends on the command:
 
 | Command | Its own fields | In each problem |
 | --- | --- | --- |
+| `init` | `configFile`, `created` (whether it wrote the config), `environments`, and `steps`: what is left to add, each with a `tool`, the `file`, the `code` and a `note`. `warnings`, like `problems` | `check`, `code` and `hint`, as for `doctor` |
 | `validate` | `configFile`, `targets`, and `modules`, the files that use `env()` | `code`, such as `BG102`, `hint`, and the `targets` it fails for |
 | `test` | `results`: for each `target`, `passed`, and `failure` if it failed | `targets` |
 | `doctor` | `checks`: for each `name`, a `status` of `ok`, `warn`, `fail` or `skip`, and `detail`. `warnings`, like `problems` | `check`, the name of the check, and `code` and `hint` if it has them |

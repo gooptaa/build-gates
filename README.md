@@ -16,7 +16,8 @@ the latest release. For the version you installed, follow the links on
 
 ## Quick start
 
-List your environments in a config at the project root:
+`npx build-gates init` writes the config and prints what to add for each of your tools.
+By hand, list your environments in a config at the project root:
 
 ```js
 // build-gates.config.js

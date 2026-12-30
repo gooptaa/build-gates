@@ -9,6 +9,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- New command: `build-gates init` writes the config and prints the code to add for each
+  of your tools. See [setup](docs/guide/setup.md#start-with-init) (#147).
 - Windows is supported and tested. Three things failed there (#150): the Vite dev
   server could miss an edit to the Build Gates config and go on serving the code
   compiled for the old one, `build-gates test` could not start `npm` or a package's
