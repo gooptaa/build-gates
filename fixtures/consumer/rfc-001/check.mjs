@@ -11,7 +11,7 @@ import ts from 'typescript';
 import { verifyConfigTypes } from '../config-types.mjs';
 import { verifyEnvTypes } from '../env-types.mjs';
 import { releaseAgeArg } from '../hosts.mjs';
-import { packageTarball } from '../support.mjs';
+import { packageTarball, removeRoot } from '../support.mjs';
 import { bundlers } from './bundlers.mjs';
 import fixture from './transform.cjs';
 
@@ -183,5 +183,5 @@ try {
   await verifyBundlers();
   verifyJest();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

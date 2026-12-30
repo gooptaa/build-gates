@@ -5,11 +5,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
-import { allNames, cleanEnv, configSource, createRoot, prepareConsumer, runIn, installTeamLibrary } from '../support.mjs';
+import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn, removeRoot, installTeamLibrary } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
 delete baseEnv.FORCE_COLOR;
@@ -25,7 +25,7 @@ async function prepare() {
     packages: [spec('vite'), spec('vitest'), toolSpec('typescript')],
   });
   // The installed bin link, as npx and npm scripts run it.
-  bin = join(root, 'node_modules/.bin/build-gates');
+  bin = installedBin(root);
   vitest = join(root, 'node_modules/vitest/vitest.mjs');
   // Mentions the specifier only in a comment, so it does not use Build Gates.
   await writeFile(join(root, 'src/notes.js'), '// See build-gates/compile-time.\nexport const notes = 1;\n');
@@ -276,6 +276,16 @@ async function verifyTest() {
     "process.exit(process.env.BUILD_GATES_TARGET === 'E1' ? 3 : 0)"], { fails: /Failed for 1 of 4 targets/ });
   assert.match(output, /E0: passed\n {2}E1: failed \(exit code 3\)\n {2}E2: passed\n {2}E3: passed/);
   cli(['test', '--target', 'E3', '--', 'build-gates-no-such-command'], { fails: /build-gates-no-such-command was not found/ });
+
+  // A package's bin by its name, as under npx: on Windows it is a .cmd file.
+  // Its arguments arrive as written: the CLI under test repeats them.
+  const pathName = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH');
+  const bins = { [pathName]: `${join(root, 'node_modules', '.bin')}${delimiter}${process.env[pathName]}` };
+  output = run([bin, 'test', '--target', 'E3', '--', 'build-gates', 'validate', 'src'], { env: bins }).output;
+  assert.match(output, /Targets: E3\.[\s\S]*E3: passed/);
+  const odd = 'a "b" & echo %PATH% ^ | (c) !d! \\';
+  output = run([bin, 'test', '--target', 'E3', '--', 'build-gates', odd], { env: bins, fails: /E3: failed \(exit code 2\)/ }).printed;
+  assert.ok(output.includes(`Unknown command: ${odd}.`), output);
 
   // Targets are validated before anything runs.
   const marker = [process.execPath, '-e', "console.log('RAN')"];
@@ -859,7 +869,7 @@ async function verifyStrayConfig() {
     "export default { environments: ['qa', 'prod'], groups: { live: ['qa', 'prod'] } };\n");
   await writeFile(join(app, 'package.json'), '{ "type": "module" }\n');
   const inApp = runIn(app, baseEnv);
-  const doctorOutput = inApp([bin, 'doctor', '--target', 'qa']).stdout;
+  const doctorOutput = inApp([bin, 'doctor', '--target', 'qa']).output;
   assert.match(doctorOutput, /^warn\s+config\s+[^\n]*stray\/build-gates\.config\.js: qa, prod; groups live \(qa, prod\)\n\s+This config is outside the repository at [^\n]*stray\/projects\/app/m);
   // Named explicitly, it is meant: no warning.
   assert.match(inApp([bin, 'doctor', '--target', 'qa', '--config', '../../build-gates.config.js']).stdout, /^ok\s+config\s/m);
@@ -887,5 +897,5 @@ try {
   await verifyRunnerInputs();
   await verifyStrayConfig();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

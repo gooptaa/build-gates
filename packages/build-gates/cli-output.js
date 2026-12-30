@@ -16,12 +16,15 @@ export function relativeTo(base, file) {
   return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path) ? file : path || '.';
 }
 
+/** A path as the JSON document writes it: from the working directory, with forward slashes on Windows too. */
+export const dataPath = file => slashes(relativeTo(process.cwd(), file));
+
 /** The problems a BuildGatesError reports, one per diagnostic. */
 export const errorProblems = (error, extra = {}) => error.diagnostics.map(({ code, message, file, line, column }) =>
   ({ code, message, file, line, column, hint: error.hint, ...extra }));
 
 const withPath = problem => (problem.file === undefined ? problem
-  : { ...problem, file: slashes(relativeTo(process.cwd(), problem.file)) });
+  : { ...problem, file: dataPath(problem.file) });
 
 /** The JSON document, without fields that have no value. */
 export const toJson = ({ command, exitCode, problems = [], error, ...data }) => `${JSON.stringify({

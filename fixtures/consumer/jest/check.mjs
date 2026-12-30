@@ -4,12 +4,12 @@
 // Jest cache, so a stale cache entry, after a target, config, or group
 // change, would show up as a wrong result.
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
   allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
-  runIn, installTeamLibrary,
+  runIn, removeRoot, installTeamLibrary,
 } from '../support.mjs';
 import { spec, toolSpec } from '../hosts.mjs';
 
@@ -210,5 +210,5 @@ try {
   await verifyCustom();
   console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3; a stray BUILD_GATES_CLI_TARGET warned with BG007');
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

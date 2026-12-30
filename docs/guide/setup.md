@@ -78,6 +78,20 @@ Each build has exactly one target. The first of these that is set decides:
 2. The plugin's `target` option.
 3. The `BUILD_GATES_TARGET` environment variable.
 
+The way to set a variable depends on the shell. These docs show the first form:
+
+| Shell | Build E3 |
+| --- | --- |
+| macOS, Linux, Git Bash | `BUILD_GATES_TARGET=E3 npx vite build` |
+| PowerShell | `$env:BUILD_GATES_TARGET = 'E3'; npx vite build` |
+| Windows Command Prompt | `set "BUILD_GATES_TARGET=E3" && npx vite build` |
+
+In PowerShell and the Command Prompt the variable stays set for later commands in that
+window. npm runs the scripts in `package.json` with the Command Prompt on Windows, so
+the first form fails there. For a script that works everywhere, set the target
+through your build tool, such as `webpack --env target=E3`, or use
+[cross-env](https://www.npmjs.com/package/cross-env).
+
 There is no default. A build with no target fails with `BG001`, and a target
 the config does not list fails with `BG002`.
 
@@ -429,6 +443,10 @@ The `build-gates` command ships with the package.
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
 | `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, on source maps that embed modules that use it, and on output compiled for more than one target. |
 | `build-gates scan dist --target E3` | Also checks that every Build Gates stamp in the output is E3's under the config. |
+
+`test` starts the command directly, without a shell, so `&&`, `*` and `$VAR` in it are
+passed on as they are. On Windows, where npm and the commands of packages are `.cmd`
+files, it finds and starts them too.
 
 [Build Gates in CI](ci.md) has a workflow, the exit codes, and the JSON and GitHub
 annotation output (`--format`).

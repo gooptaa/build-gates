@@ -3,7 +3,7 @@
 // consumer and runs each profile through the same cases. A profile cannot opt
 // out of a case: adding a profile here is how a support claim is earned.
 import assert from 'node:assert/strict';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,7 +16,7 @@ import webpack from 'webpack';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
-  resolutionError, runIn, verifyMapping, installTeamLibrary,
+  resolutionError, runIn, verifyMapping, installedBin, removeRoot, installTeamLibrary,
 } from '../support.mjs';
 import { importHost, isOverridden, spec } from '../hosts.mjs';
 
@@ -66,7 +66,7 @@ async function prepare() {
     rollup: await load('build-gates/rollup'),
     esbuild: (await load('build-gates/esbuild')).buildGates,
   };
-  cli = join(root, 'node_modules/.bin/build-gates');
+  cli = installedBin(root);
   for (const target of ['E2', 'E3']) {
     reports[target] = run([cli, 'report', '--target', target, '--source-revision', manifest.sourceRevision]).output;
   }
@@ -568,5 +568,5 @@ try {
   }
 } finally {
   process.chdir(cwd);
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

@@ -6,14 +6,14 @@
 // The Vite app's package.json has no "type", so its ES module config is
 // loaded by Node's syntax detection, which PnP's loader bypassed (#78).
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { minimumReleaseAgeDays, spec } from '../hosts.mjs';
 import {
   assertMissing, cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo,
-  resolutionError, runIn, verifySource,
+  resolutionError, runIn, verifySource, removeRoot,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -163,5 +163,5 @@ try {
   await verifySite();
   verifyCli();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

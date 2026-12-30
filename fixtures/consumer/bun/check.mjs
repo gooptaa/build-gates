@@ -6,14 +6,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import { minimumReleaseAgeDays, spec } from '../hosts.mjs';
 import {
   assertMissing, cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo,
-  resolutionError, runIn, verifySource,
+  resolutionError, runIn, verifySource, installedBin, removeRoot,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -22,7 +22,8 @@ const require = createRequire(import.meta.url);
 const arch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
 const bun = [
   join(dirname(require.resolve('bun/package.json')), 'bin/bun.exe'),
-  join(dirname(require.resolve(`@oven/bun-${process.platform}-${arch}/package.json`)), 'bin/bun'),
+  join(dirname(require.resolve(`@oven/bun-${process.platform === 'win32' ? 'windows' : process.platform}-${arch}/package.json`)),
+    process.platform === 'win32' ? 'bin/bun.exe' : 'bin/bun'),
 ].find(file => existsSync(file) && statSync(file).size > 1_000_000);
 assert.ok(bun, 'no Bun binary installed; run npm ci');
 const root = await createRoot('bun');
@@ -62,8 +63,12 @@ const apps = {
 };
 
 /** Run a package's bin from an app with Node, as `bun run` would for a Node script. */
-const bin = (app, name, args, options) =>
-  runIn(join(root, 'apps', app), env)([join(root, 'apps', app, 'node_modules/.bin', name), ...args], options);
+const bin = (app, name, args, options) => {
+  const modules = join(root, 'apps', app, 'node_modules');
+  // Bun's links on Windows are programs, not scripts for Node.
+  const file = process.platform === 'win32' ? join(modules, name, 'bin', `${name}.js`) : join(modules, '.bin', name);
+  return runIn(join(root, 'apps', app), env)([file, ...args], options);
+};
 
 async function prepare() {
   const tarball = await packageTarball(root, npmRun);
@@ -146,7 +151,7 @@ async function verifySite() {
 function verifyCli() {
   for (const app of Object.keys(apps)) {
     const appRun = runIn(join(root, 'apps', app), env);
-    const cli = join(root, 'apps', app, 'node_modules/.bin/build-gates');
+    const cli = installedBin(join(root, 'apps', app));
     appRun([cli, 'validate', '--all-targets', 'src']);
     const { output } = appRun([cli, 'doctor'], { env: { BUILD_GATES_TARGET: 'E3' } });
     assert.doesNotMatch(output, /^fail\b/m, output);
@@ -165,5 +170,5 @@ try {
   await verifySite();
   verifyCli();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

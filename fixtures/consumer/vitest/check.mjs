@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, groupsModule, importingGroupConfig,
-  prepareConsumer, resolutionError, runIn, installTeamLibrary,
+  prepareConsumer, resolutionError, runIn, removeRoot, installTeamLibrary,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -241,6 +241,6 @@ try {
   await verifyGroups();
   await verifyWatch();
 } finally {
-  if (!process.env.KEEP_ROOT) await rm(root, { recursive: true, force: true });
+  if (!process.env.KEEP_ROOT) await removeRoot(root);
   else console.log(`kept ${root}`);
 }

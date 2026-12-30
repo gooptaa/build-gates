@@ -5,12 +5,12 @@
 // without groups, config discovery and the config setting. Also runs
 // build-gates doctor, which reads ESLint as a peer dependency.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn, removeRoot } from '../support.mjs';
 import { installedVersion, spec, toolSpec } from '../hosts.mjs';
 
 const root = await createRoot('eslint');
@@ -98,7 +98,7 @@ try {
   run([eslintBin, '.']);
 
   // doctor reports ESLint, whose range is a union, and the optional plugin.
-  const doctor = () => run([join(root, 'node_modules/.bin/build-gates'), 'doctor'],
+  const doctor = () => run([installedBin(root), 'doctor'],
     { env: { BUILD_GATES_TARGET: 'PROD' } }).output;
   const versionLine = new RegExp(`ok {4}eslint +eslint ${eslintVersion.replaceAll('.', '\\.')}, ` +
     'in the tested range \\^9\\.0\\.0 \\|\\| \\^10\\.0\\.0');
@@ -201,5 +201,5 @@ export default [
 
   console.log(`ESLint ${eslintVersion}: doctor reports it; the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }
