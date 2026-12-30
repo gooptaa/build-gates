@@ -490,6 +490,7 @@ async function verifyWorkers() {
     await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
   }
   await mismatched(inline);
+  await mismatched(nestedInline);
   await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
   console.log("vite build: the app's manifest lists its workers' files and the chunks with inline workers, with separate plugins and a shared one; a worker for another target failed with BG301, with and without manifests, and one without the plugin failed to resolve the import");
 }

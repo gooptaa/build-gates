@@ -69,6 +69,8 @@ export class BuildGatesPlugin {
 
     const { target, config, test, include, exclude } = this.options;
     const { manifest } = this;
+    /** Each compilation's manifest, since the hosts drop an asset's source once it is written. */
+    const emitted = new WeakMap();
     const manifestFile = compilation => resolve(compilation.getPath(compiler.outputPath, {}), manifest.fileName);
     const inputs = { cwd: compiler.context, options: { target, config } };
 
@@ -267,11 +269,13 @@ export class BuildGatesPlugin {
         // Another build that writes to this directory, such as another
         // config of a multi-compiler, may have recorded its outputs in the
         // same manifest: keep them (issue #129).
+        const other = compiledAny ? [] : outputs;
         const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
-          ...(compiledAny ? { compiled: outputs } : { compiled: [], other: outputs }), fs: compiler.outputFileSystem,
+          compiled: compiledAny ? outputs : [], other, fs: compiler.outputFileSystem,
         });
-        compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
-          serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }))));
+        const source = serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }));
+        emitted.set(compilation, { source, other });
+        compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(source));
       });
     });
 
@@ -279,7 +283,8 @@ export class BuildGatesPlugin {
     // manifest meanwhile, and for outputs that output.clean removed.
     if (manifest) {
       compiler.hooks.afterEmit.tap(NAME, compilation => {
-        if (state.resolution) settleOutputs(manifestFile(compilation), state.resolution, { fs: compiler.outputFileSystem });
+        const own = emitted.get(compilation);
+        if (own) settleOutputs(manifestFile(compilation), own.source, { other: own.other, fs: compiler.outputFileSystem });
       });
     }
 

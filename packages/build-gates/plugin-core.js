@@ -336,22 +336,23 @@ export function createPlugin(options, { name, host, nested }) {
             { file: other.entry }));
         }
         const outputs = Object.values(bundle).filter(file => file.type === 'chunk').map(file => file.fileName);
-        // The outputs that hold compiled code, a worker's included.
-        const holding = [...new Set([...(compiledAny ? outputs : []),
-          ...workers.filter(worker => worker.recorded).flatMap(worker => worker.outputs)])];
-        const record = compiledAny || workers.length > 0
-          ? { stamp, target: resolution.target, recorded: Boolean(manifest), outputs: holding } : undefined;
+        const unique = (own, key) => [...new Set([...(own ? outputs : []), ...workers.flatMap(worker => worker[key])])];
+        // The outputs that hold compiled code, a worker's included, and those
+        // of them that a manifest lists: not a plugin's with manifest: false.
+        const holding = unique(compiledAny, 'outputs');
+        const recorded = unique(compiledAny && manifest, 'recorded');
+        const record = holding.length > 0 ? { stamp, target: resolution.target, outputs: holding, recorded } : undefined;
         if (nested?.deliver(this, bundle, record, manifest?.fileName) || !manifest) return;
         // Rollup only warns when an emitted file replaces another.
         if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
         const base = posix.dirname(manifest.fileName);
         const relativeName = name => posix.relative(base, name);
-        const compiled = holding.map(relativeName);
+        const compiled = recorded.map(relativeName);
         // Another output or build that writes to this directory may have
         // recorded its outputs in the same manifest: keep them (issue #129).
         const file = isWrite ? manifestFile(outputOptions) : undefined;
         const stamped = file
-          ? combineOutputs(file, resolution, { compiled, other: outputs.filter(name => !holding.includes(name)).map(relativeName) })
+          ? combineOutputs(file, resolution, { compiled, other: outputs.filter(name => !recorded.includes(name)).map(relativeName) })
           : compiled.length > 0 ? { stamp, outputs: compiled } : {};
         this.emitFile({
           type: 'asset', fileName: manifest.fileName,
@@ -362,10 +363,17 @@ export function createPlugin(options, { name, host, nested }) {
 
     // Once an output's files are written, account for another output or build
     // that wrote the same manifest meanwhile.
-    writeBundle(outputOptions) {
-      const { resolution } = getState();
-      const file = manifest && resolution && manifestFile(outputOptions);
-      if (file) settleOutputs(file, resolution);
+    writeBundle(outputOptions, bundle) {
+      const file = manifest && manifestFile(outputOptions);
+      const source = manifest && bundle[manifest.fileName]?.source;
+      if (!file || source === undefined) return;
+      const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
+      const listed = JSON.parse(text).outputs ?? [];
+      const base = posix.dirname(manifest.fileName);
+      settleOutputs(file, text, {
+        other: Object.values(bundle).filter(output => output.type === 'chunk')
+          .map(output => posix.relative(base, output.fileName)).filter(name => !listed.includes(name)),
+      });
     },
   };
 

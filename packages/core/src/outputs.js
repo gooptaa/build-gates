@@ -9,30 +9,40 @@ import { serializeManifest } from './manifest.js';
 import { isStampedManifest, targetStamp } from './provenance.js';
 
 /**
- * What the builds in this process recorded, by manifest path: outputs of the
- * same build or of parallel builds can all be generated before any is
- * written, so the file alone does not have them. Each output maps to whether
- * its build has written it.
+ * The compiled outputs that builds in this process have written, by manifest
+ * path. Parallel builds can each replace the manifest the other wrote, so the
+ * file alone does not have them. An output is added once it is written, so a
+ * build that fails adds none.
  */
-const records = new Map();
+const written = new Map();
 
-function readManifest(file, fs) {
+function readText(file, fs) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    return fs.readFileSync(file, 'utf8');
   } catch {
     return undefined;
   }
 }
+
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const isManifest = value => value?.tool === 'build-gates' && value.schemaVersion === 1;
 
 /** Whether a host's file system can be used to read and update a manifest. */
 const isUsable = fs => ['existsSync', 'readFileSync', 'writeFileSync'].every(name => typeof fs?.[name] === 'function');
 
 /**
  * The `stamp` and `outputs` for the manifest a build is about to write to
- * `file`: its own compiled outputs, and those an earlier or parallel build
- * for the same target and config recorded there that still exist. A manifest
- * for another target or config is replaced. Call `settleOutputs` once the
- * build has written its files.
+ * `file`: its own compiled outputs, and those the manifest already there
+ * records for the same target and config that still exist. A manifest for
+ * another target or config is replaced. Call `settleOutputs` once the build
+ * has written its files.
  *
  * @param {string} file the manifest's absolute path
  * @param {{ target: string, configDigest: string }} resolution
@@ -42,38 +52,49 @@ const isUsable = fs => ['existsSync', 'readFileSync', 'writeFileSync'].every(nam
  */
 export function combineOutputs(file, resolution, { compiled, other = [], fs = nodeFs }) {
   const stamp = targetStamp(resolution);
-  if (records.get(file)?.stamp !== stamp) records.set(file, { stamp, outputs: new Map() });
-  const { outputs } = records.get(file);
-  const earlier = isUsable(fs) ? readManifest(file, fs) : undefined;
+  const outputs = new Set(compiled);
+  const earlier = isUsable(fs) ? parse(readText(file, fs)) : undefined;
   if (isStampedManifest(earlier) && earlier.stamp === stamp) {
-    for (const output of earlier.outputs) if (!outputs.has(output)) outputs.set(output, true);
-  } else if (earlier) {
-    // Another process has since built here for another target or config, and
-    // may have replaced what this one wrote. What it has yet to write stays.
-    for (const [output, written] of outputs) if (written) outputs.delete(output);
+    for (const output of earlier.outputs) {
+      if (!other.includes(output) && fs.existsSync(resolve(dirname(file), output))) outputs.add(output);
+    }
+  } else if (isManifest(earlier) && targetStamp(earlier) !== stamp) {
+    // Another build, perhaps in another process, has since written here for
+    // another target or config, and may have replaced this process's outputs.
+    written.delete(file);
   }
-  for (const output of other) outputs.delete(output);
-  const own = new Set(compiled);
-  for (const output of own) outputs.set(output, false);
-  const listed = [...outputs.keys()].filter(output => own.has(output)
-    || (isUsable(fs) && fs.existsSync(resolve(dirname(file), output))));
-  return listed.length > 0 || own.size > 0 ? { stamp, outputs: listed } : {};
+  return outputs.size > 0 ? { stamp, outputs: [...outputs] } : {};
 }
 
 /**
- * After a build has written its files: update its manifest if a parallel
- * build recorded outputs since, or if a listed output is gone, as when the
- * host cleaned the directory. Only a manifest for this target and config is
- * touched.
+ * After a build has written its files, its manifest included: add the
+ * outputs that other builds in this process wrote for the same target and
+ * config, whose manifest this one may have replaced, and drop those that are
+ * gone, as when the host cleaned the directory. This reads and writes in one
+ * step, and every build does it after its own write, so the last one to
+ * finish also repairs a manifest that two overlapping writes garbled.
+ *
+ * @param {string} file the manifest's absolute path
+ * @param {string} source the manifest this build wrote
+ * @param {{ other?: readonly string[], fs?: typeof nodeFs }} [options] `other`
+ *   as for `combineOutputs`
  */
-export function settleOutputs(file, resolution, { fs = nodeFs } = {}) {
-  const stamp = targetStamp(resolution);
-  const record = records.get(file);
-  if (record?.stamp !== stamp || !isUsable(fs)) return;
-  const manifest = readManifest(file, fs);
-  if (manifest?.tool !== 'build-gates' || manifest.schemaVersion !== 1 || targetStamp(manifest) !== stamp) return;
-  const outputs = [...record.outputs.keys()].filter(output => fs.existsSync(resolve(dirname(file), output))).sort();
-  for (const output of outputs) record.outputs.set(output, true);
-  if (outputs.length === 0 || JSON.stringify(outputs) === JSON.stringify(manifest.outputs)) return;
-  fs.writeFileSync(file, serializeManifest({ ...manifest, stamp, outputs }));
+export function settleOutputs(file, source, { other = [], fs = nodeFs } = {}) {
+  if (!isUsable(fs) || !fs.existsSync(file)) return;
+  const own = JSON.parse(source);
+  const stamp = targetStamp(own);
+  const text = readText(file, fs);
+  const current = parse(text);
+  // Replaced since by a build for another target, or by something else.
+  if (current !== undefined && !(isManifest(current) && targetStamp(current) === stamp)) return;
+
+  if (written.get(file)?.stamp !== stamp) written.set(file, { stamp, outputs: new Set() });
+  const { outputs } = written.get(file);
+  for (const output of [...current?.outputs ?? [], ...own.outputs ?? []]) outputs.add(output);
+  for (const output of outputs) {
+    if (other.includes(output) || !fs.existsSync(resolve(dirname(file), output))) outputs.delete(output);
+  }
+  const { stamp: _stamp, outputs: _outputs, ...rest } = own;
+  const settled = serializeManifest(outputs.size > 0 ? { ...rest, stamp, outputs: [...outputs].sort() } : rest);
+  if (settled !== text) fs.writeFileSync(file, settled);
 }

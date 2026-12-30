@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
-  serializeManifest, settleOutputs, targetStamp, transform,
+  serializeManifest, targetStamp, transform,
 } from '#core';
 
 import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
@@ -141,6 +142,15 @@ export function buildGates(options = {}) {
         const names = outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/'));
         // Another build that writes to this directory may have recorded its
         // outputs in the same manifest: keep them (issue #129).
+        if (written) {
+          try {
+            await mkdir(dirname(path), { recursive: true });
+          } catch (error) {
+            return { errors: [{ text: `Build Gates: could not write the manifest: ${error.message}` }] };
+          }
+        }
+        // From here on without waiting: esbuild has written the outputs, so
+        // parallel builds each see what the ones before them recorded.
         const stamped = written
           ? combineOutputs(path, resolution, compiledAny ? { compiled: names } : { compiled: [], other: names })
           : compiledAny ? { stamp: targetStamp(resolution), outputs: names } : {};
@@ -150,9 +160,7 @@ export function buildGates(options = {}) {
           return undefined;
         }
         try {
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, text);
-          settleOutputs(path, resolution);
+          writeFileSync(path, text);
         } catch (writeError) {
           return { errors: [{ text: `Build Gates: could not write the manifest: ${writeError.message}` }] };
         }

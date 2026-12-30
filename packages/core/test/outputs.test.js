@@ -23,11 +23,23 @@ function write(file, resolution, stamped, names) {
   for (const name of names) writeFileSync(join(dirname(file), name), '');
   writeFileSync(file, serializeManifest(createManifest(resolution, stamped)));
 }
-/** A whole build: combine, write the files, settle. */
-function build(file, resolution, names, { compiled = true } = {}) {
-  write(file, resolution, combineOutputs(file, resolution, compiled ? { compiled: names } : { compiled: [], other: names }), names);
-  settleOutputs(file, resolution);
+/** A build up to its manifest's contents; `finish` writes its files, as a host does after generating them all. */
+function generate(file, resolution, names, { compiled = true, fs } = {}) {
+  const other = compiled ? [] : names;
+  const source = serializeManifest(createManifest(resolution,
+    combineOutputs(file, resolution, { compiled: compiled ? names : [], other, fs })));
+  return {
+    source,
+    write(text = source) {
+      mkdirSync(dirname(file), { recursive: true });
+      for (const name of names) writeFileSync(join(dirname(file), name), '');
+      writeFileSync(file, text);
+    },
+    settle: () => settleOutputs(file, source, { other, fs }),
+    finish() { this.write(); this.settle(); },
+  };
 }
+const build = (file, resolution, names, options) => generate(file, resolution, names, options).finish();
 
 describe('outputs of builds that share a manifest (#129)', () => {
   test('a second build for the same target keeps the first one\'s outputs', () => {
@@ -63,12 +75,10 @@ describe('outputs of builds that share a manifest (#129)', () => {
 
   test('parallel builds list each other\'s outputs over a manifest for another target', () => {
     const file = newManifest();
-    write(file, E0, { stamp: targetStamp(E0), outputs: ['old.js'] }, ['old.js']);
-    const first = combineOutputs(file, E3, { compiled: ['lib.mjs'] });
-    const second = combineOutputs(file, E3, { compiled: ['lib.cjs'] });
-    write(file, E3, second, ['lib.cjs']);
-    write(file, E3, first, ['lib.mjs']);
-    settleOutputs(file, E3);
+    build(file, E0, ['old.js']);
+    const [first, second] = [generate(file, E3, ['lib.mjs']), generate(file, E3, ['lib.cjs'])];
+    second.finish();
+    first.finish();
     assert.deepEqual(readOutputs(file), ['lib.cjs', 'lib.mjs']);
   });
 
@@ -82,14 +92,27 @@ describe('outputs of builds that share a manifest (#129)', () => {
 
   test('parallel builds list each other\'s outputs whichever writes last', () => {
     const file = newManifest();
-    const first = combineOutputs(file, E3, { compiled: ['lib.mjs'] });
-    const second = combineOutputs(file, E3, { compiled: ['lib.cjs'] });
-    assert.deepEqual([first.outputs, second.outputs], [['lib.mjs'], ['lib.cjs']]);
-    write(file, E3, second, ['lib.cjs']);
-    settleOutputs(file, E3);
-    write(file, E3, first, ['lib.mjs']);
-    settleOutputs(file, E3);
+    const [first, second] = [generate(file, E3, ['lib.mjs']), generate(file, E3, ['lib.cjs'])];
+    second.finish();
+    first.finish();
     assert.deepEqual(readOutputs(file), ['lib.cjs', 'lib.mjs']);
+  });
+
+  test('the last build to finish repairs a manifest that overlapping writes garbled', () => {
+    const file = newManifest();
+    const [first, second] = [generate(file, E3, ['lib.mjs']), generate(file, E3, ['lib.cjs'])];
+    first.finish();
+    second.write(`${second.source}"trailing"\n}\n`);
+    second.settle();
+    assert.deepEqual(readOutputs(file), ['lib.cjs', 'lib.mjs']);
+  });
+
+  test('a build that fails before it writes records nothing', () => {
+    const file = newManifest();
+    build(file, E0, ['first.js']);
+    generate(file, E3, ['first.js']); // Never written.
+    build(file, E3, ['second.js']);
+    assert.deepEqual(readOutputs(file), ['second.js']);
   });
 
   test('a build that compiled nothing keeps the record, except for files it replaced', () => {
@@ -106,20 +129,23 @@ describe('outputs of builds that share a manifest (#129)', () => {
 
   test('settling leaves a file alone that is not this build\'s manifest', () => {
     const file = newManifest();
-    build(file, E3, ['lib.mjs']);
-    writeFileSync(file, '{"name":"mine"}');
-    settleOutputs(file, E3);
-    assert.equal(readFileSync(file, 'utf8'), '{"name":"mine"}');
+    const own = generate(file, E3, ['lib.mjs']);
+    own.finish();
+    const others = serializeManifest(createManifest(E0, { stamp: targetStamp(E0), outputs: ['lib.mjs'] }));
+    for (const text of ['{"name":"mine"}', others]) {
+      writeFileSync(file, text);
+      own.settle();
+      assert.equal(readFileSync(file, 'utf8'), text);
+    }
     rmSync(file);
-    settleOutputs(file, E3);
+    own.settle();
     assert.equal(existsSync(file), false);
   });
 
   test('a host file system without the needed methods lists only the build\'s own outputs', () => {
     const file = newManifest();
     build(file, E3, ['lib.mjs']);
-    assert.deepEqual(combineOutputs(file, E3, { compiled: ['lib.cjs'], fs: {} }).outputs, ['lib.cjs']);
-    settleOutputs(file, E3, { fs: {} });
-    assert.deepEqual(readOutputs(file), ['lib.mjs']);
+    build(file, E3, ['lib.cjs'], { fs: {} });
+    assert.deepEqual(readOutputs(file), ['lib.cjs']);
   });
 });

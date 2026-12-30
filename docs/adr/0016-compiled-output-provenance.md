@@ -182,9 +182,12 @@ for its own target.
   without compiled code. A manifest with another stamp is replaced, as one
   file can name only one target. Outputs of one build, and builds in one
   process such as a Webpack multi-compiler, can all be generated before any is
-  written, so the core also remembers them in the process, and each host
-  updates the manifest once its files are on disk (`writeBundle`, `afterEmit`,
-  and `onEnd`). Two processes that write at the same moment can still replace
+  written. So each host updates the manifest once its files are on disk
+  (`writeBundle` and `afterEmit`), with what other builds in the process have
+  written, in one synchronous step: a build that fails records nothing, and
+  the last one to finish repairs a manifest that overlapping writes garbled.
+  esbuild's `onEnd` runs after its outputs are written, so there the manifest
+  is read and written in one step. Two processes that write at the same moment can still replace
   each other's record. Rejected: a content hash for each output, which would
   also notice a file rewritten later by a build without Build Gates. That
   case fails loudly with `BG302`, names the manifest, and existed before.

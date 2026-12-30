@@ -57,11 +57,12 @@ const nested = {
     if (!workers) return [];
     const found = [];
     for (const [entry, record] of workers) {
-      const outputs = record.outputs.filter(name => Object.hasOwn(bundle, name));
-      for (const chunk of Object.values(bundle)) {
-        if (chunk.type === 'chunk' && chunk.moduleIds.some(id => inlineWorkerEntry(id) === entry)) outputs.push(chunk.fileName);
-      }
-      if (outputs.length > 0) found.push({ ...record, entry, outputs });
+      const embedding = Object.values(bundle).filter(file => file.type === 'chunk'
+        && file.moduleIds.some(id => inlineWorkerEntry(id) === entry)).map(chunk => chunk.fileName);
+      const present = names => names.filter(name => Object.hasOwn(bundle, name));
+      const outputs = [...present(record.outputs), ...embedding];
+      const recorded = [...present(record.recorded), ...(record.recorded.length > 0 ? embedding : [])];
+      if (outputs.length > 0) found.push({ ...record, entry, outputs, recorded });
     }
     return found;
   },
