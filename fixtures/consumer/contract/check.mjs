@@ -196,7 +196,8 @@ const hosts = {
         // leaves node_modules packages external, and no build checks code it
         // does not bundle.
         // For the packages option, the plugin does this.
-        ssr: { noExternal: compile ? [] : ['@acme/lib', '@acme/ui', 'inner'] },
+        // `inner` is never left to it, so that the build has to reject it.
+        ssr: { noExternal: compile ? ['inner'] : ['@acme/lib', '@acme/ui', 'inner'] },
         build: {
           ssr: entry, outDir, emptyOutDir, sourcemap: true,
           rollupOptions: { output: { entryFileNames: fileName } },
@@ -400,9 +401,9 @@ async function prepareLibrary() {
 
 /** Issue #155: a library installed with its env() calls in place, and the option that compiles it. */
 async function verifyPackages(host) {
-  const build = (entry, target, compile) => {
+  const build = (entry, target, compile, adapter = true) => {
     const outDir = join(root, 'out', `${outputs++}`);
-    return hosts[host]({ entry, target, adapter: true, packages: true, outDir, compile }).then(
+    return hosts[host]({ entry, target, adapter, packages: true, outDir, compile }).then(
       file => ({ stdout: run([file]).stdout }), async error => {
         assert.deepEqual(await emitted(outDir), [], `${host}: a failed build wrote output`);
         return { error: String(error?.message ?? error) };
@@ -420,8 +421,10 @@ async function verifyPackages(host) {
     assert.match(error ?? 'built', ['webpack', 'rspack'].includes(host) ? resolutionError
       : new RegExp(`\\[BG301\\][^]*installed package ${name}: [^]*add "${name}" to the packages option`), host);
   }
+  // The same build with the plugin removed.
+  assert.match((await build('src/uses-ui.js', 'E3', undefined, false)).error ?? 'built', resolutionError, host);
   assert.match((await build('src/uses-ui.js', 'E3', ['@acme/*'])).error, /packages must be an array of package names/);
-  console.log(`contract: ${host} compiled an installed library named in packages, in pnpm's layout, and failed without it`);
+  console.log(`contract: ${host} compiled an installed library named in packages, in pnpm's layout, and failed without the option or the plugin`);
 }
 
 async function verifyProvenance(host) {

@@ -183,6 +183,16 @@ async function verifyDevPackages() {
     await poll(`${base}${library}`, ({ status, body }) => status === 200 && /\(?true\)? \? ["']ui for E3/.test(body)
       && !body.includes('build-gates/compile-time'), 'the compiled library');
   }, 'vite.packages.config.js');
+  // With the plugin removed, the server bundles the library ahead of time, and
+  // that or the import in it fails: no response has the library's code for a target.
+  await withServer('E3', async server => {
+    await server.listen();
+    const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const { status, body } = await fetch(`${base}/src/uses-ui.js`).then(async response => ({ status: response.status, body: await response.text() }));
+    const [, library] = /from "([^"]*(?:@acme|deps)[^"]*)"/.exec(body) ?? [];
+    const served = library && await fetch(`${base}${library}`).then(async response => ({ status: response.status, body: await response.text() }));
+    assert.ok(status !== 200 || !served || served.status !== 200 || !/ui for/.test(served.body), `served without the plugin: ${served?.body}`);
+  }, 'vite.no-plugin.config.js');
   console.log('vite dev: an installed library named in packages was served compiled for the target');
 }
 

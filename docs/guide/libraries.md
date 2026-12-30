@@ -60,7 +60,8 @@ buildGates({ packages: ['@acme/ui', '@acme/checkout'] })
 The option is the same for every bundler plugin, and works with npm's and pnpm's
 layouts. Give each package's full name; patterns aren't accepted. A package's own
 dependencies aren't included, so name those that use `env()` too. Without it, the
-build fails, because `build-gates/compile-time` can't be resolved. It replaces the
+build fails, because `build-gates/compile-time` can't be resolved, or, for a package
+that a server build leaves to Node, the import fails when Node loads it. It replaces the
 default of `exclude`, so the two can't be combined.
 
 A workspace package linked from outside `node_modules` needs no option.

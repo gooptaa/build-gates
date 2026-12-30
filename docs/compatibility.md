@@ -527,9 +527,10 @@ Findings from adding these profiles:
 A library in `node_modules`, installed in pnpm's layout with its `env()` calls in
 place, compiles for E2 and E3 when the `packages` option names it (issue #155): in
 the contract check with Webpack, Rspack, Rollup, esbuild and a Vite SSR build, in the
-Vite dev server, and in Vitest. Without the option, or for a dependency it doesn't
-name, the build fails without output. Under Jest, the guide's
-`transformIgnorePatterns` does the same with `babel-jest` and `@swc/jest`. Yarn
+Vite dev server, and in Vitest. Without the option, with the plugin removed, or for
+a dependency it doesn't name, the build fails without output. Under Jest, the guide's
+`transformIgnorePatterns` does the same with `babel-jest` and `@swc/jest`, and
+with Build Gates removed the run fails. Yarn
 Plug'n'Play and Bun were not checked with an installed library.
 
 ## CLI

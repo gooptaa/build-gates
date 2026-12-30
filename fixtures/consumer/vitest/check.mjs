@@ -107,7 +107,8 @@ async function verifyPackages() {
     "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates({ packages: ['@acme/ui'] })] };\n");
   for (const target of ['E2', 'E3']) assert.match(vitestRun({ target, config: 'vite.packages.config.js', dir: 'packages' }), passed);
   vitestRun({ target: 'E3', dir: 'packages', fails: resolutionError });
-  console.log('vitest run: an installed library named in packages was compiled for each target; without it, the run failed');
+  vitestRun({ target: 'E3', config: 'vite.no-plugin.config.js', dir: 'packages', fails: resolutionError });
+  console.log('vitest run: an installed library named in packages was compiled for each target; without the option or the plugin, the run failed');
 }
 
 async function verifyGroups() {

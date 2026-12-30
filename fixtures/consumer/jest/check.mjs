@@ -109,6 +109,8 @@ async function verifyPackages() {
         /Tests:\s+1 passed, 1 total/);
     }
     jestRun(profile, { target: 'E3', testMatch, fails: /Test Suites:\s+1 failed/ });
+    // The same run with Build Gates removed.
+    jestRun(profile, { target: 'E3', testMatch, transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm|@acme/ui)/)'], gates: false, fails: resolutionError });
   }
 }
 
