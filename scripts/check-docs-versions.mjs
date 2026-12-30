@@ -3,7 +3,9 @@
 // newest hosts and every other tool), fixtures/consumer/hosts.json (the
 // oldest hosts), and the TypeScript 7 and Rollup 5 checks' own package.json
 // files. Also fail when an example's package.json pins a version other than
-// the root's, so the examples users copy name what was tested.
+// the root's, so the examples users copy name what was tested, and when the
+// READMEs or the setup guide state supported versions other than the peer
+// ranges and engines.
 //
 // With --fix, rewrite the tables and pins to match instead, and fail only on
 // what cannot be rewritten: a table row or example dependency this script
@@ -117,7 +119,45 @@ for (const example of await readdir(url('examples/'))) {
   if (text !== original) await writeFile(url(path), text);
 }
 
+// The supported versions users read first, against the peer ranges and engines
+// npm enforces (issue #144).
+const { peerDependencies: peers, engines } = JSON.parse(await read('packages/build-gates/package.json'));
+/** `^5.101.0` as "5.101 and later 5.x"; `^4.0.0 || ^5.0.0` as "4.x and 5.x"; `^0.28.0` as "0.28.x". */
+const inWords = range => range.split(' || ').map(part => {
+  const [major, minor, patch] = part.slice(1).split('.');
+  if (major === '0') return `0.${minor}.x`;
+  if (minor === '0' && patch === '0') return `${major}.x`;
+  return `${major}.${minor}${patch === '0' ? '' : `.${patch}`} and later ${major}.x`;
+}).join(' and ');
+const hostPeers = { Webpack: 'webpack', Rspack: '@rspack/core', Rollup: 'rollup', Vite: 'vite', Vitest: 'vitest', esbuild: 'esbuild', Jest: 'jest', ESLint: 'eslint' };
+const readmes = { 'README.md': 1, 'packages/build-gates/README.md': 2 };
+for (const [path, column] of Object.entries(readmes)) {
+  const cells = (await read(path)).split('\n').filter(line => line.startsWith('| '))
+    .map(line => line.slice(1, -1).split('|').map(cell => cell.trim()));
+  const versions = name => {
+    // The package's README has one row for both.
+    if (path !== 'README.md' && /^Vite/.test(name)) {
+      const both = cells.find(([label]) => label === 'Vite and Vitest')?.[column] ?? '';
+      return both.split(', ').find(part => part.startsWith(`${name} `))?.slice(name.length + 1);
+    }
+    return cells.find(([label]) => label.replace(/ \(optional.*\)$/, '') === name)?.[column];
+  };
+  for (const [name, peer] of Object.entries(hostPeers)) {
+    const [expected, stated] = [inWords(peers[peer]), versions(name)];
+    if (stated !== expected && !stated?.startsWith(`${expected}, `)) {
+      problems.push(`${path}: ${name} is "${stated}", but the peer range is "${expected}"`);
+    }
+  }
+}
+const setup = (await read('docs/guide/setup.md')).replace(/\s+/g, ' ');
+for (const [name, peer] of Object.entries(hostPeers)) {
+  if (!setup.includes(`${name} \`${peers[peer]}\``)) problems.push(`docs/guide/setup.md: does not say ${name} \`${peers[peer]}\``);
+}
+for (const [path, text] of [['docs/guide/setup.md', setup], ['packages/build-gates/README.md', await read('packages/build-gates/README.md')]]) {
+  if (!text.includes(`Node \`${engines.node}\``)) problems.push(`${path}: does not say Node \`${engines.node}\``);
+}
+
 for (const line of fixed) console.log(`fixed ${line}`);
-assert.deepEqual(problems, [], `${docPath} or an example is out of date:\n${problems.join('\n')}` +
+assert.deepEqual(problems, [], `${docPath}, a README, the setup guide or an example is out of date:\n${problems.join('\n')}` +
   (fix ? '' : '\nRun `npm run test:docs -- --fix` to update them.'));
-console.log(`docs: ${docPath} names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools; the examples pin them`);
+console.log(`docs: ${docPath} names the tested versions of ${Object.keys(hosts).length} hosts and ${Object.keys(tools).length} tools; the examples pin them; the READMEs and setup guide state the peer ranges`);

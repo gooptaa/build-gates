@@ -98,7 +98,7 @@ function parseModule(source, filename) {
   if (!variants) {
     throw new BuildGatesError(codes.PARSE_FAILED,
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
-      { file: filename });
+      { file: filename, hint: 'Move the code that uses env() to a .js or .ts module, and import that.' });
   }
   /** Parse with each variant in turn; report the error of the one this kind of file more likely uses. */
   const attempt = text => {
@@ -236,6 +236,11 @@ function isTypeOnlyExport(node) {
   return specifiers.length > 0 && specifiers.every(specifier => specifier.exportKind === 'type');
 }
 
+/** `import type`, or an import whose every specifier is a `type`. */
+function isTypeOnlyImport({ importKind, specifiers }) {
+  return importKind === 'type' || (specifiers.length > 0 && specifiers.every(specifier => specifier.importKind === 'type'));
+}
+
 /**
  * Find every module-level reference to the compile-time specifier other than
  * a static import: re-exports, dynamic import, require, and TypeScript
@@ -283,10 +288,14 @@ function otherReferenceVisitor(found) {
  * comment or string. A module that cannot be parsed counts as referring to it
  * if it names the specifier as a quoted string.
  *
+ * With `runtimeOnly`, an import or re-export that only types use does not
+ * count: a host erases it, so nothing has to compile it.
+ *
  * @param {string} source
  * @param {string} filename
+ * @param {{ runtimeOnly?: boolean }} [options]
  */
-export function referencesCompileTime(source, filename) {
+export function referencesCompileTime(source, filename, { runtimeOnly = false } = {}) {
   if (!mentionsSpecifier(source)) return false;
   let ast;
   try {
@@ -295,7 +304,8 @@ export function referencesCompileTime(source, filename) {
     return quotesSpecifier(source);
   }
   return mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
-    && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).length > 0);
+    && node.source.value === COMPILE_TIME_SPECIFIER && !(runtimeOnly && isTypeOnlyImport(node)))
+    || otherModuleReferences(ast, filename).some(({ typeOnly }) => !(runtimeOnly && typeOnly)));
 }
 
 /**

@@ -70,6 +70,13 @@ async function prepare() {
   ].join('\n'));
   await variant('vite.no-plugin.config.js', '[]');
   await variant('vite.skipped.config.js', '[buildGates({ exclude: /src/ })]');
+  // A stand-in for a framework plugin: a .vue file whose script it loads (#142).
+  await variant('vite.component.config.js', `[buildGates(), {
+    name: 'component',
+    resolveId: source => (source === 'virtual-panel' ? ${JSON.stringify(join(root, 'src/Panel.vue'))} : null),
+    load: id => (id.endsWith('Panel.vue') ? "import { env } from 'build-gates/compile-time';\\nconsole.log(env('E3'));" : null),
+    transform: (code, id) => (id.endsWith('/src/index.js') || id.endsWith('/src/main.js') ? "import 'virtual-panel';\\n" + code : null),
+  }]`);
   await variant('vite.manifest.config.js', '[buildGates({ manifest: true })]');
   await variant('vite.no-manifest.config.js', '[buildGates({ manifest: false })]');
 }
@@ -106,7 +113,9 @@ async function verifyCli() {
 
   await assertMissing(join(build({ config: 'vite.skipped.config.js',
     env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\]/ }), 'index.html'));
-  console.log('vite build: the plugin rejected an excluded module that imports the compile-time API');
+  await assertMissing(join(build({ config: 'vite.component.config.js',
+    env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\][^\n]*does not compile \.vue files[^\n]*Panel\.vue/ }), 'index.html'));
+  console.log('vite build: the plugin rejected an excluded module, and a component file, that import the compile-time API');
 }
 
 async function verifyBuildSourceMap() {

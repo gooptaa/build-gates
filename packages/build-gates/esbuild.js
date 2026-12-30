@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
-  serializeManifest, targetStamp, transform,
+  serializeManifest, targetStamp, transform, unsupportedFileReason,
 } from '#core';
 
 import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
@@ -206,8 +206,8 @@ export function buildGates(options = {}) {
       build.onResolve({ filter: specifierFilter }, ({ importer }) => ({
         errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
           `${COMPILE_TIME_SPECIFIER} reached module resolution, so the importing module was not ` +
-          'compiled by Build Gates. Check the include and exclude options, and place buildGates() ' +
-          'before plugins that load the same files.', { file: importer })),
+          `compiled by Build Gates. ${unsupportedFileReason(importer) ?? 'Check the include and exclude options, '
+            + 'and place buildGates() before plugins that load the same files.'}`, { file: importer })),
       }));
 
       build.onLoad({ filter: sourceFilter, namespace: 'file' }, async ({ path }) => {

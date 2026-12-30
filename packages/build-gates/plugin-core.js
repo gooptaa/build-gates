@@ -6,6 +6,7 @@ import { dirname, isAbsolute, posix, resolve } from 'node:path';
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck,
   mentionsSpecifier, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
+  unsupportedFileReason,
 } from '#core';
 
 const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
@@ -280,7 +281,7 @@ export function createPlugin(options, { name, host, nested }) {
       if (resolveOptions?.scan) return { id: source, external: true };
       this.error(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
         `${COMPILE_TIME_SPECIFIER} reached module resolution, so the importing module was not ` +
-        'compiled by Build Gates. Check the include and exclude options and plugin order.',
+        `compiled by Build Gates. ${unsupportedFileReason(importer) ?? 'Check the include and exclude options and plugin order.'}`,
         { file: importer }));
     },
 

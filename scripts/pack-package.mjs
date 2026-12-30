@@ -5,7 +5,7 @@
 //   node scripts/pack-package.mjs [directory]   prints the tarball's path
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +35,7 @@ export async function requiredFiles() {
     'vendor/core/package.json',
     'vendor/core/src/index.js',
     'vendor/core/src/compile.js',
+    'vendor/core/src/node-version.js',
   ];
 }
 
@@ -64,6 +65,11 @@ export async function packPackage(directory) {
       recursive: true, filter: source => basename(source) !== 'node_modules',
     });
     await cp(join(repo, 'LICENSE'), join(packageDir, 'LICENSE'));
+    // npm shows this README for this version, so link the docs of its tag, not
+    // main's, which can describe unreleased behavior (issue #144).
+    const readme = join(packageDir, 'README.md');
+    const { version } = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8'));
+    await writeFile(readme, (await readFile(readme, 'utf8')).replaceAll('/blob/main/', `/blob/v${version}/`));
     // --ignore-scripts: prepack would rebuild the core from a path that the
     // staging copy does not have; buildPackage() above already did.
     const [packed] = JSON.parse(npm(['pack', packageDir, '--pack-destination', resolve(directory),

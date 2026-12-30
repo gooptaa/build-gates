@@ -336,6 +336,26 @@ and its options as `transformerOptions`: Build Gates compiles the modules that
 use `env()`, then hands every module to that transformer. `@swc/jest` works the
 same way.
 
+## Vue, Svelte, Astro and MDX files
+
+Build Gates compiles JavaScript and TypeScript modules. It does not compile code
+inside a `.vue`, `.svelte`, `.astro` or `.mdx` file: a build with `env()` in one
+fails, and `build-gates validate` and `doctor` report the file. Put the gated
+code in a `.js` or `.ts` module that the component imports:
+
+```js
+// src/checkout.js
+import { env } from 'build-gates/compile-time';
+
+export const title = env('E3') ? 'New checkout' : 'Checkout';
+```
+
+```vue
+<script setup>
+import { title } from './checkout.js';
+</script>
+```
+
 ## TypeScript
 
 `build-gates/compile-time` ships its own types. Use `moduleResolution`

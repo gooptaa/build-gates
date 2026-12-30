@@ -10,7 +10,7 @@ import {
 } from '#core';
 
 const { version } = createRequire(import.meta.url)('./package.json');
-const docs = 'https://github.com/gooptaa/build-gates/blob/main/docs/guide/eslint.md';
+const docs = `https://github.com/gooptaa/build-gates/blob/v${version}/docs/guide/eslint.md`;
 
 // Config is loaded once per process, as ESLint loads its own: restart the
 // editor's ESLint server after changing it.

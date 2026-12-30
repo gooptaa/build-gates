@@ -10,6 +10,10 @@ instead of quietly shipping code that decides at run time.
 **Status:** beta. Install it with `npm install --save-dev build-gates@beta`;
 the API may change before 0.1.0. See the [changelog](CHANGELOG.md).
 
+These docs describe the branch or tag you are viewing, and `main` can be ahead of
+the latest release. For the version you installed, follow the links on
+[npm](https://www.npmjs.com/package/build-gates), or open its tag.
+
 ## Quick start
 
 List your environments in a config at the project root:
@@ -106,7 +110,7 @@ it only warns. See [errors](docs/guide/errors.md).
 | --- | --- | --- |
 | Webpack | 5.101 and later 5.x | [examples/webpack](examples/webpack/README.md) |
 | Rspack | 2.2 and later 2.x, through the Webpack plugin | [examples/rspack](examples/rspack/README.md) |
-| Rollup | 4.x | [examples/rollup](examples/rollup/README.md) |
+| Rollup | 4.x and 5.x | [examples/rollup](examples/rollup/README.md) |
 | Vite | 8.x | [examples/vite](examples/vite/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
 | esbuild | 0.28.x | [examples/esbuild](examples/esbuild/README.md) |

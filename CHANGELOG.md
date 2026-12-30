@@ -9,6 +9,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `validate` and `doctor` fail on a `.vue`, `.svelte`, `.astro` or `.mdx` file
+  that uses `env()`, as a build does. They said that nothing used it. The errors
+  now say that Build Gates doesn't compile those files, and what to do (#142).
+- On an unsupported Node, the CLI and a config that cannot load say so, and name
+  the supported versions, instead of only a missing `node:zlib` export or a
+  `require()` error (#143).
+- The package's README links to the docs of its own version, not to `main`, and
+  lists Rollup 5 as supported (#144).
 - Node 26 is supported, from its first LTS release: `engines` is now
   `^22.18.0 || ^24.11.0 || ^26.13.0`. Before, installing on Node 26 warned, or
   failed with `engine-strict` (#140).

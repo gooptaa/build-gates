@@ -45,7 +45,8 @@ the core copied in, the repository's LICENSE added, and the file list checked
 against `files`, so nothing is missing and nothing else, such as tests or
 environment files, is included. Packing is reproducible: the same sources give
 the same bytes and integrity hash. The package has its own README, with
-absolute links, for the npm page.
+absolute links, for the npm page. Packing points those links at the version's
+tag, since the docs on `main` can describe unreleased behavior (issue #144).
 
 **The package under test.** Every consumer check installs its `build-gates`
 through one function. By default it packs the workspace. With
