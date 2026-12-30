@@ -2,7 +2,8 @@
 // example outside the workspace.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { existsSync, renameSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,100 @@ export function watchSteps(steps) {
     },
     idle: () => queue,
   };
+}
+
+/**
+ * Run a watch session's steps, each `{ expect, edit }`, for a host that
+ * writes each build to the directory `output`. Call `complete(error)` from
+ * the host's callback for a finished build, before the host can start another.
+ * A step waits for a build that `expect(error, directory)` accepts, then runs
+ * `edit()`. One edit can cause more than one build, and a build can have read
+ * its files before the edit, so one that `expect` rejects is not a failure
+ * until the session times out without a later one it accepts. Each build's
+ * output is moved to a directory of its own at once, so what one leaves is
+ * never taken for another's.
+ */
+export function watchUntil(steps, output, { timeout = 60_000 } = {}) {
+  let step = 0;
+  let count = 0;
+  let last;
+  let queue = Promise.resolve();
+  let settled = false;
+  let settle;
+  const done = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+  done.catch(() => {});
+  const finish = error => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    if (error) settle.reject(error);
+    else settle.resolve();
+  };
+  const timer = setTimeout(() => finish(new Error(
+    `watch step ${step + 1} of ${steps.length} timed out after ${count} builds`, { cause: last })), timeout);
+  return {
+    done,
+    fail: finish,
+    complete(error) {
+      const directory = `${output}-${count++}`;
+      if (existsSync(output)) renameSync(output, directory);
+      queue = queue.then(async () => {
+        if (settled) return;
+        try {
+          await steps[step].expect(error, directory);
+        } catch (rejected) {
+          last = rejected;
+          return;
+        }
+        await steps[step].edit?.();
+        step += 1;
+        if (step === steps.length) finish();
+      }).catch(finish);
+    },
+    async stop() {
+      finish(new Error('the watch session stopped'));
+      await queue;
+    },
+  };
+}
+
+/**
+ * A config edit while a build runs (issue #128): between two modules, so that
+ * reading the config for each would compile them for different ones. The build
+ * uses the config it started with throughout, and warns.
+ */
+export async function verifyMidBuildEdit({ host, root, configFile, build }) {
+  const directory = join(root, 'mid-build');
+  await mkdir(directory, { recursive: true });
+  const gated = name => `import { env } from 'build-gates/compile-time';\nexport const ${name} = env('NEW') ? '${name}: new' : '${name}: classic';\n`;
+  await writeFile(join(directory, 'second.js'), gated('second'));
+  await writeFile(join(directory, 'main.js'), `import { second } from './second.js';\n${gated('first')}console.log(first, second);\n`);
+  const compiled = output => [...output.find(file => file.type === 'chunk').code.matchAll(/(first|second): (new|classic)/g)]
+    .map(match => match[0]).sort();
+  const digest = output => JSON.parse(output.find(file => file.fileName === 'build-gates.json').source).configDigest;
+  const plugin = edit => ({
+    name: 'edit-config', warnings: [],
+    async load(id) {
+      if (edit && id.endsWith('second.js')) await writeFile(configFile, groupConfig(['E2']));
+      return null;
+    },
+  });
+  try {
+    await writeFile(configFile, groupConfig(['E3']));
+    const [before, during, after] = [plugin(false), plugin(true), plugin(false)];
+    const entry = join(directory, 'main.js');
+    const started = await build(entry, before);
+    const edited = await build(entry, during);
+    assert.deepEqual(compiled(edited), ['first: new', 'second: new'], `${host}: a config edit during the build`);
+    assert.equal(digest(edited), digest(started), `${host}: the manifest of a build whose config was edited`);
+    assert.match(during.warnings.join('\n'), /build-gates\.config\.js or a file it imports changed during this build/);
+    assert.deepEqual(before.warnings, []);
+    assert.deepEqual(compiled(await build(entry, after)), ['first: classic', 'second: classic'], `${host}: the next build`);
+    assert.deepEqual(after.warnings, []);
+  } finally {
+    await writeFile(configFile, configSource(allNames));
+  }
+  console.log(`${host}: a config edit during a build left it with one config and a warning, and the next build used the new one`);
 }
 
 export async function createRoot(name) {

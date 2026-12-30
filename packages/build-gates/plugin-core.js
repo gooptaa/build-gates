@@ -118,9 +118,9 @@ export function createSession({ target, config }) {
     if (!isCurrent()) await refresh();
   }
 
-  /** Whether the config and the files it imports still have the contents that were read. */
-  function isCurrent() {
-    return !state.files?.length || fingerprint(state.files) === state.fingerprint;
+  /** Whether the config and the files it imports still have the contents that were read, now or for `read`. */
+  function isCurrent(read = state) {
+    return !read.files?.length || fingerprint(read.files) === read.fingerprint;
   }
 
   return { context, refresh, ensureCurrent, isCurrent, getState: () => state };
@@ -198,12 +198,26 @@ export function createPlugin(options, { name, host, nested }) {
     return directory === undefined ? undefined : resolve(directory, manifest.fileName);
   }
   /**
-   * Per build: the provenance check, and whether this build compiled a
-   * module. By Vite environment where there is one, because a plugin object
+   * Per build: the state it resolved when it started, the provenance check,
+   * and whether this build compiled a module. By Vite environment where there is one, because a plugin object
    * in both plugins and worker.plugins takes part in both builds at once.
    */
-  const provenances = new WeakMap();
-  const scopeOf = hookContext => hookContext.environment ?? plugin;
+  const builds = new WeakMap();
+  const buildOf = hookContext => builds.get(hookContext.environment ?? plugin);
+  /**
+   * The state to compile with. A bundling build keeps the one it started
+   * with, as Webpack, Rspack, and esbuild do, so that an edit to the config
+   * meanwhile cannot mix two configs in one output (issue #128); a watcher
+   * builds again. Vite's dev server and Vitest compile modules one by one, so
+   * there every module uses the config as it is.
+   */
+  async function currentState(hookContext) {
+    const isBuild = hookContext.environment === undefined || hookContext.environment.mode === 'build';
+    const build = isBuild ? buildOf(hookContext) : undefined;
+    if (build) return build.state;
+    await ensureCurrent();
+    return getState();
+  }
 
   /**
    * A cache key for a module's transformed code, for hosts that cache it
@@ -234,8 +248,8 @@ export function createPlugin(options, { name, host, nested }) {
       if (state.error) this.error(state.error);
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
-      provenances.set(scopeOf(this), {
-        check: createProvenanceCheck(state.resolution), cacheKey: cacheKeyOf(state.resolution), compiledAny: false,
+      builds.set(this.environment ?? plugin, {
+        state, check: createProvenanceCheck(state.resolution), cacheKey: cacheKeyOf(state.resolution), compiledAny: false,
         // This build's own outputs, by the manifest written for them.
         manifests: new Map(),
       });
@@ -246,14 +260,14 @@ export function createPlugin(options, { name, host, nested }) {
     // whether the build compiled any itself (ADR 0016). Rollup calls this for
     // cached modules too; Vite's dev server does not call it.
     moduleParsed(info) {
-      const provenance = provenances.get(scopeOf(this));
-      if (!provenance || info.id.startsWith('\0') || typeof info.code !== 'string') return;
+      const build = buildOf(this);
+      if (!build || info.id.startsWith('\0') || typeof info.code !== 'string') return;
       // Compiled by this build, whatever later plugins did to the comment.
-      if (info.meta?.buildGates?.cacheKey === provenance.cacheKey) provenance.compiledAny = true;
+      if (info.meta?.buildGates?.cacheKey === build.cacheKey) build.compiledAny = true;
       const file = info.id.split('?', 1)[0];
       if (!isAbsolute(file)) return;
-      const result = provenance.check(file, info.code);
-      if (result === 'own') provenance.compiledAny = true;
+      const result = build.check(file, info.code);
+      if (result === 'own') build.compiledAny = true;
       else if (result) this.error(result);
     },
 
@@ -276,8 +290,7 @@ export function createPlugin(options, { name, host, nested }) {
       if (!mentionsSpecifier(code)) return null;
 
       compiled.add(id);
-      await ensureCurrent();
-      const state = getState();
+      const state = await currentState(this);
       // Modules that use Build Gates depend on the config and its imports:
       // editing one rebuilds them.
       for (const file of state.files ?? []) this.addWatchFile(file);
@@ -303,6 +316,15 @@ export function createPlugin(options, { name, host, nested }) {
       };
     },
 
+    // A watcher rebuilds after an edit during the build, unless it was not
+    // watching the config yet, as in a session's first build.
+    buildEnd(error) {
+      const build = buildOf(this);
+      if (error || !build || isCurrent(build.state)) return;
+      this.warn(`Build Gates: ${build.state.configFile} or a file it imports changed during this build, which used ` +
+        'the contents from when it started. Build again to use the new ones.');
+    },
+
     // Rollup's cache option reuses transformed modules across builds. Never
     // reuse one compiled for another target, config, or Build Gates version.
     // Rollup passes the transformed code here, so the module's meta records
@@ -310,7 +332,7 @@ export function createPlugin(options, { name, host, nested }) {
     // null otherwise, so later plugins can still request recompilation.
     shouldTransformCachedModule({ meta }) {
       const cacheKey = meta?.buildGates?.cacheKey;
-      const { resolution } = getState();
+      const { resolution } = buildOf(this)?.state ?? getState();
       return cacheKey !== undefined && (!resolution || cacheKey !== cacheKeyOf(resolution)) ? true : null;
     },
 
@@ -322,10 +344,11 @@ export function createPlugin(options, { name, host, nested }) {
     generateBundle: {
       order: 'post',
       handler(outputOptions, bundle, isWrite) {
-        const { resolution } = getState();
+        const build = buildOf(this);
+        const { resolution } = build?.state ?? getState();
         if (!resolution) return;
         const stamp = targetStamp(resolution);
-        const compiledAny = Boolean(provenances.get(scopeOf(this))?.compiledAny);
+        const compiledAny = Boolean(build?.compiledAny);
         // A worker for another target would ship in this build's output, so
         // check that with or without a manifest.
         const workers = nested?.collect(this, bundle) ?? [];
@@ -361,7 +384,7 @@ export function createPlugin(options, { name, host, nested }) {
         const stamped = file ? combineOutputs(file, resolution, own)
           : recorded.length > 0 ? { stamp, outputs: own.compiled } : {};
         const source = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
-        if (file) provenances.get(scopeOf(this))?.manifests.set(`${file}\0${source}`, own);
+        if (file) build?.manifests.set(`${file}\0${source}`, own);
         this.emitFile({ type: 'asset', fileName: manifest.fileName, source });
       },
     },
@@ -373,7 +396,7 @@ export function createPlugin(options, { name, host, nested }) {
       const source = manifest && bundle[manifest.fileName]?.source;
       if (!file || source === undefined) return;
       const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
-      const own = provenances.get(scopeOf(this))?.manifests.get(`${file}\0${text}`);
+      const own = buildOf(this)?.manifests.get(`${file}\0${text}`);
       settleOutputs(file, text, own ?? { compiled: [] });
     },
   };
