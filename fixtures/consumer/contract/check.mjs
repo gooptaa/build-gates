@@ -353,6 +353,7 @@ async function prepareLibrary() {
   await writeFile(join(installed, 'package.json'),
     JSON.stringify({ name: '@acme/lib', version: '1.0.0', type: 'module', exports: './main.js' }));
 
+  await writeFile(join(root, 'lib/src/plain.js'), "console.log('plain');\n");
   await writeFile(join(root, 'lib/src/effect.js'),
     "import { env } from 'build-gates/compile-time';\n" +
     "console.log(env('E3') ? 'lib for E3' : 'lib for another target');\n");
@@ -430,6 +431,14 @@ async function verifyProvenance(host) {
     assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target');
     await buildLibrary('second.js', 'E3');
     assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after a build for another target`);
+    // esbuild shares the record: it replaces an output with one that has no
+    // compiled code, and this host's next build must not list that again.
+    if (host !== 'esbuild') {
+      await buildLibrary('first.js', 'E3');
+      await hosts.esbuild({ entry: 'lib/src/plain.js', target: 'E3', adapter: true, fileName: 'first.js', outDir });
+      await buildLibrary('second.js', 'E3');
+      assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after esbuild replaced one`);
+    }
     // Vite's builds read the target from the environment, so they cannot overlap here.
     if (host !== 'vite') {
       await Promise.all(['third.js', 'fourth.js'].map(name => buildLibrary(name, 'E3')));

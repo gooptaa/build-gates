@@ -81,6 +81,14 @@ export function buildGates(options = {}) {
   let vitest;
   /** This plugin's app builds in progress, by Vite environment: their keys in appBuilds. */
   const registered = new Map();
+  function unregister(environment) {
+    const key = registered.get(environment);
+    if (key === undefined) return;
+    registered.delete(environment);
+    const app = appBuilds.get(key);
+    app.builds -= 1;
+    if (app.builds === 0) appBuilds.delete(key);
+  }
   /** The dev server's file watcher, when there is one. */
   let watcher;
   /** Whether a file is the config or one of the files it imports. */
@@ -152,12 +160,10 @@ export function buildGates(options = {}) {
     // The last build of this app is over. In watch mode Vite reuses a
     // worker's files in later rebuilds, so its record is kept.
     closeBundle() {
-      const key = registered.get(this.environment);
-      if (key === undefined || this.meta.watchMode) return;
-      registered.delete(this.environment);
-      const app = appBuilds.get(key);
-      app.builds -= 1;
-      if (app.builds === 0) appBuilds.delete(key);
+      if (!this.meta.watchMode) unregister(this.environment);
+    },
+    closeWatcher() {
+      unregister(this.environment);
     },
 
     // Vitest's fsModuleCache reuses transformed modules across runs and

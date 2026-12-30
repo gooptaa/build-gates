@@ -492,6 +492,31 @@ async function verifyWorkers() {
   await mismatched(inline);
   await mismatched(nestedInline);
   await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
+  // A session or a failed build whose app plugin writes no manifest leaves
+  // nothing behind for the next build of the same app in this process.
+  const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
+  await writeFile(join(dir, 'src/main.js'), spawnWorkers);
+  const outDir = join(root, 'out/worker-sessions');
+  const inProcess = (manifest, options = {}) => viteBuild({
+    root: dir, configFile: false, logLevel: 'silent',
+    plugins: [buildGates({ target: 'E3', manifest }), ...(options.plugins ?? [])],
+    worker: { plugins: () => [buildGates({ target: 'E3' })] },
+    build: { outDir, emptyOutDir: true, ...options.build },
+  });
+  const watcher = await inProcess(false, { build: { watch: {} } });
+  await new Promise((resolve, reject) => {
+    watcher.on('event', event => {
+      event.result?.close();
+      if (event.code === 'ERROR') reject(event.error);
+      if (event.code === 'END') resolve();
+    });
+  });
+  await watcher.close();
+  await inProcess(true);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a closed watch session');
+  await assert.rejects(inProcess(false, { plugins: [{ name: 'fail', renderChunk() { throw new Error('planned'); } }] }), /planned/);
+  await inProcess(true);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a failed one');
   console.log("vite build: the app's manifest lists its workers' files and the chunks with inline workers, with separate plugins and a shared one; a worker for another target failed with BG301, with and without manifests, and one without the plugin failed to resolve the import");
 }
 

@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
   serializeManifest, targetStamp, transform,
 } from '#core';
 
@@ -151,8 +151,9 @@ export function buildGates(options = {}) {
         }
         // From here on without waiting: esbuild has written the outputs, so
         // parallel builds each see what the ones before them recorded.
+        const own = { compiled: compiledAny ? names : [], other: compiledAny ? [] : names };
         const stamped = written
-          ? combineOutputs(path, resolution, compiledAny ? { compiled: names } : { compiled: [], other: names })
+          ? combineOutputs(path, resolution, own)
           : compiledAny ? { stamp: targetStamp(resolution), outputs: names } : {};
         const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
         if (!written) {
@@ -161,6 +162,8 @@ export function buildGates(options = {}) {
         }
         try {
           writeFileSync(path, text);
+          // Another host's builds in this process may write here too.
+          settleOutputs(path, text, own);
         } catch (writeError) {
           return { errors: [{ text: `Build Gates: could not write the manifest: ${writeError.message}` }] };
         }
