@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+## 0.1.0-beta.3
+
+The fourth beta: fixes for builds that could pass with a library compiled for
+another target, and for Vite workers, config edits during a build,
+`scan --forbid` and `doctor`.
+
 - Rollup and Vite builds use the config as it was when the build started.
   An edit to the config during a build, as in a watch session, failed that
   build with `BG302` for the app's own source. The build now warns that the
