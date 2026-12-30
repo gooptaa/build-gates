@@ -100,7 +100,7 @@
   "dependencies": {
     "@babel/parser": "8.1.9",
     "@babel/traverse": "8.1.8",
-    "magic-string": "1.5.1"
+    "magic-string": "1.5.3"
   },
   "peerDependencies": {
     "@rspack/core": "^2.2.0",

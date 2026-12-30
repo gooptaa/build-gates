@@ -6,6 +6,6 @@
     "node": ">=22.22.0"
   },
   "devDependencies": {
-    "rollup": "5.0.4"
+    "rollup": "5.2.1"
   }
 }
