@@ -61,6 +61,48 @@ jobs:
         run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
       - run: npm test
 
+  # Trial (issue #150): every suite, whatever fails before it.
+  windows:
+    name: windows (${{ matrix.suites }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        suites:
+          - release core consumer cli docs eslint groups
+          - webpack rspack federation contract
+          - rollup rollup5 vite esbuild vitest jest
+          - previous optimizer typescript7
+          - pnpm yarn-pnp bun nx turborepo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # TEMP has a short 8.3 name on these runners, which tools expand.
+      - shell: bash
+        run: |
+          export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"
+          failed=
+          for suite in $SUITES; do
+            echo "::group::$suite"
+            start=$SECONDS
+            npm run "test:$suite" || failed="$failed $suite"
+            echo "::endgroup::"
+            echo "$suite: $((SECONDS - start))s"
+          done
+          echo "failed:$failed"
+          [ -z "$failed" ]
+        env:
+          SUITES: ${{ matrix.suites }}
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

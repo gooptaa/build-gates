@@ -6,12 +6,12 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { spec } from '../hosts.mjs';
-import { assertMissing, cleanEnv, createRoot, prepareConsumer, resolutionError, runIn } from '../support.mjs';
+import { assertMissing, cleanEnv, createRoot, installedBin, prepareConsumer, resolutionError, runIn } from '../support.mjs';
 
 const root = await createRoot('groups');
 const run = runIn(root, cleanEnv());
 const cli = join(root, 'node_modules/webpack-cli/bin/cli.js');
-const bin = join(root, 'node_modules/.bin/build-gates');
+const bin = installedBin(root);
 let outputs = 0;
 
 // What each target's build prints, and the text each must not contain: the

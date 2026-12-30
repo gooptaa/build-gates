@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
-import { allNames, cleanEnv, configSource, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
 delete baseEnv.FORCE_COLOR;
@@ -25,7 +25,7 @@ async function prepare() {
     packages: [spec('vite'), spec('vitest'), toolSpec('typescript')],
   });
   // The installed bin link, as npx and npm scripts run it.
-  bin = join(root, 'node_modules/.bin/build-gates');
+  bin = installedBin(root);
   vitest = join(root, 'node_modules/vitest/vitest.mjs');
   // Mentions the specifier only in a comment, so it does not use Build Gates.
   await writeFile(join(root, 'src/notes.js'), '// See build-gates/compile-time.\nexport const notes = 1;\n');

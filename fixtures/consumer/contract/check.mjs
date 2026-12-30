@@ -16,7 +16,7 @@ import webpack from 'webpack';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
-  resolutionError, runIn, verifyMapping,
+  resolutionError, runIn, verifyMapping, installedBin,
 } from '../support.mjs';
 import { importHost, isOverridden, spec } from '../hosts.mjs';
 
@@ -64,7 +64,7 @@ async function prepare() {
     rollup: await load('build-gates/rollup'),
     esbuild: (await load('build-gates/esbuild')).buildGates,
   };
-  cli = join(root, 'node_modules/.bin/build-gates');
+  cli = installedBin(root);
   for (const target of ['E2', 'E3']) {
     reports[target] = run([cli, 'report', '--target', target, '--source-revision', manifest.sourceRevision]).output;
   }

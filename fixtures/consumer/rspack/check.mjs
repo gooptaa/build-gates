@@ -14,13 +14,13 @@ import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps, installedBin,
 } from '../support.mjs';
 
 const root = await createRoot('rspack');
 const run = runIn(root, cleanEnv());
 const cli = join(root, 'node_modules/@rspack/cli/bin/rspack.js');
-const bin = join(root, 'node_modules/.bin/build-gates');
+const bin = installedBin(root);
 const configFile = join(root, 'build-gates.config.js');
 const groupsFile = join(root, 'groups.js');
 const valueConfig = [

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { minimumReleaseAgeDays, spec } from '../hosts.mjs';
 import {
   assertMissing, cleanEnv, configSource, createRoot, expectedOutput, packageTarball, repo,
-  resolutionError, runIn, verifySource,
+  resolutionError, runIn, verifySource, installedBin,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -146,7 +146,7 @@ async function verifySite() {
 function verifyCli() {
   for (const app of Object.keys(apps)) {
     const appRun = runIn(join(root, 'apps', app), env);
-    const cli = join(root, 'apps', app, 'node_modules/.bin/build-gates');
+    const cli = installedBin(join(root, 'apps', app));
     appRun([cli, 'validate', '--all-targets', 'src']);
     const { output } = appRun([cli, 'doctor'], { env: { BUILD_GATES_TARGET: 'E3' } });
     assert.doesNotMatch(output, /^fail\b/m, output);

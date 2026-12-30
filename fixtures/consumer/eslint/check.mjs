@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
 import { installedVersion, spec, toolSpec } from '../hosts.mjs';
 
 const root = await createRoot('eslint');
@@ -98,7 +98,7 @@ try {
   run([eslintBin, '.']);
 
   // doctor reports ESLint, whose range is a union, and the optional plugin.
-  const doctor = () => run([join(root, 'node_modules/.bin/build-gates'), 'doctor'],
+  const doctor = () => run([installedBin(root), 'doctor'],
     { env: { BUILD_GATES_TARGET: 'PROD' } }).output;
   const versionLine = new RegExp(`ok {4}eslint +eslint ${eslintVersion.replaceAll('.', '\\.')}, ` +
     'in the tested range \\^9\\.0\\.0 \\|\\| \\^10\\.0\\.0');

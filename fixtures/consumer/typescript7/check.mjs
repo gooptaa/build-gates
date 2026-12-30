@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { verifyConfigTypes } from '../config-types.mjs';
 import { verifyEnvTypes } from '../env-types.mjs';
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { devDependencies } = JSON.parse(await readFile(join(here, 'package.json'), 'utf8'));
@@ -18,7 +18,7 @@ const version = devDependencies.typescript;
 const root = await createRoot('typescript7');
 const run = runIn(root, cleanEnv());
 const tsc = join(root, 'node_modules/typescript/bin/tsc');
-const bin = join(root, 'node_modules/.bin/build-gates');
+const bin = installedBin(root);
 const tsconfig = compilerOptions => JSON.stringify({
   compilerOptions: {
     strict: true, noEmit: true, target: 'ES2022', jsx: 'preserve',

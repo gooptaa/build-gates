@@ -15,7 +15,7 @@ import webpack from 'webpack';
 import { releaseAgeArg } from '../hosts.mjs';
 import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
-  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps,
+  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps, installedBin,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -338,7 +338,7 @@ async function verifyCliMatrix() {
     "  plugins: [new BuildGatesPlugin({ target: 'E0' })],",
     '});',
   ].join('\n'));
-  const bin = join(root, 'node_modules/.bin/build-gates');
+  const bin = installedBin(root);
   await rm(join(root, 'node_modules/.cache/webpack'), { recursive: true, force: true });
   for (let pass = 0; pass < 2; pass++) {
     const { output } = run([bin, 'test', '--all-targets', '--', process.execPath, cli,

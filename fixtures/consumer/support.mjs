@@ -208,6 +208,14 @@ export async function createRoot(name) {
   return realpath(await mkdtemp(join(tmpdir(), `build-gates-${name}-`)));
 }
 
+/**
+ * The build-gates command installed in `root`, to run with Node: the link that
+ * npx and npm scripts use, or on Windows, where that is a shell script, the
+ * file it runs.
+ */
+export const installedBin = root => join(root, process.platform === 'win32'
+  ? 'node_modules/build-gates/bin.js' : 'node_modules/.bin/build-gates');
+
 export function runIn(root, baseEnv) {
   return function run(args, { env = {}, fails } = {}) {
     const result = spawnSync(process.execPath, args, {
