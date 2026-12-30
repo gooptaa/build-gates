@@ -197,6 +197,9 @@ To keep a module out of a target's build entirely:
 - **Use a separate entry point per target** when the code must load
   synchronously and cannot be made pure.
 
+A stylesheet or an image imported at the top of a file ships in every target, even if
+only a removed branch uses it. [Load it behind the gate](recipes.md#gate-a-stylesheet-an-image-or-a-font).
+
 Do not mark a module `"sideEffects": false` just to make it disappear. That
 field is a promise to the bundler that removing unused imports of the module is
 safe; if the module does have side effects, the build will silently behave
