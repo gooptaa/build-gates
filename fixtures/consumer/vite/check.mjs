@@ -414,7 +414,12 @@ async function verifyLibraryFormats() {
   const outDir = build({ config: 'vite.lib.config.js', env: { BUILD_GATES_TARGET: 'E2' } });
   const { outputs: listed } = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
   assert.deepEqual(listed, ['lib.js', 'lib.umd.cjs']);
-  console.log('vite build: the manifest of a library in two formats lists both outputs');
+  await writeFile(join(root, 'vite.lib-missing.config.js'), [
+    "export default { plugins: [], build: { lib: { entry: 'src/checkout.js', name: 'Lib', fileName: 'lib' } } };",
+  ].join('\n'));
+  const missing = build({ config: 'vite.lib-missing.config.js', env: { BUILD_GATES_TARGET: 'E2' }, fails: resolutionError });
+  for (const file of ['lib.js', 'lib.umd.cjs']) await assertMissing(join(missing, file));
+  console.log('vite build: the manifest of a library in two formats lists both outputs; without the plugin the library build failed');
 }
 
 /**
@@ -442,6 +447,8 @@ async function verifyWorkers() {
   await config('mismatch.config.js', 'buildGates()', "buildGates({ target: 'E2' })");
   await config('unlisted.config.js', 'buildGates()', 'buildGates({ manifest: false })');
   await config('missing.config.js', 'buildGates()', '');
+  await config('silent-app.config.js', 'buildGates({ manifest: false })', "buildGates({ target: 'E2' })");
+  await config('silent-worker.config.js', 'buildGates()', "buildGates({ target: 'E2', manifest: false })");
 
   const env = { BUILD_GATES_TARGET: 'E3' };
   const record = async outDir => {
@@ -460,10 +467,31 @@ async function verifyWorkers() {
     }
   }
   assert.deepEqual((await record(build({ config: join(dir, 'unlisted.config.js'), env }))).names, ['index']);
-  await assertMissing(join(build({ config: join(dir, 'mismatch.config.js'), env,
-    fails: /\[BG301\][^]*the worker "assets\/\w+-[\w-]+\.js" was compiled for "E2", but this build is for "E3"/ }), 'index.html'));
+  const mismatched = async main => {
+    await writeFile(join(dir, 'src/main.js'), main);
+    // Whichever of the plugins writes a manifest.
+    for (const name of ['mismatch.config.js', 'silent-app.config.js', 'silent-worker.config.js']) {
+      await assertMissing(join(build({ config: join(dir, name), env,
+        fails: /\[BG301\][^]*the worker was compiled for "E2", but this build is for "E3"/ }), 'index.html'));
+    }
+  };
+  await mismatched(spawnWorkers);
+
+  // An inline worker's code is a string in the chunk that imports it, here
+  // the app's own, and one inside another worker's chunk.
+  const inline = "import One from './one.js?worker&inline';\nnew One();\n";
+  const nestedInline = "new Worker(new URL('./outer.js', import.meta.url), { type: 'module' });\n";
+  await writeFile(join(dir, 'src/outer.js'), inline);
+  for (const [main, names] of [[inline, ['index']], [nestedInline, ['outer']]]) {
+    await writeFile(join(dir, 'src/main.js'), main);
+    for (const name of ['defaults.config.js', 'shared.config.js']) {
+      assert.deepEqual(await record(build({ config: join(dir, name), env })), { target: 'E3', stamped: true, names }, name);
+    }
+    await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
+  }
+  await mismatched(inline);
   await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
-  console.log("vite build: the app's manifest lists its workers' files, with separate plugins and a shared one; a worker for another target failed with BG301, and one without the plugin failed to resolve the import");
+  console.log("vite build: the app's manifest lists its workers' files and the chunks with inline workers, with separate plugins and a shared one; a worker for another target failed with BG301, with and without manifests, and one without the plugin failed to resolve the import");
 }
 
 /** The plugin added twice, as a shared preset and an app config can (#77). */

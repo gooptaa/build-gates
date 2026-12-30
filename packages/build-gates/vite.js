@@ -12,35 +12,58 @@ import { createPlugin, duplicatePlugins } from './plugin-core.js';
 const RECHECK_MS = [100, 1000];
 
 /**
- * App builds in progress whose plugin writes a manifest, each with what its
- * worker builds recorded, by worker entry. Vite builds a worker with the
- * plugins from worker.plugins, which are other instances, and adds its files
- * to the app's bundle, so the app's manifest covers them (issue #127). A
- * worker build has the app's root and outDir, which name the app build.
+ * App builds in progress, each with its plugin's manifest file name, if it
+ * writes one, and what its worker builds recorded, by worker entry. Vite
+ * builds a worker with the plugins from worker.plugins, which are other
+ * instances, and adds its files to the app's bundle, so the app's manifest
+ * covers them (issue #127). A worker build has the app's root and outDir,
+ * which name the app build.
  */
 const appBuilds = new Map();
-function appKey({ environment }, fileName) {
+function appKey({ environment }) {
   const { root, build } = environment.getTopLevelConfig();
-  return JSON.stringify([root, build.outDir, fileName]);
+  return JSON.stringify([root, build.outDir]);
 }
 const isWorkerBuild = context => context.environment?.config.isWorker === true;
 
+/**
+ * The entry of a worker that a module embeds, or undefined. Vite loads
+ * `./worker.js?worker&inline` as a module that holds the worker's built code
+ * in a string, and emits no file for its entry.
+ */
+const inlineWorkerEntry = id => (/[?&](?:worker|sharedworker)(?:&|$)/.test(id) && /[?&]inline\b/.test(id)
+  ? id.split('?', 1)[0] : undefined);
+
 const nested = {
-  /** In a worker build: hand the record to the app build. False if none writes a manifest. */
+  /**
+   * In a worker build: hand the record to the app build. Returns whether the
+   * app's manifest covers the worker, so that it needs none of its own.
+   */
   deliver(context, bundle, record, fileName) {
     if (!isWorkerBuild(context)) return false;
-    const workers = appBuilds.get(appKey(context, fileName))?.workers;
-    if (!workers) return false;
+    const app = appBuilds.get(appKey(context));
+    if (!app) return false;
     const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.isEntry)?.facadeModuleId;
-    if (record) workers.set(entry, record);
-    else workers.delete(entry);
-    return true;
+    if (record) app.workers.set(entry, record);
+    else app.workers.delete(entry);
+    return fileName !== undefined && app.fileName === fileName;
   },
-  /** In the app build: the records of the workers whose files are in this bundle. */
-  collect(context, bundle, fileName) {
-    return [...appBuilds.get(appKey(context, fileName))?.workers.values() ?? []]
-      .map(record => ({ ...record, outputs: record.outputs.filter(name => Object.hasOwn(bundle, name)) }))
-      .filter(record => record.outputs.length > 0);
+  /**
+   * The records of the workers in this bundle: as files of their own, or
+   * inside a chunk, which is then the output that holds the worker's code.
+   */
+  collect(context, bundle) {
+    const workers = appBuilds.get(appKey(context))?.workers;
+    if (!workers) return [];
+    const found = [];
+    for (const [entry, record] of workers) {
+      const outputs = record.outputs.filter(name => Object.hasOwn(bundle, name));
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === 'chunk' && chunk.moduleIds.some(id => inlineWorkerEntry(id) === entry)) outputs.push(chunk.fileName);
+      }
+      if (outputs.length > 0) found.push({ ...record, entry, outputs });
+    }
+    return found;
   },
 };
 
@@ -112,9 +135,9 @@ export function buildGates(options = {}) {
     // and the files it imports even when they are outside the root, such as
     // at a monorepo's top level.
     async buildStart(...args) {
-      if (manifest && this.environment?.mode === 'build' && !isWorkerBuild(this) && !registered.has(this.environment)) {
-        const key = appKey(this, manifest.fileName);
-        if (!appBuilds.has(key)) appBuilds.set(key, { builds: 0, workers: new Map() });
+      if (this.environment?.mode === 'build' && !isWorkerBuild(this) && !registered.has(this.environment)) {
+        const key = appKey(this);
+        if (!appBuilds.has(key)) appBuilds.set(key, { builds: 0, fileName: manifest?.fileName, workers: new Map() });
         appBuilds.get(key).builds += 1;
         registered.set(this.environment, key);
       }

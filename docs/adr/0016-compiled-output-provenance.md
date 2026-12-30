@@ -192,8 +192,9 @@ for its own target.
   `worker.plugins` and adds its files to the app's bundle, manifest included,
   where the default file name collided with the app's. A worker's plugin now
   hands its record to the app's, which lists the worker's files in its own
-  manifest, and fails with `BG301` if the worker was compiled for another
-  target or config. When the app's plugin is missing or has `manifest: false`,
+  manifest, or the chunk that embeds an inline worker, and fails with `BG301`
+  if the worker was compiled for another target or config, whichever of them
+  writes a manifest. When the app's plugin is missing or has `manifest: false`,
   each worker writes a manifest under the same name and Vite keeps the last,
   so with several workers only that one is listed. Put the plugin in `plugins`
   too.

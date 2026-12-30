@@ -52,6 +52,26 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual([manifest.target, manifest.stamp, manifest.outputs], ['E0', targetStamp(E0), ['lib.cjs']]);
   });
 
+  test('a manifest another process wrote for another target invalidates what this one wrote before', () => {
+    const file = newManifest();
+    build(file, E3, ['first.js']);
+    // Another process: this one's records do not see it.
+    write(file, E0, { stamp: targetStamp(E0), outputs: ['first.js'] }, ['first.js']);
+    build(file, E3, ['second.js']);
+    assert.deepEqual(readOutputs(file), ['second.js']);
+  });
+
+  test('parallel builds list each other\'s outputs over a manifest for another target', () => {
+    const file = newManifest();
+    write(file, E0, { stamp: targetStamp(E0), outputs: ['old.js'] }, ['old.js']);
+    const first = combineOutputs(file, E3, { compiled: ['lib.mjs'] });
+    const second = combineOutputs(file, E3, { compiled: ['lib.cjs'] });
+    write(file, E3, second, ['lib.cjs']);
+    write(file, E3, first, ['lib.mjs']);
+    settleOutputs(file, E3);
+    assert.deepEqual(readOutputs(file), ['lib.cjs', 'lib.mjs']);
+  });
+
   test('outputs that no longer exist are dropped', () => {
     const file = newManifest();
     build(file, E3, ['lib-old.mjs']);

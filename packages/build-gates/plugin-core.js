@@ -178,11 +178,11 @@ export function parseOptions(options) {
 /**
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} options
  * @param {{ name: string, host: string, nested?: {
- *   deliver(context: object, bundle: object, record: object | undefined, fileName: string): boolean,
- *   collect(context: object, bundle: object, fileName: string): object[],
+ *   deliver(context: object, bundle: object, record: object | undefined, fileName: string | undefined): boolean,
+ *   collect(context: object, bundle: object): object[],
  * } }} host `nested`: how Vite's worker builds hand their record to the app
- *   build that writes their files (issue #127). `deliver` returns whether an
- *   app build will write the manifest; `collect` returns the records.
+ *   build that writes their files (issue #127). `deliver` returns whether the
+ *   app's manifest covers this build; `collect` returns the workers' records.
  */
 export function createPlugin(options, { name, host, nested }) {
   const { target, config, include, exclude, manifest } = parseOptions(options);
@@ -235,7 +235,7 @@ export function createPlugin(options, { name, host, nested }) {
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
       provenances.set(scopeOf(this), {
-        check: createProvenanceCheck(state.resolution), stamp: stampOf(state.resolution), compiledAny: false,
+        check: createProvenanceCheck(state.resolution), cacheKey: cacheKeyOf(state.resolution), compiledAny: false,
       });
     },
 
@@ -247,9 +247,7 @@ export function createPlugin(options, { name, host, nested }) {
       const provenance = provenances.get(scopeOf(this));
       if (!provenance || info.id.startsWith('\0') || typeof info.code !== 'string') return;
       // Compiled by this build, whatever later plugins did to the comment.
-      if (provenance.stamp !== undefined && info.meta?.buildGates?.stamp === provenance.stamp) {
-        provenance.compiledAny = true;
-      }
+      if (info.meta?.buildGates?.cacheKey === provenance.cacheKey) provenance.compiledAny = true;
       const file = info.id.split('?', 1)[0];
       if (!isAbsolute(file)) return;
       const result = provenance.check(file, info.code);
@@ -323,31 +321,37 @@ export function createPlugin(options, { name, host, nested }) {
       order: 'post',
       handler(outputOptions, bundle, isWrite) {
         const { resolution } = getState();
-        if (!manifest || !resolution) return;
-        const base = posix.dirname(manifest.fileName);
-        const relativeName = name => posix.relative(base, name);
-        const outputs = Object.values(bundle).filter(file => file.type === 'chunk').map(file => file.fileName);
-        const compiledAny = Boolean(provenances.get(scopeOf(this))?.compiledAny);
-        if (nested?.deliver(this, bundle, compiledAny ? {
-          stamp: targetStamp(resolution), target: resolution.target, outputs,
-        } : undefined, manifest.fileName)) return;
-        // Rollup only warns when an emitted file replaces another.
-        if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
-        const workers = nested?.collect(this, bundle, manifest.fileName) ?? [];
+        if (!resolution) return;
         const stamp = targetStamp(resolution);
+        const compiledAny = Boolean(provenances.get(scopeOf(this))?.compiledAny);
+        // A worker for another target would ship in this build's output, so
+        // check that with or without a manifest.
+        const workers = nested?.collect(this, bundle) ?? [];
         const other = workers.find(worker => worker.stamp !== stamp);
         if (other) {
           this.error(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
-            `the worker ${JSON.stringify(other.outputs[0])} was compiled for ${JSON.stringify(other.target)}` +
+            `the worker was compiled for ${JSON.stringify(other.target)}` +
             `${other.target === resolution.target ? ' under another config' : ''}, but this build is for ` +
-            `${JSON.stringify(resolution.target)}. Give the plugins in plugins and worker.plugins the same target and config.`));
+            `${JSON.stringify(resolution.target)}. Give the plugins in plugins and worker.plugins the same target and config.`,
+            { file: other.entry }));
         }
-        const compiled = [...(compiledAny ? outputs : []), ...workers.flatMap(worker => worker.outputs)].map(relativeName);
+        const outputs = Object.values(bundle).filter(file => file.type === 'chunk').map(file => file.fileName);
+        // The outputs that hold compiled code, a worker's included.
+        const holding = [...new Set([...(compiledAny ? outputs : []),
+          ...workers.filter(worker => worker.recorded).flatMap(worker => worker.outputs)])];
+        const record = compiledAny || workers.length > 0
+          ? { stamp, target: resolution.target, recorded: Boolean(manifest), outputs: holding } : undefined;
+        if (nested?.deliver(this, bundle, record, manifest?.fileName) || !manifest) return;
+        // Rollup only warns when an emitted file replaces another.
+        if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
+        const base = posix.dirname(manifest.fileName);
+        const relativeName = name => posix.relative(base, name);
+        const compiled = holding.map(relativeName);
         // Another output or build that writes to this directory may have
         // recorded its outputs in the same manifest: keep them (issue #129).
         const file = isWrite ? manifestFile(outputOptions) : undefined;
         const stamped = file
-          ? combineOutputs(file, resolution, { compiled, other: compiledAny ? [] : outputs.map(relativeName) })
+          ? combineOutputs(file, resolution, { compiled, other: outputs.filter(name => !holding.includes(name)).map(relativeName) })
           : compiled.length > 0 ? { stamp, outputs: compiled } : {};
         this.emitFile({
           type: 'asset', fileName: manifest.fileName,

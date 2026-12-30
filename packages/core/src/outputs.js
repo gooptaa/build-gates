@@ -11,7 +11,8 @@ import { isStampedManifest, targetStamp } from './provenance.js';
 /**
  * What the builds in this process recorded, by manifest path: outputs of the
  * same build or of parallel builds can all be generated before any is
- * written, so the file alone does not have them.
+ * written, so the file alone does not have them. Each output maps to whether
+ * its build has written it.
  */
 const records = new Map();
 
@@ -41,14 +42,20 @@ const isUsable = fs => ['existsSync', 'readFileSync', 'writeFileSync'].every(nam
  */
 export function combineOutputs(file, resolution, { compiled, other = [], fs = nodeFs }) {
   const stamp = targetStamp(resolution);
-  if (records.get(file)?.stamp !== stamp) records.set(file, { stamp, outputs: new Set() });
+  if (records.get(file)?.stamp !== stamp) records.set(file, { stamp, outputs: new Map() });
   const { outputs } = records.get(file);
   const earlier = isUsable(fs) ? readManifest(file, fs) : undefined;
-  if (isStampedManifest(earlier) && earlier.stamp === stamp) for (const output of earlier.outputs) outputs.add(output);
+  if (isStampedManifest(earlier) && earlier.stamp === stamp) {
+    for (const output of earlier.outputs) if (!outputs.has(output)) outputs.set(output, true);
+  } else if (earlier) {
+    // Another process has since built here for another target or config, and
+    // may have replaced what this one wrote. What it has yet to write stays.
+    for (const [output, written] of outputs) if (written) outputs.delete(output);
+  }
   for (const output of other) outputs.delete(output);
   const own = new Set(compiled);
-  for (const output of own) outputs.add(output);
-  const listed = [...outputs].filter(output => own.has(output)
+  for (const output of own) outputs.set(output, false);
+  const listed = [...outputs.keys()].filter(output => own.has(output)
     || (isUsable(fs) && fs.existsSync(resolve(dirname(file), output))));
   return listed.length > 0 || own.size > 0 ? { stamp, outputs: listed } : {};
 }
@@ -65,7 +72,8 @@ export function settleOutputs(file, resolution, { fs = nodeFs } = {}) {
   if (record?.stamp !== stamp || !isUsable(fs)) return;
   const manifest = readManifest(file, fs);
   if (manifest?.tool !== 'build-gates' || manifest.schemaVersion !== 1 || targetStamp(manifest) !== stamp) return;
-  const outputs = [...record.outputs].filter(output => fs.existsSync(resolve(dirname(file), output))).sort();
+  const outputs = [...record.outputs.keys()].filter(output => fs.existsSync(resolve(dirname(file), output))).sort();
+  for (const output of outputs) record.outputs.set(output, true);
   if (outputs.length === 0 || JSON.stringify(outputs) === JSON.stringify(manifest.outputs)) return;
   fs.writeFileSync(file, serializeManifest({ ...manifest, stamp, outputs }));
 }
