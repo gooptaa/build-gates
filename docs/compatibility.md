@@ -708,6 +708,19 @@ both nesting rules with groups. `npm run test:consumer` (TypeScript 6) and
 `defineConfig`, and that a member that is not an environment, a group in a
 group, and a group named like an environment are type errors.
 
+## Recipes
+
+`npm run test:recipes` writes each code block of the
+[recipes guide](guide/recipes.md) that names its file into a consumer app, and
+builds it.
+
+| Case | Result |
+| --- | --- |
+| Webpack with `DefinePlugin` and `env()` from one variable | Both agree in dev, QA and production, and the other targets' code is gone. Without the variable the build fails with `BG001`. |
+| Vite with the target from `--mode` | The gated page, component, stylesheet and image are only in their targets' builds. A mode that is not an environment fails with `BG002`, and the build with the plugin removed fails to resolve the import. |
+| A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
+| `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
+
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)

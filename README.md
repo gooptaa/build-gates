@@ -124,6 +124,11 @@ CI tests the oldest and newest of each range; see the
 
 ## Guide
 
+- [When to use Build Gates](docs/guide/choosing.md): how it compares with
+  `DefinePlugin`, `import.meta.env` and runtime feature flags, and what to do if you
+  build once and promote.
+- [Recipes](docs/guide/recipes.md): moving from `DefinePlugin` or `import.meta.env`,
+  and gating a route, a component, a stylesheet and tests.
 - [Setup](docs/guide/setup.md): the config, choosing a target, each build
   tool, TypeScript, the `build-gates` CLI, and the build manifest.
 - [What Build Gates does to your code](docs/guide/semantics.md): the rules for
