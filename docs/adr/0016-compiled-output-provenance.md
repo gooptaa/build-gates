@@ -79,8 +79,10 @@ own target, and the library's manifest names the library's.
 one module writes the stamp in its manifest, as a new `stamp` field. A
 consuming build looks for a `build-gates.json` beside each module it
 bundles. It searches the module's directory and its parents, up to the
-nearest `package.json` and never above the project root, and caches the
-answer per directory. If it finds a manifest whose stamp differs from its
+nearest `package.json` with a `name`, and caches the answer per directory.
+A `package.json` without one, such as the `{ "type": "module" }` that marks
+`dist/esm`, belongs to the package above it, whose manifest may list the
+module (#130). If it finds a manifest whose stamp differs from its
 own, the build fails with a new `BG302`. The error names the module, the
 manifest's path, the manifest's target, and the build's target. The issue's
 repro already writes the library's manifest (`manifest: true`), so this alone
