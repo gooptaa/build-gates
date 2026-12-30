@@ -10,13 +10,13 @@ environment can release.
 | --- | --- | --- |
 | `0.1.0-alpha.N` | `alpha` | `npm install build-gates@alpha` |
 | `0.1.0-beta.N` | `beta` | `npm install build-gates@beta` |
-| `0.1.0-rc.N` | `rc` | `npm install build-gates@rc` |
-| `0.1.0` and later | `latest` | `npm install build-gates` |
+| `1.0.0-rc.N` | `rc` | `npm install build-gates@rc` |
+| `1.0.0` and later | `latest` | `npm install build-gates` |
 
 A version number can be published only once, ever.
 
 npm gave the first version, `0.1.0-alpha.0`, the `latest` tag, and a package
-must keep one. Releasing a prerelease does not move `latest`, so until `0.1.0`
+must keep one. Releasing a prerelease does not move `latest`, so until `1.0.0`
 a maintainer moves it to the newest beta after its verify job passes:
 `npm dist-tag add build-gates@<version> latest`. `npm view build-gates
 dist-tags` shows where each tag points.

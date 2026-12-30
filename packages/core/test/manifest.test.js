@@ -169,6 +169,11 @@ describe('provenance (ADR 0016)', () => {
     // compiled for it, comment or not, so a rebundle keeps the stamp.
     writeFileSync(manifestFile, serializeManifest(createManifest(resolution, { stamp, outputs: ['main.js'] })));
     assert.equal(createProvenanceCheck(resolution)(file, 'export {};'), 'own');
+    // A manifest from another release can have fields this one does not know,
+    // and can lack ones it does (docs/guide/stability.md).
+    const { compilerVersion: _version, environments: _environments, ...fewer } = createManifest(other, { stamp: targetStamp(other), outputs: ['main.js'] });
+    writeFileSync(manifestFile, JSON.stringify({ later: { nested: [1] }, ...fewer, another: 'field' }));
+    assert.equal(createProvenanceCheck(resolution)(file, 'export {};')?.code, 'BG302');
     writeFileSync(manifestFile, serializeManifest(createManifest(other, { stamp: targetStamp(other), outputs: ['main.js'] })));
     // A module the manifest does not list is not its output.
     assert.equal(fresh(join(lib, 'dist', 'other.js'), 'export {};'), undefined);

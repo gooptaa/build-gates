@@ -8,7 +8,7 @@ integration part of the contract: if the plugin is missing, the build fails
 instead of quietly shipping code that decides at run time.
 
 **Status:** beta. Install it with `npm install --save-dev build-gates@beta`;
-the API may change before 0.1.0. See the [changelog](CHANGELOG.md).
+the API may change before 1.0.0. See the [changelog](CHANGELOG.md).
 
 These docs describe the branch or tag you are viewing, and `main` can be ahead of
 the latest release. For the version you installed, follow the links on
@@ -131,6 +131,8 @@ CI tests the oldest and newest of each range; see the
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
 - [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
   it relies on your setup and other tools for, and what each check proves.
+- [Stability and support](docs/guide/stability.md): what a version number
+  promises, and how long Node and tool versions are supported.
 - [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
   never be true, in your editor.
 
