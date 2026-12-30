@@ -93,6 +93,11 @@ The checks also use these tools, at one version each:
 | Nx | 24.2.1 |
 | Turborepo | 2.11.17 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
+| Rsbuild | 2.3.10 |
+| Rslib | 1.1.4 |
+| Rolldown | 1.6.0 |
+| tsdown | 0.23.13 |
+| tsup | 9.0.0 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -720,6 +725,20 @@ builds it.
 | Vite with the target from `--mode` | The gated page, component, stylesheet and image are only in their targets' builds. A mode that is not an environment fails with `BG002`, and the build with the plugin removed fails to resolve the import. |
 | A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
 | `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
+
+## Tools that run a supported bundler
+
+`npm run test:tools` builds with the configs in the
+[setup guide](guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154). The
+versions are in `fixtures/consumer/tools/package.json`.
+
+| Case | Result |
+| --- | --- |
+| Rsbuild, Rslib, Rolldown, tsdown and tsup, for two environments | Each output has only its environment's code, in every format, and the manifest lists every file. No target fails with `BG001`. |
+| The same without the plugin, with `build-gates` as a dev dependency | Every build fails. |
+| Rslib, tsdown and tsup without the plugin, with `build-gates` as a peer dependency | **The build passes and leaves the import in.** It fails with `autoExternal: false`, `deps.alwaysBundle` and `noExternal`. The guide says so. |
+| Rslib with `bundle: false`, without the plugin | The build passes and leaves the import in. |
+| tsup without `minify` or `treeshake` | Both branches of `env() ? a : b` stay in the output. |
 
 ## Optimizer
 

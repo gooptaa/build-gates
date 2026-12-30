@@ -79,6 +79,20 @@ updates:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
 
+  # Build tools that run a supported bundler (issue #154). Each brings its own
+  # bundler version, so they stay out of the workspace.
+  - package-ecosystem: npm
+    directory: /fixtures/consumer/tools
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+    groups:
+      tools:
+        patterns: ['*']
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

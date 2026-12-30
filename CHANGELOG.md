@@ -9,6 +9,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Tested and documented: Rsbuild, Rslib, Rolldown, tsdown and tsup. See
+  [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154).
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).

@@ -1,0 +1,12 @@
+{
+  "name": "build-gates-tools-check",
+  "private": true,
+  "description": "The versions the tools consumer check installs: build tools that run a supported bundler. They stay out of the workspace, as each brings its own bundler version. Dependabot updates this file.",
+  "devDependencies": {
+    "@rsbuild/core": "2.3.10",
+    "@rslib/core": "1.1.4",
+    "rolldown": "1.6.0",
+    "tsdown": "0.23.13",
+    "tsup": "9.0.0"
+  }
+}
