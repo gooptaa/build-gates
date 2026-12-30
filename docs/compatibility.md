@@ -73,7 +73,7 @@ The checks also use these tools, at one version each:
 
 | Tool | Tested |
 | --- | --- |
-| TypeScript | 7.1.2 |
+| TypeScript | 6.0.3 |
 | TypeScript 7, in its own consumer check | 7.1.2 |
 | tslib | 2.9.1 |
 | `@babel/core` | 8.1.9 |
@@ -403,7 +403,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 ## ESLint plugin
 
 `npm run test:eslint` packs `build-gates`, installs it with ESLint (9.0.0 or
-10.16.0) and `@typescript-eslint/parser` 8.75.0 into a copy of
+10.17.0) and `@typescript-eslint/parser` 8.77.0 into a copy of
 [examples/eslint](../examples/eslint/README.md), and lints it (ADR 0012).
 
 | Case | Result |
