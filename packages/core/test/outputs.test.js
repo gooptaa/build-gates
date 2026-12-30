@@ -497,6 +497,15 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(readOutputs(file), ['a.js']);
   });
 
+  test('another process builds what a failed build here was to write: its record counts (#167)', () => {
+    const file = newManifest();
+    mkdirSync(dirname(file), { recursive: true });
+    generate(file, E3, ['lib.js']); // It fails before it writes anything.
+    write(file, E3, { stamp: targetStamp(E3), outputs: ['lib.js'] }, ['lib.js']);
+    build(file, E0, ['more.js']);
+    assert.deepEqual(accepts(file, 'lib.js'), [true, false]);
+  });
+
   test('objects for the same disk share their records', () => {
     const file = newManifest();
     const same = separate(path => path);

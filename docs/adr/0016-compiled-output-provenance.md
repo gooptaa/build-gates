@@ -271,6 +271,17 @@ for its own target.
   config, imports a Build Gates plugin, when another package depends on it
   or its Nx project is a library.
 
+- **A model checks sequences of builds (#167).** `packages/core/test/outputs-model.test.js`
+  generates sequences of builds by one or two processes, builds that overlap or
+  fail, callers that write a result, change it or don't write it, and other tools.
+  It tracks what each file really holds. A file compiled for another target must
+  never be accepted. A right file may be rejected only for a reason listed there by
+  name, such as two builds that wrote it at once. It found that a build could take
+  another process's manifest for its own unfinished one, when their records were
+  the same, and so lose that process's files. Such a manifest now adds the files
+  that this process lacks, or that changed since it recorded them. With that, 108,000
+  sequences had no wrong acceptance, including the kind that 3 in 15,000 had before.
+
 ## Alternatives considered
 
 - **The in-code stamp alone,** as issue #61 suggests. Rejected as the primary
