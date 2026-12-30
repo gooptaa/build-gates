@@ -39,8 +39,9 @@ example checks (`npm run test:webpack`, `npm run test:rspack`,
 `npm run test:rollup`, `npm run test:vite`, `npm run test:esbuild`), the contract checks (`npm run test:contract`),
 which run every build profile through the same cases, and the test runner
 checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
-(`npm run test:cli`), the TypeScript 7 and Rollup 5 checks
-(`npm run test:typescript7`, `npm run test:rollup5`),
+(`npm run test:cli`), the TypeScript 7, Rollup 5, and previous
+majors checks (`npm run test:typescript7`, `npm run test:rollup5`,
+`npm run test:previous`),
 the ESLint plugin check (`npm run test:eslint`), the pnpm, Module Federation,
 Nx, and Turborepo checks (`npm run test:pnpm`, `npm run test:federation`,
 `npm run test:nx`, `npm run test:turborepo`), the groups example check
@@ -102,7 +103,9 @@ does, which is a breaking change. TypeScript 7 is pinned in
 until the workspace can move to it (#38). Rollup 5 is pinned the same way in
 `fixtures/consumer/rollup5/package.json`: it requires Node 22.22.0, so the
 workspace stays on Rollup 4 while Build Gates supports older Node 22
-releases, and Dependabot does not propose Rollup 5 for the workspace.
+releases, and Dependabot does not propose Rollup 5 for the workspace. The
+newest Vite 7 and Jest 29, and the Babel 7 that Jest 29 needs, are pinned in
+`fixtures/consumer/previous/package.json`.
 
 The checks install nothing published less than a day earlier
 (`minimumReleaseAgeDays` in `fixtures/consumer/hosts.mjs`). If you pin a
