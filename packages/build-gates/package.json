@@ -55,6 +55,7 @@
     "webpack.d.ts",
     "webpack-loader.js",
     "zstd.js",
+    "webpack-library-loader.js",
     "vendor",
     "LICENSE",
     "README.md"

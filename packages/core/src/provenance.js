@@ -61,6 +61,15 @@ const isStampedManifest = value => value?.tool === 'build-gates' && value.schema
   && typeof value.stamp === 'string' && Array.isArray(value.outputs)
   && typeof value.target === 'string' && typeof value.configDigest === 'string';
 
+/** Whether `dir` holds a package.json that names a package, and not only a marker such as `{ "type": "module" }`. */
+function isPackageRoot(dir) {
+  try {
+    return typeof JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name === 'string';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A check for each module a build bundles. It returns undefined, `'own'` for
  * a module compiled for this build's target and config, by this build or by
@@ -68,14 +77,16 @@ const isStampedManifest = value => value?.tool === 'build-gates' && value.schema
  * a module compiled for another target or config. A build that bundles an
  * `'own'` module records its stamp, so that provenance survives a rebundle. A module is from another build when it carries
  * another stamp's comment, or when a `build-gates.json` in its directory or
- * an ancestor, up to the nearest package.json, lists it as an output and
- * records another stamp.
+ * an ancestor, up to the nearest package.json with a name, lists it as an
+ * output and records another stamp. One without a name, such as the
+ * `{ "type": "module" }` a package puts beside each format's files, does not
+ * end the search (#130).
  *
  * @param {{ target: string, configDigest: string }} resolution
  */
 export function createProvenanceCheck(resolution) {
   const own = targetStamp(resolution);
-  /** Each directory's manifest, or null; and whether it holds a package.json. */
+  /** Each directory's manifest, or null; and whether it is a package's root. */
   const directories = new Map();
 
   function directory(dir) {
@@ -91,7 +102,7 @@ export function createProvenanceCheck(resolution) {
           // Not a manifest Build Gates wrote.
         }
       }
-      entry = { manifest, isPackage: existsSync(join(dir, 'package.json')) };
+      entry = { manifest, isPackage: isPackageRoot(dir) };
       directories.set(dir, entry);
     }
     return entry;
@@ -115,7 +126,7 @@ export function createProvenanceCheck(resolution) {
    * @param {string} code its source as the host loaded it
    * @returns {undefined | 'own' | BuildGatesError}
    */
-  return function check(file, code) {
+  function check(file, code) {
     // The manifest first: it records the target and the config in clear, so
     // the error can say which differs. A comment holds only the digest.
     const manifest = fromManifest(file);
@@ -130,5 +141,40 @@ export function createProvenanceCheck(resolution) {
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
     return manifest || stamps.length > 0 ? 'own' : undefined;
+  }
+
+  /** The stamp that the manifest which lists this module as an output records now, if there is one. */
+  check.recordedStamp = file => fromManifest(file)?.value.stamp;
+
+  /**
+   * BG302 for a module a host restored from its cache although the library
+   * has been compiled again since it was read (issue #133), so the manifest
+   * on disk does not describe its code. Undefined for any other module.
+   *
+   * @param {string} file the module's absolute path
+   * @param {string} code its source as the host has it
+   * @param {{ readStamp?: string, unchanged: boolean }} module the recorded
+   *   stamp when the module was read, and whether no loader changed its code
+   */
+  check.outdated = (file, code, { readStamp, unchanged }) => {
+    // One recorded for another target fails the check itself.
+    if (check.recordedStamp(file) !== own) return undefined;
+    const outdated = readStamp !== undefined ? readStamp !== own
+      // Read before the library had a manifest: compare the code itself.
+      : unchanged && withoutMark(code) !== withoutMark(readText(file));
+    return outdated ? new BuildGatesError(codes.MISMATCHED_OUTPUT,
+      'the build restored this module from its cache, from before the library was compiled again for ' +
+      `${quoteName(resolution.target)}, so its code can be for another target. Delete the build cache, or restart ` +
+      'the watch, and build again.', { file }) : undefined;
   };
+  return check;
+}
+
+const withoutMark = text => text?.replace(/^\uFEFF/, '');
+function readText(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
 }

@@ -63,7 +63,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.3 with webpack-cli 7.3.4 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
-| Vite | `^8.0.0` | 8.0.0, 8.4.4 |
+| Vite | `^8.0.0` | 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
@@ -83,7 +83,7 @@ The checks also use these tools, at one version each:
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
-| `@typescript-eslint/parser` | 8.75.0 |
+| `@typescript-eslint/parser` | 8.77.0 |
 | Playwright | 1.66.1 |
 | pnpm | 12.31.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
@@ -403,7 +403,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 ## ESLint plugin
 
 `npm run test:eslint` packs `build-gates`, installs it with ESLint (9.0.0 or
-10.16.0) and `@typescript-eslint/parser` 8.75.0 into a copy of
+10.17.0) and `@typescript-eslint/parser` 8.77.0 into a copy of
 [examples/eslint](../examples/eslint/README.md), and lints it (ADR 0012).
 
 | Case | Result |
@@ -459,9 +459,11 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 
 **Compiled for another target (ADR 0016).** A library compiled for E2 by the
 esbuild plugin, unminified, is bundled by each host's JavaScript entry in
-four forms: beside its `build-gates.json`, without it, so only its stamp
+five forms: beside its `build-gates.json`, without it, so only its stamp
 comment records the target, beside its manifest without the comment, as a
-minifier leaves it, and installed as a package under `node_modules`.
+minifier leaves it, that form in a directory below the manifest with a
+`{ "type": "module" }` `package.json` (#130), and installed as a package under
+`node_modules`.
 For each, an E3 build fails with `BG302`: from the manifest, naming `"E2"`
 and the manifest's path, or from the comment. An E2 build passes and runs
 the library, and its manifest records the stamp although the build compiled
@@ -473,6 +475,15 @@ with `ssr.noExternal`; an external dependency is never checked. Webpack,
 Rspack, Rollup, and Vite also build the library with a later step that
 removes the stamp comments, and the manifest still records the stamp; and a
 module whose string holds the comment's text builds and runs on every host.
+
+**A library compiled again (#133).** `npm run test:webpack` and
+`npm run test:rspack` bundle a minified library in `node_modules` that was
+compiled for E2, then compile it for E3 with the same version and build the
+E3 app again: with the cache of a build that failed with `BG302`, with that of
+a build that passed because the library had no manifest, and in one watch
+session. Each fails with `BG302` or reads the library again, and never runs
+the E2 code. With the cache deleted, the build passes. With the detection
+removed, both hosts ship the E2 code after the failed build.
 
 Findings from adding these profiles:
 
