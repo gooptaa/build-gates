@@ -14,6 +14,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   compiled for the old one, `build-gates test` could not start `npm` or a package's
   command, and some paths in `--format json` had backslashes. `build-gates` now
   depends on `cross-spawn`.
+- A watcher whose files are written by its caller, as with tsup, no longer hides
+  that something else has since built one of them for another target. An app could
+  bundle that file until the watcher ended (#179).
+- A file that another process replaced with one without gates no longer fails with
+  `BG302` after this process builds again, unless its caller writes the files (#180).
 - `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
   versioned JSON document on stdout, and `--format github`, annotations on the pull
   request. See [Build Gates in CI](docs/guide/ci.md) (#149).

@@ -19,16 +19,21 @@ import { manifestRecords, targetStamp } from './provenance.js';
  * - `names`: each output, with what it was compiled for (`identities`: none
  *   for a file without compiled code, and several when builds for different
  *   targets wrote it at the same time, so that nothing tells which one is
- *   there) and when that was recorded (`at`). A name is added once it is
- *   written, so a build that fails adds none.
+ *   there), when that was recorded (`at`), and which version of the file it
+ *   describes (`version`). A name is added once it is written, so a build that
+ *   fails adds none.
  * - `promised`: the outputs of builds that leave the writing to their caller
  *   (issue #165), by the result's manifest. A rebuild supersedes its build's
  *   earlier result, which its caller can still write. Each output has the
  *   version of the file from before, which tells whether the caller has
  *   written it: a build only for its result, as in a test, writes nothing.
- * - `seen`: the manifest's text when `names` last took it into account.
+ *   `promised` on an output is when that was.
+ * - `seen`: the manifest's text, and the version of its file, when `names` last
+ *   took it into account. Another process can write the same text again after it
+ *   replaced an output.
  * - `pending`: the records of manifests generated here that have not settled.
- *   `names` can be newer than these, so finding one on disk adds nothing.
+ *   `names` can be newer than these, so finding one on disk adds nothing. Those
+ *   of a promise are its `pending`, until its caller has written its outputs.
  */
 const onDisk = new Map();
 /** The same for each other file system, such as an in-memory one a host writes to. */
@@ -102,20 +107,27 @@ const recordsKey = manifest => JSON.stringify([targetStamp(manifest),
  */
 function adopt(state, text, file, fs) {
   const adopted = new Set();
-  if (text === undefined || text === state.seen) return adopted;
+  const version = versionOf(file, fs);
+  if (text === undefined || (text === state.seen?.text && version === state.seen.version)) return adopted;
   const manifest = parse(text);
-  if (!isManifest(manifest) || state.pending.has(recordsKey(manifest))) return adopted;
+  if (!isManifest(manifest)) return adopted;
+  const key = recordsKey(manifest);
+  if ([state, ...state.promised.values()].some(({ pending }) => pending.has(key))) return adopted;
   // Another process that built for another target may have replaced any of
-  // this one's outputs. One that built for the same target keeps them.
+  // this one's outputs. One that built for the same target keeps them, except
+  // a file it replaced without compiled code, which it doesn't list (issue
+  // #180). A file it doesn't list and didn't touch can be one it didn't see.
   const stamp = targetStamp(manifest);
-  for (const [name, { identities }] of state.names) {
-    if (identities.some(identity => identity.stamp !== stamp)) state.names.delete(name);
+  const listed = new Set(manifestRecords(manifest).flatMap(({ outputs }) => outputs));
+  for (const [name, { identities, version }] of state.names) {
+    const replaced = !listed.has(name) && version !== undefined && versionOf(pathOf(file, name), fs) !== version;
+    if (replaced || identities.some(identity => identity.stamp !== stamp)) state.names.delete(name);
   }
   const at = nextOrder();
   for (const { outputs, ...identity } of manifestRecords(manifest)) {
     for (const name of outputs) {
       const others = adopted.has(name) ? state.names.get(name).identities : [];
-      state.names.set(name, { identities: union(others, identity), at });
+      state.names.set(name, { identities: union(others, identity), at, version: versionOf(pathOf(file, name), fs) });
       adopted.add(name);
     }
   }
@@ -127,7 +139,7 @@ function adopt(state, text, file, fs) {
     if (now !== undefined && entry.digest !== undefined && entry.digest === digestOf(fs.readFileSync(pathOf(file, entry.name)))) continue;
     Object.assign(entry, { before: now, began: nextOrder() });
   }
-  state.seen = text;
+  state.seen = { text, version };
   return adopted;
 }
 
@@ -185,7 +197,7 @@ function writtenPromises(state, file, fs) {
  */
 function identitiesOf(entries, { file, fs, recorded }) {
   const claimed = union(...entries.map(({ identities }) => identities));
-  const overlaps = recorded && entries.some(({ began }) => recorded.at > began);
+  const overlaps = recorded && entries.some(({ promised }) => recorded.at > promised);
   if (claimed.length + entries.filter(({ identities }) => identities.length === 0).length < 2 && !overlaps) return claimed;
   const digest = digestOf(fs.readFileSync(pathOf(file, entries[0].name)));
   const match = entries.findLast(entry => entry.digest === digest);
@@ -206,14 +218,21 @@ function present(state, file, fs) {
   return names;
 }
 
-/** Add a build's promise. What earlier ones promised and wrote is in the past now, so this one replaces it. */
+/** Add a build's promise. What earlier ones promised and wrote is in the past now, so record it first. */
 function addPromise(state, file, fs, ours, { build, manifest, contents }) {
   for (const [name, entries] of writtenPromises(state, file, fs)) {
-    // Several builds that promised one name can still be writing it.
-    if (entries.length > 1) continue;
     const identities = identitiesOf(entries, { file, fs, recorded: state.names.get(name) });
-    state.names.set(name, { identities, at: nextOrder() });
-    for (const promised of state.promised.values()) promised.names = promised.names.filter(entry => entry !== entries[0]);
+    const version = versionOf(pathOf(file, name), fs);
+    state.names.set(name, { identities, at: nextOrder(), version });
+    // Several builds that promised one name can still be writing it.
+    if (entries.length > 1) {
+      for (const entry of entries) entry.before = version;
+      continue;
+    }
+    for (const [key, promised] of state.promised) {
+      promised.names = promised.names.filter(entry => entry !== entries[0]);
+      if (promised.names.length === 0) state.promised.delete(key);
+    }
   }
   // Keep what the build's earlier results promised, as the caller may still
   // write them, except what this one promises again for the same target.
@@ -228,8 +247,9 @@ function addPromise(state, file, fs, ours, { build, manifest, contents }) {
   state.promised.set(manifest, {
     build,
     manifest,
+    pending: new Set(),
     names: ours.map(([name, identities]) => ({
-      name, identities, began: nextOrder(), before: versionOf(pathOf(file, name), fs),
+      name, identities, promised: nextOrder(), began: nextOrder(), before: versionOf(pathOf(file, name), fs),
       digest: contents?.has(name) ? digestOf(contents.get(name)) : undefined,
     })),
   });
@@ -302,14 +322,17 @@ export function combineOutputs(file, resolution, { compiled, other = [], fs = no
   if (promise && !registered.has(promise.manifest)) addPromise(state, file, fs, ours, promise);
   const names = present(state, file, fs);
   // Other callers may be about to write theirs, at the same time as this one.
+  // Or they never will, or have and something else has replaced the file, so
+  // keep what is recorded as well (issue #179).
   if (promise) {
     for (const { names: promised, superseded } of state.promised.values()) {
-      if (!superseded) for (const { name, identities } of promised) names.set(name, identities);
+      if (!superseded) for (const { name, identities } of promised) names.set(name, union(names.get(name) ?? [], identities));
     }
   }
   for (const [name, identities] of ours) names.set(name, identities);
   const records = recordsOf(names, own);
-  state.pending.add(recordsKey({ tool: 'build-gates', schemaVersion: 1, ...own, stamp: undefined, ...records }));
+  // Nothing for a result read again after its outputs were written.
+  (promise ? state.promised.get(promise.manifest) : state)?.pending.add(recordsKey({ tool: 'build-gates', schemaVersion: 1, ...own, stamp: undefined, ...records }));
   return records;
 }
 
@@ -358,12 +381,12 @@ export function settleOutputs(file, source, { compiled, other = [], began = next
       match = promises.findLast(entry => entry.digest === digest);
     }
     for (const entry of promises) if (entry.began > began) overlaps.push(entry.identities);
-    state.names.set(name, { identities: match?.identities ?? union(...overlaps, identities), at: nextOrder() });
+    state.names.set(name, { identities: match?.identities ?? union(...overlaps, identities), at: nextOrder(), version: now });
     // A caller that writes its file from here on replaces this build's.
     for (const entry of promises) Object.assign(entry, { before: now, began: nextOrder() });
   }
   const last = current !== undefined && targetStamp(current) !== targetStamp(own) ? current : own;
   const settled = withRecords(last, present(state, file, fs));
   if (settled !== text) fs.writeFileSync(file, settled);
-  state.seen = settled;
+  state.seen = { text: settled, version: versionOf(file, fs) };
 }
