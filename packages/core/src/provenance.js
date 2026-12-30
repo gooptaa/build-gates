@@ -56,10 +56,21 @@ export function stampsIn(code) {
   return [...code.matchAll(onItsOwnLine)].map(match => match[1]);
 }
 
-/** Whether a parsed manifest records compiled outputs with a stamp. */
-export const isStampedManifest = value => value?.tool === 'build-gates' && value.schemaVersion === 1
-  && typeof value.stamp === 'string' && Array.isArray(value.outputs)
+const isRecord = value => typeof value?.stamp === 'string' && Array.isArray(value.outputs)
   && typeof value.target === 'string' && typeof value.configDigest === 'string';
+
+/**
+ * What a parsed manifest records about compiled outputs: one entry for its own
+ * target, if its build compiled a module, and one for each other target or
+ * config whose outputs an earlier build left in the directory (issue #164).
+ *
+ * @returns {{ target: string, configDigest: string, stamp: string, outputs: string[] }[]}
+ */
+export function manifestRecords(value) {
+  if (value?.tool !== 'build-gates' || value.schemaVersion !== 1) return [];
+  return [value, ...(Array.isArray(value.others) ? value.others : [])].filter(isRecord)
+    .map(({ target, configDigest, stamp, outputs }) => ({ target, configDigest, stamp, outputs }));
+}
 
 /** Whether `dir` holds a package.json that names a package, and not only a marker such as `{ "type": "module" }`. */
 function isPackageRoot(dir) {
@@ -86,7 +97,7 @@ function isPackageRoot(dir) {
  */
 export function createProvenanceCheck(resolution) {
   const own = targetStamp(resolution);
-  /** Each directory's manifest, or null; and whether it is a package's root. */
+  /** What each directory's manifest records of each output, or null; and whether it is a package's root. */
   const directories = new Map();
 
   function directory(dir) {
@@ -96,8 +107,15 @@ export function createProvenanceCheck(resolution) {
       const file = join(dir, DEFAULT_MANIFEST_FILE);
       if (existsSync(file)) {
         try {
-          const value = JSON.parse(readFileSync(file, 'utf8'));
-          if (isStampedManifest(value)) manifest = { file, value, outputs: new Set(value.outputs) };
+          const records = manifestRecords(JSON.parse(readFileSync(file, 'utf8')));
+          manifest = new Map();
+          for (const record of records) {
+            for (const output of record.outputs) {
+              // Recorded for two targets when builds for both wrote it at the
+              // same time: the one that is not this build's makes it fail.
+              if (!manifest.has(output) || record.stamp !== own) manifest.set(output, { file, ...record });
+            }
+          }
         } catch {
           // Not a manifest Build Gates wrote.
         }
@@ -111,7 +129,8 @@ export function createProvenanceCheck(resolution) {
   function fromManifest(file) {
     for (let dir = dirname(file); ; dir = dirname(dir)) {
       const { manifest, isPackage } = directory(dir);
-      if (manifest && manifest.outputs.has(relative(dir, file).split(sep).join('/'))) return manifest;
+      const record = manifest?.get(relative(dir, file).split(sep).join('/'));
+      if (record) return record;
       if (isPackage || dirname(dir) === dir) return undefined;
     }
   }
@@ -129,22 +148,22 @@ export function createProvenanceCheck(resolution) {
   function check(file, code) {
     // The manifest first: it records the target and the config in clear, so
     // the error can say which differs. A comment holds only the digest.
-    const manifest = fromManifest(file);
-    if (manifest && manifest.value.stamp !== own) {
-      const { target, configDigest } = manifest.value;
+    const record = fromManifest(file);
+    if (record && record.stamp !== own) {
+      const { target, configDigest } = record;
       const detail = target !== resolution.target
         ? `for ${quoteName(target)}`
         : `for ${quoteName(target)} under another config (${configDigest}, not ${resolution.configDigest})`;
-      return mismatch(file, `${detail}, as ${manifest.file} records`);
+      return mismatch(file, `${detail}, as ${record.file} records`);
     }
     const stamps = stampsIn(code);
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
-    return manifest || stamps.length > 0 ? 'own' : undefined;
+    return record || stamps.length > 0 ? 'own' : undefined;
   }
 
   /** The stamp that the manifest which lists this module as an output records now, if there is one. */
-  check.recordedStamp = file => fromManifest(file)?.value.stamp;
+  check.recordedStamp = file => fromManifest(file)?.stamp;
 
   /**
    * BG302 for a module a host restored from its cache although the library

@@ -437,7 +437,8 @@ async function verifyProvenance(host) {
 
   // Two builds of the library into one directory, as one per format, share a
   // manifest that lists both outputs, so a later build finds either one after
-  // a minifier removed the comments (#129). Another target's build replaces it.
+  // a minifier removed the comments (#129). Another target's build names itself
+  // and keeps the record of the files it leaves there (#164).
   {
     const outDir = join(root, 'lib', `shared-${host}`);
     const buildLibrary = (fileName, target = 'E2', options = {}) => hosts[host]({
@@ -445,6 +446,8 @@ async function verifyProvenance(host) {
       entry: 'lib/src/effect.js', target, adapter: true, readable: true, fileName, outDir, emptyOutDir: false,
     });
     const listed = async () => JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8')).outputs;
+    const others = async () => (JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8')).others ?? [])
+      .map(({ target, outputs: names }) => [target, names]);
     const first = await buildLibrary('first.js');
     await buildLibrary('second.js');
     assert.deepEqual(await listed(), ['first.js', 'second.js'], `${host}: outputs of two builds into one directory`);
@@ -456,7 +459,11 @@ async function verifyProvenance(host) {
       `${host}: the first of two outputs compiled for E2 in an E3 build`);
     assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target');
     await buildLibrary('second.js', 'E3');
-    assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after a build for another target`);
+    assert.deepEqual([await listed(), await others()], [['second.js'], [['E2', ['first.js']]]], `${host}: outputs after a build for another target`);
+    await assert.rejects(build(entry, 'E3'),
+      error => /\[BG302\]/.test(String(error?.message ?? error)) && /"E2", as /.test(String(error?.message ?? error)),
+      `${host}: an output for E2 that an E3 build left in its directory, in an E3 build`);
+    assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target');
     // An asset that replaces an output an earlier build compiled is not
     // listed, although its build compiled another one. Vite's SSR builds
     // write no assets.
@@ -517,7 +524,7 @@ try {
   await prepareLibrary();
   for (const host of Object.keys(hosts).filter(name => !only || only.startsWith(name))) {
     await verifyProvenance(host);
-    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, a rebundle kept the stamp, and two builds into one directory recorded both outputs`);
+    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, a rebundle kept the stamp, and two builds into one directory recorded both outputs, for one target or two`);
   }
 } finally {
   process.chdir(cwd);
