@@ -79,7 +79,7 @@ The checks also use these tools, at one version each:
 | `@babel/core` | 8.1.9 |
 | `@babel/preset-env` | 8.1.5 |
 | `@babel/preset-typescript` | 8.1.8 |
-| `@swc/core` | 1.16.31 |
+| `@swc/core` | 1.16.32 |
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
