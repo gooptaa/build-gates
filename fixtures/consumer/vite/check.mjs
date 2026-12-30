@@ -7,16 +7,19 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { build as viteBuild, createLogger, createServer } from 'vite';
-
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
   prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
 } from '../support.mjs';
+import { importHost, isOverridden, spec } from '../hosts.mjs';
 
 const require = createRequire(import.meta.url);
-const cli = join(require.resolve('vite/package.json'), '../bin/vite.js');
+/** The Vite the check drives: the workspace's, or one installed in the consumer. */
+let cli;
+let viteBuild;
+let createLogger;
+let createServer;
 const baseEnv = cleanEnv();
 const root = await createRoot('vite');
 const run = runIn(root, baseEnv);
@@ -62,7 +65,10 @@ async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite',
     files: ['src', 'index.html', 'build-gates.config.js', 'vite.config.js'],
+    packages: isOverridden('vite') ? [spec('vite')] : [],
   });
+  cli = join(isOverridden('vite') ? join(root, 'node_modules/vite') : join(require.resolve('vite/package.json'), '..'), 'bin/vite.js');
+  ({ build: viteBuild, createLogger, createServer } = await importHost('vite', root));
   const variant = (name, plugins) => writeFile(join(root, name), [
     "import { buildGates } from 'build-gates/vite';",
     "import config from './vite.config.js';",

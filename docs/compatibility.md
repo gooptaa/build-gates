@@ -63,10 +63,10 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.3 with webpack-cli 7.3.4 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
-| Vite | `^8.0.0` | 8.0.0, 8.4.6 |
+| Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0, 7.3.8, 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
-| Jest | `^30.2.0` | 30.2.0, 30.5.2 |
+| Jest | `^29.0.0 \|\| ^30.2.0` | 29.0.0, 29.7.0 with Babel 7.29.21; 30.2.0, 30.5.2 |
 | ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.17.0 |
 
 The checks also use these tools, at one version each:
@@ -81,6 +81,7 @@ The checks also use these tools, at one version each:
 | `@babel/preset-typescript` | 8.1.8 |
 | `@swc/core` | 1.16.32 |
 | `@swc/jest` | 0.2.39 |
+| `ts-jest` | 29.4.16 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.77.0 |
@@ -374,7 +375,12 @@ With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
 `babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
 plugins only enable parser syntax, and every profile above passes with them.
 
-Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, and coverage are
+`ts-jest` (#166) runs the same cases as `babel-jest` and `@swc/jest`, in
+CommonJS and ESM, with `isolatedModules`. It does not chain the source map it is
+given, so a stack trace names the source's line and the compiled code's column.
+Without `isolatedModules`, a test file that calls `env()` fails to load.
+
+Watch mode, Babel 7 with Jest 30, the `jsdom` environment, and coverage are
 not tested.
 
 ## esbuild adapter
@@ -557,6 +563,28 @@ version in `fixtures/consumer/typescript7/package.json`.
 
 Before this check, `doctor` crashed with a `TypeError` in a project with
 TypeScript 7.
+
+### Vite 7 and Jest 29
+
+The workspace and both host sets have Vite 8 and Jest 30. `npm run test:previous`
+(#153) installs the previous majors into the consumers of the existing checks
+and runs those checks unchanged: the newest releases, in
+`fixtures/consumer/previous/package.json`, with the newest host set, and the
+oldest, 7.0.0 and 29.0.0, with the oldest set.
+
+| Check | With |
+| --- | --- |
+| The Vite check: builds, workers, the dev server, watch, source maps, and the builds with the plugin missing or skipped | Vite 7 |
+| The Vitest check | Vitest 5 on Vite 7 |
+| The contract's four Vite profiles and the library cases | Vite 7 |
+| The Jest check, with `babel-jest`, `@swc/jest` and `ts-jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
+
+No plugin code changed for either. Without the plugin, Vite 7 can word the
+failure as `No known conditions for "./compile-time" specifier in "build-gates"
+package`. npm installs `build-gates` beside Vite 7.0.0 and 7.3.8, which bring
+their own older esbuild, without `--legacy-peer-deps`. The optimizer, groups,
+browser and framework checks run with Vite 8 only, and the package manager
+checks don't include these majors.
 
 ### Rollup 5
 

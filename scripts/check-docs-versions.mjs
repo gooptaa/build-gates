@@ -1,8 +1,8 @@
 // Fail when the tested versions in docs/compatibility.md differ from the
 // versions the checks install: the root package.json devDependencies (the
 // newest hosts and every other tool), fixtures/consumer/hosts.json (the
-// oldest hosts), and the TypeScript 7 and Rollup 5 checks' own package.json
-// files. Also fail when an example's package.json pins a version other than
+// oldest hosts), and the TypeScript 7, Rollup 5 and previous majors checks' own
+// package.json files. Also fail when an example's package.json pins a version other than
 // the root's, so the examples users copy name what was tested, and when the
 // READMEs or the setup guide state supported versions other than the peer
 // ranges and engines.
@@ -21,7 +21,8 @@ const fix = process.argv.includes('--fix');
 const url = path => new URL(`../${path}`, import.meta.url);
 const read = async path => readFile(url(path), 'utf8');
 const { devDependencies: newest } = JSON.parse(await read('package.json'));
-const { oldest } = JSON.parse(await read('fixtures/consumer/hosts.json'));
+const { oldest, oldestPrevious } = JSON.parse(await read('fixtures/consumer/hosts.json'));
+const { devDependencies: previous } = JSON.parse(await read('fixtures/consumer/previous/package.json'));
 const { devDependencies: typescript7 } = JSON.parse(await read('fixtures/consumer/typescript7/package.json'));
 const rollup5 = JSON.parse(await read('fixtures/consumer/rollup5/package.json'));
 const docPath = 'docs/compatibility.md';
@@ -40,16 +41,17 @@ function table(header) {
 }
 
 const both = name => [...new Set([oldest[name], newest[name]])].join(', ');
+const withPrevious = name => `${oldestPrevious[name]}, ${previous[name]}, ${both(name)}`;
 const hosts = {
   Webpack: `${oldest.webpack} with webpack-cli ${oldest['webpack-cli']}; ${newest.webpack} with webpack-cli ${newest['webpack-cli']}`,
   Rspack: `${oldest['@rspack/core']} with @rspack/cli ${oldest['@rspack/cli']}; ${newest['@rspack/core']} with @rspack/cli ${newest['@rspack/cli']}`,
   Rollup: `${oldest.rollup} with @rollup/plugin-node-resolve ${oldest['@rollup/plugin-node-resolve']}; ` +
     `${newest.rollup} with ${newest['@rollup/plugin-node-resolve']}; ` +
     `${rollup5.devDependencies.rollup} with ${newest['@rollup/plugin-node-resolve']}, on Node ${rollup5.engines.node.replace(/^>=/, '')} and later`,
-  Vite: both('vite'),
+  Vite: withPrevious('vite'),
   Vitest: both('vitest'),
   esbuild: both('esbuild'),
-  Jest: both('jest'),
+  Jest: `${oldestPrevious.jest}, ${previous.jest} with Babel ${previous['@babel/core']}; ${both('jest')}`,
   ESLint: both('eslint'),
 };
 const tools = {
@@ -62,6 +64,7 @@ const tools = {
   '`@babel/preset-typescript`': ['@babel/preset-typescript'],
   '`@swc/core`': ['@swc/core'],
   '`@swc/jest`': ['@swc/jest'],
+  '`ts-jest`': ['ts-jest'],
   '`ts-loader`': ['ts-loader'],
   '`@rollup/plugin-typescript`': ['@rollup/plugin-typescript'],
   '`@typescript-eslint/parser`': ['@typescript-eslint/parser'],

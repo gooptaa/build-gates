@@ -13,13 +13,13 @@ import typescript from '@rollup/plugin-typescript';
 import { rspack } from '@rspack/core';
 import * as esbuild from 'esbuild';
 import { rollup } from 'rollup';
-import { build as viteBuild } from 'vite';
 import webpack from 'webpack';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
   resolutionError, runIn, verifyMapping,
 } from '../support.mjs';
+import { importHost, isOverridden, spec } from '../hosts.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -32,6 +32,7 @@ const languages = ['js', 'jsx', 'ts', 'tsx'];
 // Builds with the adapter write this manifest into their output directory.
 const manifest = { fileName: 'meta/build-gates.json', sourceRevision: 'contract-rev' };
 let plugins;
+let viteBuild;
 let outputs = 0;
 let cli;
 /** `build-gates report` output for each target, with the same source revision. */
@@ -40,7 +41,9 @@ const reports = {};
 async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite', files: ['build-gates.config.js'],
+    packages: isOverridden('vite') ? [spec('vite')] : [],
   });
+  ({ build: viteBuild } = await importHost('vite', root));
   await cp(join(here, 'src'), join(root, 'src'), { recursive: true });
   await cp(join(here, 'tsconfig.json'), join(root, 'tsconfig.json'));
   // A later step that removes comments, as ts-loader with removeComments or
