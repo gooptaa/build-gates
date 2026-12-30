@@ -721,6 +721,13 @@ builds it.
 | A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
 | `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
 
+## Missing plugin messages
+
+`npm run test:missing` runs Webpack, Rspack, Rollup, Vite (a browser and a server
+build), Vitest, esbuild, Jest and Node.js on an app without the plugin. Every one
+fails, on the newest and the oldest hosts, with the message that the
+[errors guide](guide/errors.md#missing-integration) quotes (#146).
+
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)

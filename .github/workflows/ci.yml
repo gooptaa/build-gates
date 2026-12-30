@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - release core consumer cli docs eslint groups recipes optimizer typescript7 previous
+          - release core consumer cli docs eslint groups missing recipes optimizer typescript7 previous
           - webpack rspack federation contract pnpm yarn-pnp
           - rollup rollup5 vite esbuild vitest jest bun nx turborepo
     steps:
