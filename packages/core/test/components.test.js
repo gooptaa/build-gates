@@ -20,6 +20,22 @@ describe('component files', () => {
     assert.ok(uses('A.mdx', `# Title\n\n${use.split('\n')[0]}\n\n{env('E3') && <p/>}`));
   });
 
+  test('finds a script after other markup', () => {
+    const script = `<script setup>\n${use}\n</script\t\n>`;
+    for (const before of ['<Title />', '<Title>a</Title>', '<textarea />', '<textarea><script></textarea>', '<!-- <script> -->', '<p title="<script>">a < b</p>', '<style>a { }</style>']) {
+      assert.ok(uses('A.vue', `<template>${before}</template>\n${script}`), before);
+    }
+    assert.ok(uses('A.mdx', `\`\`\`\`md\n\`\`\`js\nx\n\`\`\`\n\`\`\`\`\n\n${use.split('\n')[0]}`));
+  });
+
+  test('reads a large file with repeated openers in linear time', () => {
+    const started = performance.now();
+    for (const [file, text] of [['A.vue', '<!--'], ['A.vue', '<script '], ['A.vue', '<script>'], ['A.mdx', '\n```'], ['A.astro', '\n---']]) {
+      uses(file, text.repeat(200_000));
+    }
+    assert.ok(performance.now() - started < 5000);
+  });
+
   test('ignores a mention that is not an import', () => {
     assert.ok(!uses('A.vue', '<script setup>\n// See build-gates/compile-time.\n</script>\n<p>build-gates/compile-time</p>'));
     assert.ok(!uses('A.vue', `<!-- <script>\n${use}\n</script> -->\n<script setup>\nlet x;\n</script>`));

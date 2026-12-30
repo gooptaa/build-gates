@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 
 import { referencesCompileTime, supportedExtensions } from './compile.js';
+import { inlineScripts } from './html.js';
 
 /**
  * Component files that hold modules Build Gates does not compile. A build
@@ -9,17 +10,41 @@ import { referencesCompileTime, supportedExtensions } from './compile.js';
  */
 export const componentExtensions = Object.freeze(['.vue', '.svelte', '.astro', '.mdx']);
 
+/** The blocks of an MDX document that start with import or export, outside code fences. */
+function mdxModules(source) {
+  const blocks = [];
+  let fence;
+  let block;
+  for (const line of source.split(/\r?\n/)) {
+    const text = line.trim();
+    const marker = /^(?:`{3,}|~{3,})/.exec(text)?.[0];
+    if (fence) {
+      if (marker?.startsWith(fence) && marker === text) fence = undefined;
+    } else if (marker) {
+      fence = marker;
+      block = undefined;
+    } else if (text === '') {
+      block = undefined;
+    } else if (block) {
+      block.push(line);
+    } else if (/^(?:import|export)\b/.test(line)) {
+      block = [line];
+      blocks.push(block);
+    }
+  }
+  return blocks.map(lines => lines.join('\n'));
+}
+
 /** The JavaScript or TypeScript a component file holds, leaving out its markup and prose. */
 function scriptsOf(source, extension) {
-  if (extension === '.mdx') {
-    // import and export statements start a line, outside code fences.
-    return source.replace(/^([ \t]*)(`{3,}|~{3,})[^]*?^[ \t]*\2[^\n]*$/gm, '')
-      .split(/\r?\n[ \t]*\r?\n/).filter(block => /^(?:import|export)\b/.test(block.trimStart()));
+  if (extension === '.mdx') return mdxModules(source);
+  // Astro's frontmatter: the lines between the first two that are `---`.
+  if (extension === '.astro' && /^\s*---\s*?\n/.test(source)) {
+    const start = source.indexOf('---') + 3;
+    const end = source.indexOf('\n---', start);
+    if (end >= 0) return [source.slice(start, end), ...inlineScripts(source.slice(end + 4), { components: true })];
   }
-  const scripts = [...source.replace(/<!--[^]*?-->/g, '').matchAll(/<script\b(?:"[^"]*"|'[^']*'|[^>"'])*>([^]*?)<\/script\s*>/gi)]
-    .map(match => match[1]);
-  const frontmatter = extension === '.astro' && /^\s*---\r?\n([^]*?)\r?\n---/.exec(source);
-  return frontmatter ? [frontmatter[1], ...scripts] : scripts;
+  return inlineScripts(source, { components: true });
 }
 
 /** Whether a component file imports the compile-time module, which fails its build. */
