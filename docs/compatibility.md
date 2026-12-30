@@ -73,7 +73,7 @@ The checks also use these tools, at one version each:
 
 | Tool | Tested |
 | --- | --- |
-| TypeScript | 6.0.3 |
+| TypeScript | 7.1.2 |
 | TypeScript 7, in its own consumer check | 7.1.2 |
 | tslib | 2.9.1 |
 | `@babel/core` | 8.1.9 |
