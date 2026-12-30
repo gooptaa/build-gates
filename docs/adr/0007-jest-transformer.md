@@ -66,7 +66,8 @@ calls its `createTransformer` when it has one.
   reports that clearly.
 - `ts-jest` needs `isolatedModules` (#166): its type checker reads a file it has
   not seen from disk, not the code it is given.
-- Babel 7, and Jest versions other than 30.5.2 are not yet tested.
+- Babel 7 is tested with Jest 29 only. [ADR 0010](0010-supported-versions.md) has
+  the tested Jest versions.
 
 See the [compatibility record](../compatibility.md#jest) and the
 [example](../../examples/jest/README.md).
