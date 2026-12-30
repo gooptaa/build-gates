@@ -8,7 +8,8 @@ try {
   await import('./cli.js');
 } catch (error) {
   const hint = unsupportedNodeHint();
-  if (hint === undefined) throw error;
-  console.error(`build-gates: ${error.message}\n${hint}`);
-  process.exitCode = 1;
+  if (hint === undefined) console.error(error);
+  else console.error(`build-gates: ${error.message}\n${hint}`);
+  // Not 1, which means that a check found a problem.
+  process.exitCode = 2;
 }

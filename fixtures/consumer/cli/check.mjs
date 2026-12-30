@@ -3,6 +3,7 @@
 // validate, test across targets with Vitest as the host, report, doctor, and
 // scan of Vite builds with and without Build Gates.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,7 +54,8 @@ registerHooks({ resolve: (specifier, context, next) => (specifier === 'node:zlib
   ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context)) });
 `);
   const command = ['--import', pathToFileURL(preload).href, bin, 'validate'];
-  const { output } = run([...command, '--old'], { fails: /zstdDecompressSync/ });
+  const { output, status } = run([...command, '--old'], { fails: /zstdDecompressSync/ });
+  assert.equal(status, 2);
   assert.match(output, /This is Node 20\.12\.1, which Build Gates does not support\. Use Node \^22\.18\.0/);
   assert.doesNotMatch(output, /^\s+at /m, 'no stack trace');
   // On a supported Node, a failure to load is not blamed on the version.
@@ -122,6 +124,116 @@ async function verifyValidate() {
   cli(['validate', '--target', 'E3', 'missing-dir'], { fails: /missing-dir does not exist/ });
   cli(['nope'], { fails: /Unknown command: nope/ });
   console.log('cli: validate checks sources for one target or all, and fails on bad targets and modules');
+}
+
+/** Issue #149: --format json and github, and what each exit code means. */
+async function verifyFormats() {
+  const at = (cwd, args, { target, env = {}, status }) => {
+    const { BUILD_GATES_TARGET: _target, GITHUB_WORKSPACE: _workspace, ...rest } = baseEnv;
+    const result = spawnSync(process.execPath, [bin, ...args], {
+      cwd, encoding: 'utf8', timeout: 60_000, env: { ...rest, ...(target && { BUILD_GATES_TARGET: target }), ...env },
+    });
+    assert.equal(result.status, status, `${args.join(' ')}: ${result.stdout}${result.stderr}`);
+    return result;
+  };
+  /** The document, which is all of stdout; stderr is empty unless a test command wrote to it. */
+  const json = (args, options) => {
+    const { stdout, stderr } = at(root, [args[0], '--format', 'json', ...args.slice(1)], options);
+    if (args[0] !== 'test') assert.equal(stderr, '');
+    const { tool, command, schemaVersion, exitCode, ...rest } = JSON.parse(stdout);
+    assert.deepEqual([tool, command, schemaVersion, exitCode], ['build-gates', args[0], 1, options.status]);
+    return rest;
+  };
+  const configFile = 'build-gates.config.js';
+  const dir = join(root, 'formats');
+  await mkdir(join(dir, 'empty'), { recursive: true });
+  try {
+    // validate
+    assert.deepEqual(json(['validate', '--all-targets', 'src'], { status: 0 }),
+      { configFile, targets: allNames, modules: ['src/checkout.js'], problems: [] });
+    await writeFile(join(dir, 'bad.ts'),
+      "import { env } from 'build-gates/compile-time';\n\nexport const on = env('E9');\nexport const off = env('E8');\n");
+    const { problems } = json(['validate', '--target', 'E2', 'formats'], { status: 1 });
+    assert.deepEqual(problems.map(({ code, file, line, targets }) => ({ code, file, line, targets })),
+      [3, 4].map(line => ({ code: 'BG102', file: 'formats/bad.ts', line, targets: ['E2'] })));
+    for (const { message, column } of problems) {
+      assert.match(message, /^[^[]/, 'no code prefix');
+      assert.ok(column > 1);
+    }
+
+    // GitHub reads paths from the repository root, wherever the command runs.
+    const github = at(dir, ['validate', '--target', 'E2', '--format', 'github', '.'], { status: 1, env: { GITHUB_WORKSPACE: root } });
+    const lines = github.stdout.split('\n').filter(line => line.startsWith('::'));
+    assert.equal(lines.length, 2, github.stdout);
+    assert.match(lines[0], /^::error file=formats\/bad\.ts,line=3,col=\d+,title=Build Gates BG102::.*E9.* \(for E2\)/);
+    assert.match(github.stderr, /\[BG102\]/, 'the text is printed too');
+
+    // Could not check: 2, with the error in the document, even for wrong usage.
+    const unchecked = (args, code, message) => {
+      const { error, problems: none } = json(args, { status: 2 });
+      assert.deepEqual(none, []);
+      assert.equal(error.code, code);
+      assert.match(error.message, message);
+      return error;
+    };
+    unchecked(['validate'], 'BG001', /target/);
+    unchecked(['validate', '--target', 'E9'], 'BG002', /E9/);
+    assert.equal(unchecked(['validate', '--config', 'missing.js', '--target', 'E2'], 'BG004', /does not exist/).file, 'missing.js');
+    unchecked(['validate', '--nope'], undefined, /--nope/);
+    unchecked(['nope'], undefined, /Unknown command: nope/);
+    unchecked(['scan', 'formats/empty'], undefined, /nothing to scan/);
+    unchecked(['report', '--verify', 'formats/missing.json'], undefined, /no such file/);
+    unchecked(['report', '--target', 'E2'], undefined, /--format needs --verify/);
+    assert.match(at(root, ['scan', '--format', 'xml', 'src'], { status: 2 }).stderr, /--format is one of text, json, github/);
+    assert.match(at(root, ['validate', '--target', 'E9', '--format=github'], { status: 2 }).stdout, /^::error [^\n]*title=Build Gates BG002::/);
+    at(root, ['report', '--target', 'E9'], { status: 2 });
+
+    // test: the command's own stdout stays out of the document.
+    const script = "console.log('noise'); process.exit(process.env.BUILD_GATES_TARGET === 'E3' ? 3 : 0)";
+    const tested = json(['test', '--target', 'E2', '--target', 'E3', '--', process.execPath, '-e', script], { status: 1 });
+    assert.deepEqual(tested.results, [{ target: 'E2', passed: true }, { target: 'E3', passed: false, failure: 'exit code 3' }]);
+    assert.deepEqual(tested.problems.map(({ targets }) => targets), [['E3']]);
+    // Arguments after -- belong to the command.
+    assert.match(at(root, ['test', '--target', 'E2', '--', process.execPath, '-e', '0', '--', '--format', 'json'], { status: 0 }).stdout, /Passed for every target/);
+    json(['test', '--target', 'E2', '--', 'no-such-command'], { status: 2 });
+
+    // scan
+    await writeFile(join(dir, 'app.js'), "const a = 1;\nimport 'build-gates/compile-time'; // 50%, new\n");
+    await writeFile(join(dir, 'image.bin'), Buffer.from([0, 1, ...Buffer.from('50%, new')]));
+    await writeFile(join(dir, 'broken.js.gz'), 'not gzip');
+    const scanned = json(['scan', '--forbid', '50%, new', 'formats'], { status: 1 });
+    assert.deepEqual(scanned.problems.map(({ message: _message, ...rest }) => rest), [
+      { kind: 'specifier', file: 'formats/app.js', line: 2, column: 9 },
+      { kind: 'forbidden-text', file: 'formats/app.js', line: 2, column: 39, text: '50%, new' },
+      { kind: 'forbidden-text', file: 'formats/image.bin', offset: 2, text: '50%, new' },
+    ]);
+    assert.deepEqual([scanned.filesScanned, scanned.stamps, scanned.unreadable], [4, [], ['formats/broken.js.gz']]);
+    assert.match(at(root, ['scan', '--format', 'github', '--forbid', '50%, new', 'formats'], { status: 1 }).stdout,
+      /^::error file=formats\/app\.js,line=2,col=39,title=Build Gates::contains forbidden text "50%25, new"$/m);
+    await rm(join(dir, 'app.js'));
+    unchecked(['scan', '--forbid', 'absent', 'formats'], undefined, /could not decompress 1 file/);
+
+    // report --verify
+    at(root, ['report', '--target', 'E2', '--output', 'formats/m.json'], { status: 0 });
+    assert.deepEqual(json(['report', '--verify', 'formats/m.json', '--target', 'E2'], { status: 0 }),
+      { manifestFile: 'formats/m.json', configFile, expectedTarget: 'E2', target: 'E2', problems: [] });
+    const verified = json(['report', '--verify', 'formats/m.json', '--target', 'E3'], { status: 1 });
+    assert.deepEqual(verified.problems, [{ kind: 'target', message: 'its target is E2, not E3', file: 'formats/m.json' }]);
+    await writeFile(join(dir, 'm.json'), 'cut off');
+    assert.equal(json(['report', '--verify', 'formats/m.json'], { status: 1 }).problems[0].kind, 'manifest');
+    await rm(join(dir, 'bad.ts'));
+
+    // doctor: the config and target are what it checks, so 1; a warning passes.
+    const warned = json(['doctor'], { status: 0 });
+    assert.equal(warned.checks.find(({ name }) => name === 'target').status, 'warn');
+    assert.deepEqual([warned.problems, warned.warnings.map(({ check }) => check)], [[], ['target']]);
+    const failed = json(['doctor', '--target', 'E9'], { status: 1 });
+    assert.deepEqual(failed.problems.map(({ check, code }) => ({ check, code })), [{ check: 'target', code: 'BG002' }]);
+    assert.match(at(root, ['doctor', '--format', 'github'], { status: 0 }).stdout, /^::warning title=Build Gates::none from --target/m);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+  console.log('cli: --format json and github report what each command found, and a command that could not check exits with 2');
 }
 
 async function verifyTest() {
@@ -742,6 +854,7 @@ async function verifyStrayConfig() {
 try {
   await prepare();
   await verifyValidate();
+  await verifyFormats();
   await verifyOldNode();
   await verifyTest();
   await verifyReport();

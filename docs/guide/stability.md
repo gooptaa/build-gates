@@ -13,7 +13,7 @@ A change that breaks something in the first column needs a new major version.
 | The package's exports, their options, and their TypeScript types | Anything the docs don't describe, such as the files inside the package |
 | What `env()` accepts, and when it is `true` | The exact code a module compiles to |
 | The config file's names, places and keys | Which unused code your bundler removes |
-| The `build-gates` commands, their flags, and their exit codes | What the commands print |
+| The `build-gates` commands, their flags, their [exit codes, and the fields of their JSON output](ci.md#output-for-tools) | What the commands print for people, and the wording of messages in the JSON |
 | Each `BG` error code and what it means | The text of an error or a warning |
 | The documented fields of `build-gates.json` | New fields, and the order of fields |
 | The supported Node and tool versions | How modules are cached |
