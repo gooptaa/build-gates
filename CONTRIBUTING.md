@@ -105,7 +105,8 @@ until the workspace can move to it (#38). Rollup 5 is pinned the same way in
 workspace stays on Rollup 4 while Build Gates supports older Node 22
 releases, and Dependabot does not propose Rollup 5 for the workspace. The
 newest Vite 7 and Jest 29, and the Babel 7 that Jest 29 needs, are pinned in
-`fixtures/consumer/previous/package.json`.
+`fixtures/consumer/previous/package.json`, and the earlier esbuild lines in
+`fixtures/consumer/hosts.json`.
 
 The checks install nothing published less than a day earlier
 (`minimumReleaseAgeDays` in `fixtures/consumer/hosts.mjs`). If you pin a

@@ -387,11 +387,18 @@ async function verifySyntax() {
     "import defer * as later from './later.js';",
     'export const read = () => later.value;',
   ].join('\n'));
-  const deferred = await esbuild.build({
+  // esbuild parses it from 0.25.7: before that, the same build without the
+  // plugin fails too.
+  const deferOptions = {
     absWorkingDir: root, entryPoints: [join(dir, 'deferred.js')], bundle: true, write: false, format: 'esm',
-    external: ['./later.js'], logLevel: 'silent', plugins: [buildGates({ target: 'E3' })],
-  });
-  assert.match(deferred.outputFiles[0].text, /import defer \* as later from "\.\/later\.js"/);
+    external: ['./later.js'], logLevel: 'silent',
+  };
+  const parsesDefer = await esbuild.build(deferOptions).then(() => true, () => false);
+  assert.equal(parsesDefer, !/^0\.25\.[0-6]$/.test(esbuild.version), `import defer in esbuild ${esbuild.version}`);
+  if (parsesDefer) {
+    const deferred = await esbuild.build({ ...deferOptions, plugins: [buildGates({ target: 'E3' })] });
+    assert.match(deferred.outputFiles[0].text, /import defer \* as later from "\.\/later\.js"/);
+  }
 
   // A specifier written with an escape is compiled too (#65).
   await writeFile(join(dir, 'escaped.js'),

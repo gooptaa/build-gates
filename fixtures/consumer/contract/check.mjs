@@ -11,7 +11,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { nodeResolve } from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
 import { rspack } from '@rspack/core';
-import * as esbuild from 'esbuild';
 import { rollup } from 'rollup';
 import webpack from 'webpack';
 
@@ -33,6 +32,7 @@ const languages = ['js', 'jsx', 'ts', 'tsx'];
 const manifest = { fileName: 'meta/build-gates.json', sourceRevision: 'contract-rev' };
 let plugins;
 let viteBuild;
+let esbuild;
 let outputs = 0;
 let cli;
 /** `build-gates report` output for each target, with the same source revision. */
@@ -41,9 +41,10 @@ const reports = {};
 async function prepare() {
   await prepareConsumer({
     root, run, example: 'vite', files: ['build-gates.config.js'],
-    packages: isOverridden('vite') ? [spec('vite')] : [],
+    packages: ['vite', 'esbuild'].filter(isOverridden).map(spec),
   });
   ({ build: viteBuild } = await importHost('vite', root));
+  esbuild = await importHost('esbuild', root);
   await cp(join(here, 'src'), join(root, 'src'), { recursive: true });
   await cp(join(here, 'tsconfig.json'), join(root, 'tsconfig.json'));
   // A later step that removes comments, as ts-loader with removeComments or
