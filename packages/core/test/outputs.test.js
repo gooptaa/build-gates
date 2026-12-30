@@ -318,6 +318,22 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(accepts(file, 'lib.js'), [true, false]);
   });
 
+  test('a rebuild with other file names: every result its caller writes is recorded (#170)', () => {
+    const file = newManifest();
+    mkdirSync(dirname(file), { recursive: true });
+    const context = {};
+    const results = ['lib-old.js', 'lib-new.js', 'lib-unwritten.js'].map(name => {
+      const promise = { build: context, manifest: createManifest(E3) };
+      return { name, source: serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: [name], promise }))) };
+    });
+    for (const { name, source } of results.slice(0, 2)) {
+      writeFileSync(join(dirname(file), name), `code in ${name}`);
+      writeFileSync(file, source);
+    }
+    settlePromised();
+    assert.deepEqual(readOutputs(file), ['lib-new.js', 'lib-old.js']);
+  });
+
   test('another process that replaced a promised output keeps it when a build here notices first (#170)', () => {
     const file = newManifest();
     mkdirSync(dirname(file), { recursive: true });

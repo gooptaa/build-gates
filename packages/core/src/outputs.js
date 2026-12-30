@@ -215,13 +215,13 @@ function addPromise(state, file, fs, ours, { build, manifest, contents }) {
     state.names.set(name, { identities, at: nextOrder() });
     for (const promised of state.promised.values()) promised.names = promised.names.filter(entry => entry !== entries[0]);
   }
-  // Keep what the build's earlier results promised for another target or
-  // config: the caller may still write them.
+  // Keep what the build's earlier results promised, as the caller may still
+  // write them, except what this one promises again for the same target.
   const identities = new Map(ours);
   for (const [key, promised] of state.promised) {
     if (promised.build !== build) continue;
     promised.superseded = true;
-    promised.names = promised.names.filter(entry => identities.has(entry.name) && !sameStamps(entry.identities, identities.get(entry.name)));
+    promised.names = promised.names.filter(entry => !identities.has(entry.name) || !sameStamps(entry.identities, identities.get(entry.name)));
     if (promised.names.length === 0) state.promised.delete(key);
   }
   registered.add(manifest);
