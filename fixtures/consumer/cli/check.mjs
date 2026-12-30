@@ -848,7 +848,7 @@ async function verifyStrayConfig() {
     "export default { environments: ['qa', 'prod'], groups: { live: ['qa', 'prod'] } };\n");
   await writeFile(join(app, 'package.json'), '{ "type": "module" }\n');
   const inApp = runIn(app, baseEnv);
-  const doctorOutput = inApp([bin, 'doctor', '--target', 'qa']).stdout;
+  const doctorOutput = inApp([bin, 'doctor', '--target', 'qa']).output;
   assert.match(doctorOutput, /^warn\s+config\s+[^\n]*stray\/build-gates\.config\.js: qa, prod; groups live \(qa, prod\)\n\s+This config is outside the repository at [^\n]*stray\/projects\/app/m);
   // Named explicitly, it is meant: no warning.
   assert.match(inApp([bin, 'doctor', '--target', 'qa', '--config', '../../build-gates.config.js']).stdout, /^ok\s+config\s/m);
