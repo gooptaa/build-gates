@@ -25,6 +25,13 @@ as a bug, and fixes it by failing. New error codes and new `doctor` and
 
 Pin the version if a build must not change: `npm install --save-exact`.
 
+## If the maintainer is away
+
+Nobody else can merge a change or approve a release. If the project stops, the
+[Apache 2.0 license](../../LICENSE) lets anyone fork it, and a published version
+keeps working: a build needs no service of ours. To stop using Build Gates,
+replace each `env()` call with a Boolean your bundler defines.
+
 ## Different versions together
 
 A library and an app can use different versions of Build Gates.
@@ -49,6 +56,7 @@ A library and an app can use different versions of Build Gates.
 ## Fixes and removals
 
 - Fixes, security fixes included, go into a new release of the newest major
-  version. There is no promise of fixes for older ones.
+  version. There is no promise of fixes for older ones. Report a vulnerability
+  [privately](../../SECURITY.md).
 - Something covered above is deprecated in a minor version, with a note in the
   changelog and a warning where one is possible, before a major version removes it.

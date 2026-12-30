@@ -1,0 +1,41 @@
+name: Bug
+description: A build, test run or command does the wrong thing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        If a passing build contains sensitive code for another target,
+        [report it privately](https://github.com/gooptaa/build-gates/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Include the whole error, with its `BG` code if it has one.
+    validations: { required: true }
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: A link to a small repository, or the config, the source and the command that show it.
+    validations: { required: true }
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `npx build-gates doctor`
+      description: Run it where you run the build, with the same target. It lists your versions and setup. Remove anything private.
+      render: text
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Build Gates, Node, the package manager, and the operating system.
+      placeholder: build-gates 0.1.0-beta.3, Node 24.23.0, pnpm 12, macOS 15
+    validations: { required: true }
+  - type: input
+    id: target
+    attributes:
+      label: Target
+      description: Which target you build, and how you set it.
+      placeholder: E3, with BUILD_GATES_TARGET
