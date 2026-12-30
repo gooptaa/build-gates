@@ -70,6 +70,9 @@ The compiler reports every problem in a module together, in source order.
 - **Rollup, Vite, Vitest, esbuild:** the plugin added twice, such as by a
   shared preset and by the app's own config. Keep one, and set the target
   there.
+- **Rollup, Vite, Vitest, esbuild:** an installed package uses `env()`, and the
+  [`packages` option](libraries.md) doesn't name it. With Webpack and Rspack, the
+  bundler's own error says that it can't resolve `build-gates/compile-time`.
 - **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
   Gates from compiling a module that uses `env()`. With esbuild, so does
   another plugin that loads the file first.

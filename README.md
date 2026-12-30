@@ -131,6 +131,8 @@ CI tests the oldest and newest of each range; see the
 - [Errors](docs/guide/errors.md): every error code and how to fix it.
 - [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
   it relies on your setup and other tools for, and what each check proves.
+- [Sharing gated libraries](docs/guide/libraries.md): publish a library with its
+  `env()` calls, and compile it in each app.
 - [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
 - [Stability and support](docs/guide/stability.md): what a version number
   promises, and how long Node and tool versions are supported.
@@ -141,6 +143,7 @@ CI tests the oldest and newest of each range; see the
 
 - [Contributing](CONTRIBUTING.md): development, verification, and review.
   Use the Node version in `.nvmrc`, then `npm ci && npm test`.
+- [Security policy](SECURITY.md): how to report a vulnerability.
 - [Architecture](docs/architecture.md) and the [decision records](docs/adr).
 - [Compatibility](docs/compatibility.md): what each check proves.
 - [Roadmap](docs/roadmap.md): what the beta covers and what comes next.
