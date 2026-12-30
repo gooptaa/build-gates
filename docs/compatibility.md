@@ -63,7 +63,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.3 with webpack-cli 7.3.4 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
-| Vite | `^8.0.0` | 8.0.0, 8.4.4 |
+| Vite | `^8.0.0` | 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
@@ -83,7 +83,7 @@ The checks also use these tools, at one version each:
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
-| `@typescript-eslint/parser` | 8.75.0 |
+| `@typescript-eslint/parser` | 8.77.0 |
 | Playwright | 1.66.1 |
 | pnpm | 12.31.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
@@ -403,7 +403,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 ## ESLint plugin
 
 `npm run test:eslint` packs `build-gates`, installs it with ESLint (9.0.0 or
-10.16.0) and `@typescript-eslint/parser` 8.75.0 into a copy of
+10.17.0) and `@typescript-eslint/parser` 8.77.0 into a copy of
 [examples/eslint](../examples/eslint/README.md), and lints it (ADR 0012).
 
 | Case | Result |
