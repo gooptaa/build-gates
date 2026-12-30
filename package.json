@@ -12,6 +12,8 @@
     "build": "node scripts/build-package.mjs",
     "hosts:install": "node scripts/install-hosts.mjs",
     "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rspack && npm run test:federation && npm run test:rollup && npm run test:rollup5 && npm run test:previous && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:typescript7 && npm run test:optimizer && npm run test:eslint && npm run test:pnpm && npm run test:yarn-pnp && npm run test:bun && npm run test:nx && npm run test:turborepo && npm run test:groups",
+    "test:probe": "node fixtures/consumer/vite/probe.mjs",
+    "test:probe-old": "node -e \"process.env.PROBE_OLD=1;import('./fixtures/consumer/vite/probe.mjs')\"",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",

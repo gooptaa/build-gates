@@ -76,6 +76,7 @@ jobs:
           - rollup rollup5 vite esbuild vitest jest
           - previous optimizer typescript7
           - pnpm yarn-pnp bun nx turborepo
+          - vite vitest probe probe-old
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

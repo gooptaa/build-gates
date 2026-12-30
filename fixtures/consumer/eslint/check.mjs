@@ -5,12 +5,12 @@
 // without groups, config discovery and the config setting. Also runs
 // build-gates doctor, which reads ESLint as a peer dependency.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn, removeRoot } from '../support.mjs';
 import { installedVersion, spec, toolSpec } from '../hosts.mjs';
 
 const root = await createRoot('eslint');
@@ -201,5 +201,5 @@ export default [
 
   console.log(`ESLint ${eslintVersion}: doctor reports it; the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

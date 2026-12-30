@@ -15,7 +15,7 @@ import webpack from 'webpack';
 import { releaseAgeArg } from '../hosts.mjs';
 import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
-  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps, installedBin,
+  groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps, installedBin, removeRoot,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -550,5 +550,5 @@ try {
   await verifyWatch();
   await verifyWatchResolutionErrors();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

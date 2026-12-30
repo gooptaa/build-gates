@@ -16,7 +16,7 @@
 // into docs/guide/semantics.md. `node fixtures/consumer/optimizer/check.mjs
 // --update` rewrites both from the observed results.
 import assert from 'node:assert/strict';
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +26,7 @@ import { rollup } from 'rollup';
 import { build as viteBuild } from 'vite';
 import webpack from 'webpack';
 
-import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, prepareConsumer, runIn, removeRoot } from '../support.mjs';
 import { hostSetName, installedVersion } from '../hosts.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -325,5 +325,5 @@ try {
   await verifyCases();
 } finally {
   process.chdir(cwd);
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

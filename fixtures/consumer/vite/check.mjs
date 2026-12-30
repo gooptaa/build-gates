@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
+  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil, removeRoot,
 } from '../support.mjs';
 import { importHost, isOverridden, spec } from '../hosts.mjs';
 
@@ -618,5 +618,5 @@ try {
   });
   await verifyBuildWatch();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

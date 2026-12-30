@@ -14,7 +14,7 @@ import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps, installedBin,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps, installedBin, removeRoot,
 } from '../support.mjs';
 
 const root = await createRoot('rspack');
@@ -448,5 +448,5 @@ try {
   await verifyWatch();
   await verifyDoctor();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

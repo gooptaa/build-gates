@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, renameSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -209,6 +209,19 @@ export async function createRoot(name) {
 }
 
 /**
+ * Delete a check's directory. Windows can't delete a binary that this process
+ * has loaded, such as a bundler's, or a directory that a process is still
+ * leaving: what stays is in the temporary directory.
+ */
+export async function removeRoot(root) {
+  try {
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+  } catch (error) {
+    if (process.platform !== 'win32' || !['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(error.code)) throw error;
+  }
+}
+
+/**
  * The build-gates command installed in `root`, to run with Node: the link that
  * npx and npm scripts use, or on Windows, where that is a shell script, the
  * file it runs.
@@ -222,7 +235,9 @@ export function runIn(root, baseEnv) {
       cwd: root, encoding: 'utf8', env: { ...baseEnv, ...env }, timeout: 60_000,
     });
     assert.ifError(result.error);
-    const output = result.stdout + result.stderr;
+    // The checks match paths with forward slashes, which Windows prints as backslashes.
+    const printed = result.stdout + result.stderr;
+    const output = process.platform === 'win32' ? printed.replaceAll('\\', '/') : printed;
     if (fails) {
       assert.ok(Number.isInteger(result.status) && result.status > 0, output);
       assert.match(output, fails);

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { verifyConfigTypes } from '../config-types.mjs';
 import { verifyEnvTypes } from '../env-types.mjs';
-import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, runIn, removeRoot } from '../support.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { devDependencies } = JSON.parse(await readFile(join(here, 'package.json'), 'utf8'));
@@ -97,5 +97,5 @@ try {
   await verifyTypes();
   await verifyDoctor();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

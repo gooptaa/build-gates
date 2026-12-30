@@ -23,7 +23,7 @@ import { join } from 'node:path';
 
 import { spec, toolSpec } from '../hosts.mjs';
 import {
-  assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, resolutionError, runIn,
+  assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer, repo, resolutionError, runIn, removeRoot,
 } from '../support.mjs';
 
 const root = await createRoot('turborepo');
@@ -33,19 +33,21 @@ const run = runIn(root, {
 const turbo = join(root, 'node_modules/turbo/bin/turbo');
 const runs = join(root, 'runs.log');
 
+// npm runs scripts with cmd on Windows, which has its own syntax for variables.
+const targetVariable = process.platform === 'win32' ? '%BUILD_GATES_TARGET%' : '$BUILD_GATES_TARGET';
 // The guide's task, and the variations that leave part of it out.
 const guided = { env: ['BUILD_GATES_TARGET'], inputs: ['$TURBO_DEFAULT$', 'build-gates.config.js'], outputs: ['dist/**'] };
 const projects = {
-  web: { task: guided, out: 'dist/$BUILD_GATES_TARGET' },
+  web: { task: guided, out: `dist/${targetVariable}` },
   undeclared: { task: { outputs: ['dist/**'] }, out: 'dist' },
   naive: { task: { passThroughEnv: ['BUILD_GATES_TARGET'], outputs: ['dist/**'] }, out: 'dist' },
-  shared: { task: guided, out: 'dist', file: '$BUILD_GATES_TARGET.cjs' },
-  bare: { task: guided, out: 'dist/$BUILD_GATES_TARGET', plugin: false },
+  shared: { task: guided, out: 'dist', file: `${targetVariable}.cjs` },
+  bare: { task: guided, out: `dist/${targetVariable}`, plugin: false },
   inherit: {
     task: { ...guided, inputs: ['$TURBO_DEFAULT$', '$TURBO_ROOT$/build-gates.config.js'] },
-    out: 'dist/$BUILD_GATES_TARGET', ownConfig: false,
+    out: `dist/${targetVariable}`, ownConfig: false,
   },
-  perapp: { task: guided, out: 'dist/$BUILD_GATES_TARGET', ownConfig: false },
+  perapp: { task: guided, out: `dist/${targetVariable}`, ownConfig: false },
 };
 
 async function prepare() {
@@ -246,5 +248,5 @@ try {
   await verifyInherited();
   await verifyDoctor();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

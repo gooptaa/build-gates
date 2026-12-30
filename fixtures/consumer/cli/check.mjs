@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
-import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn } from '../support.mjs';
+import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn, removeRoot } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
 delete baseEnv.FORCE_COLOR;
@@ -865,5 +865,5 @@ try {
   await verifyRunnerInputs();
   await verifyStrayConfig();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }
