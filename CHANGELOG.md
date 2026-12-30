@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- After a build failed, or while one was still writing, the manifest could lose a file
+  that another process had built into the same directory for the same target. A later
+  build for another target could then bundle that file (#167).
 - A watcher whose files are written by its caller, as with tsup, no longer hides
   that something else has since built one of them for another target. An app could
   bundle that file until the watcher ended (#179).

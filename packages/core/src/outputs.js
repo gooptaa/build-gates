@@ -102,6 +102,30 @@ const recordsKey = manifest => JSON.stringify([targetStamp(manifest),
   manifestRecords(manifest).map(({ stamp, outputs }) => [stamp, outputs])]);
 
 /**
+ * A manifest with the records of a build here that has not settled. Either that
+ * build wrote it, or it failed, and another process built the same (issue
+ * #167). `names` can be newer, so take only the files it lacks, or that changed
+ * since it recorded them. A build here can have changed them too, and records
+ * that when it settles, so these are no newer than what they replace. If a
+ * caller here was to write the file as well, nothing says it was not later.
+ * For a caller's manifest, `unwritten` has the files that callers were still to write.
+ */
+function adoptUnsettled(state, manifest, file, fs, unwritten) {
+  const found = new Map();
+  for (const { outputs, ...identity } of manifestRecords(manifest)) {
+    for (const name of outputs) found.set(name, union(found.get(name) ?? [], identity));
+  }
+  const promised = new Set([...state.promised.values()].flatMap(({ names }) => names.map(({ name }) => name)));
+  for (const name of new Set([...state.names.keys(), ...found.keys()])) {
+    const recorded = state.names.get(name);
+    const version = versionOf(pathOf(file, name), fs);
+    if (version === undefined || recorded?.version === version || unwritten?.has(name)) continue;
+    if (found.has(name)) state.names.set(name, { identities: found.get(name), at: promised.has(name) ? nextOrder() : recorded?.at ?? 0, version });
+    else if (!unwritten) state.names.delete(name);
+  }
+}
+
+/**
  * Take the manifest on disk into account, when another process wrote it since
  * this one last looked. Returns the names it records.
  */
@@ -112,7 +136,18 @@ function adopt(state, text, file, fs) {
   const manifest = parse(text);
   if (!isManifest(manifest)) return adopted;
   const key = recordsKey(manifest);
-  if ([state, ...state.promised.values()].some(({ pending }) => pending.has(key))) return adopted;
+  const promises = [...state.promised.values()];
+  const last = promises.findLastIndex(({ pending }) => pending.has(key));
+  if (last >= 0) {
+    // A caller's own. It also lists what was promised before it, whose callers may write that since.
+    adoptUnsettled(state, manifest, file, fs, new Set(promises.slice(0, last + 1).flatMap(({ names }) => names.map(({ name }) => name))));
+    return adopted;
+  }
+  if (state.pending.has(key)) {
+    adoptUnsettled(state, manifest, file, fs);
+    state.seen = { text, version };
+    return adopted;
+  }
   // Another process that built for another target may have replaced any of
   // this one's outputs. One that built for the same target keeps them, except
   // a file it replaced without compiled code, which it doesn't list (issue
