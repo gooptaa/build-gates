@@ -35,7 +35,7 @@ Build Gates, which is the failure this design exists to prevent.
 | `BG003` | The config is malformed: not an object, an unknown key, missing or empty `environments`, an empty or non-string name, or a duplicate. In `groups`: not an object, a group named like an environment, an empty group, a member that is not an environment or is another group, or a member listed twice. | Correct the config. Unknown keys are rejected so a misspelled key cannot pass silently; a version of Build Gates before groups rejects `groups` this way. |
 | `BG004` | No config was found in the working directory or any parent, or an explicit config path does not exist. | Add `build-gates.config.js`, or check the `config` option or `--config`. |
 | `BG005` | One directory has more than one config, such as `build-gates.config.js` and a `"build-gates"` key in `package.json`. | Keep one. |
-| `BG006` | The config failed to load: a syntax error, an unsupported file type, no default export, or top-level `await`. | Fix the config module. The error includes the cause. |
+| `BG006` | The config failed to load: a syntax error, an unsupported file type, no default export, or top-level `await`. | Fix the config module. The error includes the cause. If it says that Node is not supported, use a supported version. |
 | `BG007` | A warning, not an error: a lower target source named a different target than the one the build used. For example, the plugin's `target` option overrides `BUILD_GATES_TARGET`, or `BUILD_GATES_CLI_TARGET`, which `build-gates test` sets, overrides the option. | Make the sources agree, or remove the one you didn't mean. To build another target inside `build-gates test`, run that build with `env -u BUILD_GATES_CLI_TARGET -u BUILD_GATES_TARGET`. See [the target](setup.md#the-target). |
 
 ## Your code: `BG1xx`
@@ -45,7 +45,7 @@ Build Gates, which is the failure this design exists to prevent.
 | `BG101` | `env()` has no arguments, an argument that is not a string literal, or the same name twice. | `env(name)`, `env('E' + n)`, `env()`, `env('DEV', ...names)`, `env('QA', 'QA')` | Write each name as a literal, once. To choose at run time, use an ordinary variable instead of `env()`. |
 | `BG102` | The name is not in `environments` or `groups`. | `env('E9')`, `env('e3')`, `env('qа')` with a Cyrillic `а`, shown as `"qа" ("q\u0430")` | Correct the name, or add it to the config. |
 | `BG103` | `env` or the specifier is used in a way the compiler cannot replace. | `const f = env`, `env?.('E3')`, `export { env }`, `import * as gates from 'build-gates/compile-time'`, `require('build-gates/compile-time')` | Import `env` by name and call it directly. See [the rules](semantics.md#the-rules-for-env). |
-| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax. Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`, including standard and legacy decorators and `assert` import attributes. A module that only mentions the specifier in a comment is not parsed into an error. If the message says the module nests expressions too deeply, split the deepest expression into named parts. |
+| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax, or move the code out of a [component file](setup.md#vue-svelte-astro-and-mdx-files). Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`, including standard and legacy decorators and `assert` import attributes. A module that only mentions the specifier in a comment is not parsed into an error. If the message says the module nests expressions too deeply, split the deepest expression into named parts. |
 
 The compiler reports every problem in a module together, in source order.
 
@@ -73,6 +73,10 @@ The compiler reports every problem in a module together, in source order.
 - **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
   Gates from compiling a module that uses `env()`. With esbuild, so does
   another plugin that loads the file first.
+- **Rollup, Vite, Vitest, esbuild:** `env()` in a `.vue`, `.svelte`, `.astro` or
+  `.mdx` file, which Build Gates does not compile. Move it to a `.js` or `.ts`
+  module ([component files](setup.md#vue-svelte-astro-and-mdx-files)). Webpack and
+  Rspack report the import as [unresolved](#missing-integration) instead.
 - **esbuild:** `bundle: false`, or `manifest` without `outdir` or `outfile`.
 - **Watch mode:** the target changed between rebuilds, for example because
   `BUILD_GATES_TARGET` changed. Restart the watch.

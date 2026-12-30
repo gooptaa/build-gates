@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
 import { allNames, cleanEnv, configSource, createRoot, prepareConsumer, runIn } from '../support.mjs';
@@ -38,6 +39,28 @@ const cli = (args, { target, fails, env = {} } = {}) =>
 
 const usageError = /Run build-gates --help for usage/;
 const typescript = toolSpec('typescript').split('@')[1].replaceAll('.', '\\.');
+
+/**
+ * An old Node that lacks an API the CLI imports gets one clear message, not
+ * only the missing export (#143). CI has no such Node, so make this one
+ * report an old version and hide the export.
+ */
+async function verifyOldNode() {
+  const preload = join(root, 'old-node.mjs');
+  await writeFile(preload, `import { registerHooks } from 'node:module';
+if (process.argv.includes('--old')) Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '20.12.1' } });
+registerHooks({ resolve: (specifier, context, next) => (specifier === 'node:zlib' && context.parentURL.endsWith('/zstd.js')
+  ? { url: 'data:text/javascript,', shortCircuit: true } : next(specifier, context)) });
+`);
+  const command = ['--import', pathToFileURL(preload).href, bin, 'validate'];
+  const { output } = run([...command, '--old'], { fails: /zstdDecompressSync/ });
+  assert.match(output, /This is Node 20\.12\.1, which Build Gates does not support\. Use Node \^22\.18\.0/);
+  assert.doesNotMatch(output, /^\s+at /m, 'no stack trace');
+  // On a supported Node, a failure to load is not blamed on the version.
+  assert.doesNotMatch(run(command, { fails: /zstdDecompressSync/ }).output, /does not support/);
+  await rm(preload);
+  console.log('cli: on an unsupported Node that cannot load it, the CLI names the version and the supported ones');
+}
 
 async function verifyValidate() {
   // The installed package's version, whichever package is under test.
@@ -77,6 +100,21 @@ async function verifyValidate() {
     assert.match(output, /1 error in the 2 modules that use build-gates\/compile-time/);
   } finally {
     await rm(join(root, 'src/escaped.js'));
+  }
+
+  // A component file that uses env() fails its build, so validate and doctor
+  // report it; one that only mentions the specifier passes (#142).
+  await writeFile(join(root, 'src/Panel.vue'),
+    "<script setup>\nimport { env } from 'build-gates/compile-time';\nconst on = env('E3');\n</script>\n<template><p>{{ on }}</p></template>\n");
+  await writeFile(join(root, 'src/Notes.svelte'), '<!-- See build-gates/compile-time. -->\n<p>notes</p>\n');
+  try {
+    const output = cli(['validate', '--all-targets', 'src'], { fails: /\[BG104\][^]*src\/Panel\.vue/ });
+    assert.match(output, /Move the code that uses env\(\) to a \.js or \.ts module/);
+    assert.match(output, /1 error in the 2 modules that use build-gates\/compile-time/);
+    assert.match(cli(['doctor'], { target: 'E3', fails: /\[BG104\]/ }), /^fail\s+sources\s+\[BG104\][^\n]*Panel\.vue/m);
+  } finally {
+    await rm(join(root, 'src/Panel.vue'));
+    await rm(join(root, 'src/Notes.svelte'));
   }
 
   // Usage errors exit with 2 and run nothing.
@@ -687,6 +725,7 @@ async function verifyStrayConfig() {
 try {
   await prepare();
   await verifyValidate();
+  await verifyOldNode();
   await verifyTest();
   await verifyReport();
   await verifyGroups();

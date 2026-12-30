@@ -8,9 +8,17 @@ import { parse } from '@babel/parser';
 import traverseModule from '@babel/traverse';
 
 import { BuildGatesError, codes, quoteName } from './diagnostics.js';
+import { unsupportedNodeHint } from './node-version.js';
 
 const traverse = traverseModule.default ?? traverseModule;
 const asyncHint = 'Config modules are loaded synchronously and cannot use top-level await.';
+
+/** What to do about a config that failed to load with this error code. */
+function loadHint(code) {
+  if (code === 'ERR_REQUIRE_ASYNC_MODULE') return asyncHint;
+  // Only a Node older than the supported ones cannot require() an ES module (issue #143).
+  return code === 'ERR_REQUIRE_ESM' ? unsupportedNodeHint() : undefined;
+}
 
 /** The package.json key that holds an inline config. */
 export const PACKAGE_KEY = 'build-gates';
@@ -118,7 +126,7 @@ export function loadConfig({ file, kind }) {
   try {
     exports = loadModule(file);
   } catch (cause) {
-    const hint = cause?.code === 'ERR_REQUIRE_ASYNC_MODULE' ? asyncHint : undefined;
+    const hint = loadHint(cause?.code);
     throw new BuildGatesError(codes.CONFIG_LOAD_FAILED,
       `could not load the config module: ${cause?.message ?? cause}`, { file, hint, cause });
   }
@@ -265,7 +273,7 @@ export async function loadConfigGraph({ file, kind }) {
       throw fail(`the config value must be plain data: ${message}`, known);
     }
     const cause = Object.assign(new Error(message), { name, code });
-    const hint = code === 'ERR_REQUIRE_ASYNC_MODULE' ? asyncHint : undefined;
+    const hint = loadHint(code);
     throw fail(`could not load the config module: ${message}`, { cause, hint, ...known });
   }
 

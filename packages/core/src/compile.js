@@ -98,7 +98,7 @@ function parseModule(source, filename) {
   if (!variants) {
     throw new BuildGatesError(codes.PARSE_FAILED,
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
-      { file: filename });
+      { file: filename, hint: 'Move the code that uses env() to a .js or .ts module, and import that.' });
   }
   /** Parse with each variant in turn; report the error of the one this kind of file more likely uses. */
   const attempt = text => {

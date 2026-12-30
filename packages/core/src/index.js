@@ -15,6 +15,8 @@ export {
 export {
   DEFAULT_MANIFEST_FILE, createManifest, parseManifestOption, serializeManifest,
 } from './manifest.js';
+export { componentExtensions, componentReferencesCompileTime, unsupportedFileReason } from './components.js';
+export { supportedNode, unsupportedNodeHint } from './node-version.js';
 export { combineOutputs, settleOutputs } from './outputs.js';
 export { createProvenanceCheck, stampComment, stampsIn, targetStamp } from './provenance.js';
 export {

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The build-gates command: check that sources compile for each target, run a
 // command once per target, and check a project's setup. None of these replace
 // the adapters: a build that skips its adapter still fails on its own.
@@ -12,7 +11,7 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
-  configDigest, createManifest, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
+  componentExtensions, componentReferencesCompileTime, configDigest, createManifest, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
   resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
@@ -128,8 +127,11 @@ async function findFiles(paths, accept, { everything = false } = {}) {
   return [...new Set(files)].sort();
 }
 
-/** Source files under the given paths. */
-const findSources = paths => findFiles(paths, path => supportedExtensions.includes(extname(path)) && !isDeclaration(path));
+const isComponent = file => componentExtensions.includes(extname(file).toLowerCase());
+
+/** Source files under the given paths, with the component files that Build Gates cannot compile. */
+const findSources = paths => findFiles(paths, path =>
+  (supportedExtensions.includes(extname(path)) && !isDeclaration(path)) || isComponent(path));
 
 /**
  * Compile every module that refers to the compile-time API for each
@@ -141,7 +143,7 @@ async function compileSources(files, resolutions) {
   const failures = new Map();
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    if (!referencesCompileTime(source, file)) continue;
+    if (!(isComponent(file) ? componentReferencesCompileTime : referencesCompileTime)(source, file)) continue;
     modules.push(file);
     for (const resolution of resolutions) {
       try {

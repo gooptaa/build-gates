@@ -31,9 +31,10 @@
     "node": "^22.18.0 || ^24.11.0 || ^26.13.0"
   },
   "bin": {
-    "build-gates": "./cli.js"
+    "build-gates": "./bin.js"
   },
   "files": [
+    "bin.js",
     "cli.js",
     "compile-time.d.ts",
     "config.js",

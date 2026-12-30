@@ -3,8 +3,9 @@
 // version check, and packing into a directory that does not exist yet,
 // twice, to the same bytes.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,6 +35,15 @@ try {
   assert.equal(first.filename, `build-gates-${version}.tgz`);
   // The registry's dist.integrity is this digest of the uploaded file.
   assert.equal(await digest(first.tarball), first.integrity);
+  // The published README links to its own version's docs, at paths that exist.
+  const unpacked = spawnSync('tar', ['-xzOf', first.tarball, 'package/README.md'], { encoding: 'utf8' });
+  assert.equal(unpacked.status, 0, unpacked.stderr);
+  const links = [...unpacked.stdout.matchAll(/github\.com\/gooptaa\/build-gates\/blob\/([^/]+)\/([^)#\s]+)/g)];
+  assert.ok(links.length > 0, 'the packed README has no links to the docs');
+  for (const [link, ref, path] of links) {
+    assert.equal(ref, `v${version}`, `${link} does not name this version's tag`);
+    await access(new URL(`../${path}`, import.meta.url));
+  }
   assert.equal(await digest(second.tarball), first.integrity, 'packing the same sources gave different bytes');
 } finally {
   await rm(root, { recursive: true, force: true });
