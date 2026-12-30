@@ -184,15 +184,21 @@ export function createProvenanceCheck(resolution) {
    *   stamp when the module was read, and whether no loader changed its code
    */
   check.outdated = (file, code, { readStamp, unchanged }) => {
+    const recorded = check.recordedStamp(file);
     // One recorded for another target fails the check itself.
-    if (check.recordedStamp(file) !== own) return undefined;
+    if (recorded !== undefined && recorded !== own) return undefined;
+    // Without a record now, as while the library is being compiled again, what
+    // it was when the host read it still holds.
     const outdated = readStamp !== undefined ? readStamp !== own
       // Read before the library had a manifest: compare the code itself.
-      : unchanged && withoutMark(code) !== withoutMark(readText(file));
-    return outdated ? new BuildGatesError(codes.MISMATCHED_OUTPUT,
-      'the build restored this module from its cache, from before the library was compiled again for ' +
-      `${quoteName(resolution.target)}, so its code can be for another target. Delete the build cache, or restart ` +
-      'the watch, and build again.', { file }) : undefined;
+      : recorded !== undefined && unchanged && withoutMark(code) !== withoutMark(readText(file));
+    if (!outdated) return undefined;
+    const since = recorded === undefined
+      ? 'lost the build-gates.json that recorded it for another target or config'
+      : `was compiled again for ${quoteName(resolution.target)}`;
+    return new BuildGatesError(codes.MISMATCHED_OUTPUT,
+      `the build restored this module from its cache, from before the library ${since}, so its code can be for ` +
+      'another target. Delete the build cache, or restart the watch, and build again.', { file });
   };
   return check;
 }

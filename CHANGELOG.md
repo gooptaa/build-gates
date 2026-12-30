@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- With Rspack, or Webpack in watch mode, a build that ran while a library's
+  `build-gates.json` was missing or half written could keep the library's code for
+  another target from the cache. It now fails with `BG302`.
 - Build Gates adds about half as much time to a build with most bundlers. It no longer parses a
   module twice, compiles a module without working out scopes when nothing else in it
   is named `env`, and with esbuild compiles only the edited module in a rebuild. See
