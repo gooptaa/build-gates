@@ -27,8 +27,12 @@ export function targetStamp({ target, configDigest }) {
 /** The legal comment the compiler appends to a module it compiled. */
 export const stampComment = stamp => `/*! build-gates ${stamp} */`;
 
+/** Whether code could hold a stamp: without its text, there is nothing to check in it. */
+export const mentionsStamp = code => code.includes('/*! build-gates bg1:');
+
 const commentText = /^! build-gates (bg1:[0-9a-f]{16}) $/;
 const onItsOwnLine = /^[ \t]*\/\*! build-gates (bg1:[0-9a-f]{16}) \*\/[ \t]*$/gm;
+const anywhere = /\/\*! build-gates (bg1:[0-9a-f]{16}) \*\//g;
 const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
 
 /**
@@ -39,7 +43,7 @@ const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
  * the compiler writes it.
  */
 export function stampsIn(code) {
-  if (typeof code !== 'string' || !code.includes('/*! build-gates bg1:')) return [];
+  if (typeof code !== 'string' || !mentionsStamp(code)) return [];
   for (const plugins of parseVariants) {
     let ast;
     try {
@@ -143,9 +147,12 @@ export function createProvenanceCheck(resolution) {
   /**
    * @param {string} file the module's absolute path
    * @param {string} code its source as the host loaded it
+   * @param {{ compiled?: boolean }} [module] whether this build compiled it.
+   *   Then no stamp but its own in the text, a string included, means that no
+   *   comment has another, without parsing the code again (issue #159).
    * @returns {undefined | 'own' | BuildGatesError}
    */
-  function check(file, code) {
+  function check(file, code, { compiled = false } = {}) {
     // The manifest first: it records the target and the config in clear, so
     // the error can say which differs. A comment holds only the digest.
     const record = fromManifest(file);
@@ -156,6 +163,7 @@ export function createProvenanceCheck(resolution) {
         : `for ${quoteName(target)} under another config (${configDigest}, not ${resolution.configDigest})`;
       return mismatch(file, `${detail}, as ${record.file} records`);
     }
+    if (compiled && [...code.matchAll(anywhere)].every(([, stamp]) => stamp === own)) return 'own';
     const stamps = stampsIn(code);
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);

@@ -9,6 +9,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Build Gates adds about half as much time to a build with most bundlers. It no longer parses a
+  module twice, compiles a module without working out scopes when nothing else in it
+  is named `env`, and with esbuild compiles only the edited module in a rebuild. See
+  [what it costs](docs/guide/performance.md) (#159).
 - Windows is supported and tested. Three things failed there (#150): the Vite dev
   server could miss an edit to the Build Gates config and go on serving the code
   compiled for the old one, `build-gates test` could not start `npm` or a package's
