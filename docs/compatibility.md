@@ -83,7 +83,7 @@ The checks also use these tools, at one version each:
 | `@swc/jest` | 0.2.39 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
-| `@typescript-eslint/parser` | 8.75.0 |
+| `@typescript-eslint/parser` | 8.77.0 |
 | Playwright | 1.66.1 |
 | pnpm | 12.31.0 |
 | Yarn (`@yarnpkg/cli-dist`) | 4.19.0 |
@@ -405,7 +405,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 ## ESLint plugin
 
 `npm run test:eslint` packs `build-gates`, installs it with ESLint (9.0.0 or
-10.16.0) and `@typescript-eslint/parser` 8.75.0 into a copy of
+10.17.0) and `@typescript-eslint/parser` 8.77.0 into a copy of
 [examples/eslint](../examples/eslint/README.md), and lints it (ADR 0012).
 
 | Case | Result |
