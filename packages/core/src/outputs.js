@@ -85,7 +85,8 @@ function versionOf(file, fs) {
  */
 function stateFor(file, fs) {
   let states = onDisk;
-  if (fs !== nodeFs && (statOf(file, fs) === undefined || statOf(file, fs).text !== statOf(file, nodeFs)?.text)) {
+  const stat = fs === nodeFs ? undefined : statOf(file, fs);
+  if (fs !== nodeFs && (stat === undefined || stat.text !== statOf(file, nodeFs)?.text)) {
     if (!elsewhere.has(fs)) elsewhere.set(fs, new Map());
     states = elsewhere.get(fs);
   }
