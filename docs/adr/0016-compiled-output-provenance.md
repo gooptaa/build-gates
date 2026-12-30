@@ -167,6 +167,17 @@ for its own target.
   esbuild reads each file in its metafile's inputs in `onEnd`
   ([ADR 0015](0015-host-behavior.md)). The manifest is checked first, so the
   error can say which of the target and the config differs.
+- **A library compiled again (#133).** Webpack and Rspack treat a package in
+  `node_modules` as unchanged while its version is. After its library was
+  compiled again for the build's target, a cache or a watch session could
+  restore the module of the old target beside a manifest that now names this
+  one, and the build passed. The plugin adds a second pre-loader, for modules
+  a manifest lists, that records the manifest's stamp when the module is read.
+  A restored module whose recorded stamp is another one fails with `BG302`,
+  which says to delete the cache. One read before the library had a manifest
+  is compared with the file on disk, when no loader changes it. Rejected:
+  turning off the hosts' managed paths, which would slow every build, and
+  deleting the cache, which is the project's.
 - **Not checked.** A dependency the host leaves external, as a Vite SSR
   build does with `node_modules`, is loaded at run time and never seen.
   Vite's dev server, Vitest, and Jest don't bundle, so they don't check.

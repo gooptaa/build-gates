@@ -9,6 +9,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- With Webpack and Rspack, a library in `node_modules` that was compiled again
+  for the build's target no longer ships its old code from the build cache or
+  in a watch session. Both hosts reuse a package's modules while its version
+  is the same, and the check compared them with the new `build-gates.json`.
+  The build fails with `BG302` and says to delete the cache (#133).
+
+
 ## 0.1.0-beta.2
 
 The third beta: fixes from a stress test of the beta, detection of libraries

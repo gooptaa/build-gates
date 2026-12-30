@@ -474,6 +474,15 @@ Rspack, Rollup, and Vite also build the library with a later step that
 removes the stamp comments, and the manifest still records the stamp; and a
 module whose string holds the comment's text builds and runs on every host.
 
+**A library compiled again (#133).** `npm run test:webpack` and
+`npm run test:rspack` bundle a minified library in `node_modules` that was
+compiled for E2, then compile it for E3 with the same version and build the
+E3 app again: with the cache of a build that failed with `BG302`, with that of
+a build that passed because the library had no manifest, and in one watch
+session. Each fails with `BG302` or reads the library again, and never runs
+the E2 code. With the cache deleted, the build passes. With the detection
+removed, both hosts ship the E2 code after the failed build.
+
 Findings from adding these profiles:
 
 - **Module syntax.** When the compile-time import was a module's only import

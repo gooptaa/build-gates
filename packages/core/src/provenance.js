@@ -115,7 +115,7 @@ export function createProvenanceCheck(resolution) {
    * @param {string} code its source as the host loaded it
    * @returns {undefined | 'own' | BuildGatesError}
    */
-  return function check(file, code) {
+  function check(file, code) {
     // The manifest first: it records the target and the config in clear, so
     // the error can say which differs. A comment holds only the digest.
     const manifest = fromManifest(file);
@@ -130,5 +130,40 @@ export function createProvenanceCheck(resolution) {
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
     return manifest || stamps.length > 0 ? 'own' : undefined;
+  }
+
+  /** The stamp that the manifest which lists this module as an output records now, if there is one. */
+  check.recordedStamp = file => fromManifest(file)?.value.stamp;
+
+  /**
+   * BG302 for a module a host restored from its cache although the library
+   * has been compiled again since it was read (issue #133), so the manifest
+   * on disk does not describe its code. Undefined for any other module.
+   *
+   * @param {string} file the module's absolute path
+   * @param {string} code its source as the host has it
+   * @param {{ readStamp?: string, unchanged: boolean }} module the recorded
+   *   stamp when the module was read, and whether no loader changed its code
+   */
+  check.outdated = (file, code, { readStamp, unchanged }) => {
+    // One recorded for another target fails the check itself.
+    if (check.recordedStamp(file) !== own) return undefined;
+    const outdated = readStamp !== undefined ? readStamp !== own
+      // Read before the library had a manifest: compare the code itself.
+      : unchanged && withoutMark(code) !== withoutMark(readText(file));
+    return outdated ? new BuildGatesError(codes.MISMATCHED_OUTPUT,
+      'the build restored this module from its cache, from before the library was compiled again for ' +
+      `${quoteName(resolution.target)}, so its code can be for another target. Delete the build cache, or restart ` +
+      'the watch, and build again.', { file }) : undefined;
   };
+  return check;
+}
+
+const withoutMark = text => text?.replace(/^\uFEFF/, '');
+function readText(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
 }
