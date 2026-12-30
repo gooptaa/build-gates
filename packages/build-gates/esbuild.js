@@ -172,7 +172,11 @@ export function buildGates(options = {}) {
           // afterwards. Generate it when the caller reads it, with what other
           // builds in this process have finished by then: tsup runs one build
           // per format at the same time (issue #165).
-          const promise = { build, manifest: createManifest(resolution, { ...manifest, cwd: context.cwd }) };
+          const promise = {
+            build,
+            manifest: createManifest(resolution, { ...manifest, cwd: context.cwd }),
+            contents: new Map((result.outputFiles ?? []).map(file => [nameOf(file.path), file.contents])),
+          };
           generate({ promise });
           result.outputFiles?.push({
             path,

@@ -221,7 +221,8 @@ for its own target.
   formats, about one tsup build in ten left a manifest that a shorter one had
   been written over. Nothing tells the plugin when its caller is done, so it
   rewrites such a manifest when the process exits, from the files that changed
-  since their build. It never creates one, so a build only for its result, as in
+  since their build. When builds for two targets gave one file name, the contents
+  tell which build it is from, or, if the caller changed them, its manifest. It never creates one, so a build only for its result, as in
   a test, changes nothing. Until the exit, the file on disk can be incomplete,
   and a process that is killed leaves it so. Rejected: a manifest per build under
   its own name, which every reader of `build-gates.json` would have to find.

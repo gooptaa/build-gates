@@ -229,6 +229,31 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.js', 'more.js'], []]);
   });
 
+  test('two targets that promise one name: what the caller wrote last decides, not the build order (#170)', () => {
+    // Unchanged, the contents tell; changed, the manifest beside them does.
+    for (const change of ['', '// changed by the caller']) {
+      for (const lastWritten of [0, 1]) {
+        const file = newManifest();
+        mkdirSync(dirname(file), { recursive: true });
+        const builds = [E3, E0].map(resolution => {
+          const contents = Buffer.from(`code for ${resolution.target}`);
+          const promise = { build: {}, manifest: createManifest(resolution), contents: new Map([['lib.js', contents]]) };
+          const generate = () => serializeManifest(createManifest(resolution, combineOutputs(file, resolution, { compiled: ['lib.js'], promise })));
+          generate();
+          return { resolution, contents, generate };
+        });
+        for (const index of [1 - lastWritten, lastWritten]) {
+          writeFileSync(join(dirname(file), 'lib.js'), builds[index].contents + change);
+          writeFileSync(file, builds[index].generate());
+        }
+        settlePromised();
+        const manifest = JSON.parse(readFileSync(file, 'utf8'));
+        assert.deepEqual([manifest.target, manifest.outputs, manifest.others],
+          [builds[lastWritten].resolution.target, ['lib.js'], undefined]);
+      }
+    }
+  });
+
   test('the end of the process repairs manifests that callers wrote over each other', () => {
     const garble = (long, short) => short + long.slice(short.length);
     for (const last of [(long, short) => short, garble]) {
