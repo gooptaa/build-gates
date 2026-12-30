@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, renameSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,32 @@ export async function replaceFile(path, text) {
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${replacements++}.tmp`);
   await writeFile(temporary, text);
   await rename(temporary, path);
+}
+
+/**
+ * Save a file in place, as an editor does, without a moment when it is empty:
+ * one write, padded with newlines to at least the old length. Rollup's watcher
+ * loses a file on Linux once a rename has replaced it, so a watch session's
+ * later edits to it would go unseen after `replaceFile`.
+ */
+export async function overwriteFile(path, text) {
+  let file;
+  try {
+    file = await open(path, 'r+');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    await replaceFile(path, text);
+    return;
+  }
+  try {
+    const { size } = await file.stat();
+    const contents = Buffer.from(text);
+    const padded = Buffer.concat([contents, Buffer.alloc(Math.max(0, size - contents.length), '\n')]);
+    const { bytesWritten } = await file.write(padded, 0, padded.length, 0);
+    assert.equal(bytesWritten, padded.length, `${path} was written in part`);
+  } finally {
+    await file.close();
+  }
 }
 
 /**

@@ -12,7 +12,7 @@ import { build as viteBuild, createLogger, createServer } from 'vite';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
+  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -240,7 +240,7 @@ async function verifyBuildWatch() {
         await verifyBuild(dir, 'E3');
       },
       async edit() {
-        await replaceFile(configFile, configSource(['E3']));
+        await overwriteFile(configFile, configSource(['E3']));
       },
     },
     {
@@ -249,7 +249,7 @@ async function verifyBuildWatch() {
         await assertMissing(join(dir, 'index.html'));
       },
       async edit() {
-        await replaceFile(configFile, configSource(['E3', 'E3']));
+        await overwriteFile(configFile, configSource(['E3', 'E3']));
       },
     },
     {
@@ -257,7 +257,7 @@ async function verifyBuildWatch() {
         assert.match(error?.message ?? '', /\[BG003\]/);
       },
       async edit() {
-        await replaceFile(configFile, configSource(allNames));
+        await overwriteFile(configFile, configSource(allNames));
       },
     },
     {
@@ -275,7 +275,7 @@ async function verifyBuildWatch() {
         await assertMissing(join(dir, 'index.html'));
       },
       async edit() {
-        await replaceFile(configFile, configSource(allNames));
+        await overwriteFile(configFile, configSource(allNames));
       },
     },
     // Issue #67: an edit to a file the config imports rebuilds. One change
@@ -286,8 +286,8 @@ async function verifyBuildWatch() {
         await verifyBuild(dir, 'E3');
       },
       async edit() {
-        await replaceFile(groupsFile, groupsModule(['E3']));
-        await replaceFile(configFile, importingGroupConfig());
+        await overwriteFile(groupsFile, groupsModule(['E3']));
+        await overwriteFile(configFile, importingGroupConfig());
       },
     },
     {
@@ -295,7 +295,7 @@ async function verifyBuildWatch() {
         assert.ifError(error);
       },
       async edit() {
-        await replaceFile(sourceFile, groupedCheckout(source));
+        await overwriteFile(sourceFile, groupedCheckout(source));
       },
     },
     {
@@ -304,7 +304,7 @@ async function verifyBuildWatch() {
         assert.equal(render(await entryScript(dir)), 'E3: new checkout');
       },
       async edit() {
-        await replaceFile(groupsFile, groupsModule(['E2']));
+        await overwriteFile(groupsFile, groupsModule(['E2']));
       },
     },
     {
@@ -314,7 +314,7 @@ async function verifyBuildWatch() {
           'the watch rebuild ignored an edit to a file the config imports');
       },
       async edit() {
-        await replaceFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+        await overwriteFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
       },
     },
     {

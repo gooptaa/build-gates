@@ -14,7 +14,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
   prepareConsumer,
-  replaceFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
+  overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
 } from '../support.mjs';
 import { installedVersion, spec } from '../hosts.mjs';
 
@@ -242,7 +242,7 @@ async function verifyWatch() {
         await verifyBundle(join(dir, 'main.js'), 'E3');
       },
       async edit() {
-        await replaceFile(configFile, configSource(['E3']));
+        await overwriteFile(configFile, configSource(['E3']));
       },
     },
     {
@@ -251,7 +251,7 @@ async function verifyWatch() {
         await assertMissing(join(dir, 'main.js'));
       },
       async edit() {
-        await replaceFile(configFile, configSource(['E3', 'E3']));
+        await overwriteFile(configFile, configSource(['E3', 'E3']));
       },
     },
     {
@@ -259,7 +259,7 @@ async function verifyWatch() {
         assert.match(error?.message ?? '', /\[BG003\]/);
       },
       async edit() {
-        await replaceFile(configFile, configSource(allNames));
+        await overwriteFile(configFile, configSource(allNames));
       },
     },
     {
@@ -277,7 +277,7 @@ async function verifyWatch() {
         await assertMissing(join(dir, 'main.js'));
       },
       async edit() {
-        await replaceFile(configFile, configSource(allNames));
+        await overwriteFile(configFile, configSource(allNames));
       },
     },
     {
@@ -286,7 +286,7 @@ async function verifyWatch() {
         await verifyBundle(join(dir, 'main.js'), 'E3');
       },
       async edit() {
-        await replaceFile(configFile, groupConfig(['E3']));
+        await overwriteFile(configFile, groupConfig(['E3']));
       },
     },
     // A group membership change rebuilds with the new result (ADR 0013).
@@ -296,7 +296,7 @@ async function verifyWatch() {
         await verifyBundle(join(dir, 'main.js'), 'E3');
       },
       async edit() {
-        await replaceFile(sourceFile, groupedCheckout(source));
+        await overwriteFile(sourceFile, groupedCheckout(source));
       },
     },
     {
@@ -305,7 +305,7 @@ async function verifyWatch() {
         assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: new checkout');
       },
       async edit() {
-        await replaceFile(configFile, groupConfig(['E2']));
+        await overwriteFile(configFile, groupConfig(['E2']));
       },
     },
     {
@@ -315,8 +315,8 @@ async function verifyWatch() {
       },
       async edit() {
         // Issue #67: the group's members move to a file the config imports.
-        await replaceFile(groupsFile, groupsModule(['E1', 'E2']));
-        await replaceFile(configFile, importingGroupConfig());
+        await overwriteFile(groupsFile, groupsModule(['E1', 'E2']));
+        await overwriteFile(configFile, importingGroupConfig());
       },
     },
     {
@@ -328,7 +328,7 @@ async function verifyWatch() {
         assert.deepEqual(groups, { NEW: ['E1', 'E2'] });
       },
       async edit() {
-        await replaceFile(groupsFile, groupsModule(['E3']));
+        await overwriteFile(groupsFile, groupsModule(['E3']));
       },
     },
     {
@@ -337,7 +337,7 @@ async function verifyWatch() {
         assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
       },
       async edit() {
-        await replaceFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+        await overwriteFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
       },
     },
     {
