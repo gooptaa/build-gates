@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A file that is written twice within one step of the clock, 16 ms on Windows, is no
+  longer taken for unchanged when it keeps its size. A manifest could then name the
+  wrong target for it.
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).
