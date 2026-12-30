@@ -21,12 +21,16 @@ export const DEFAULT_MANIFEST_FILE = 'build-gates.json';
  * `stamp` and `outputs` (ADR 0016) appear only for a build that compiled a
  * module: the build's stamp, and its JavaScript outputs relative to the
  * manifest's directory, sorted, so a later build that bundles one of them can
- * tell what it was compiled for. `build-gates report` writes neither.
+ * tell what it was compiled for. `others` lists outputs still in the directory
+ * that earlier builds compiled for another target or config, with each one's
+ * target, config digest and stamp (issue #164). `build-gates report` writes
+ * none of them.
  *
- * @param {{ sourceRevision?: string, cwd?: string, stamp?: string, outputs?: readonly string[] }} [details]
+ * @param {{ sourceRevision?: string, cwd?: string, stamp?: string, outputs?: readonly string[],
+ *   others?: readonly { target: string, configDigest: string, stamp: string, outputs: readonly string[] }[] }} [details]
  *   `cwd`: the build's working directory, which configFile is relative to.
  */
-export function createManifest(resolution, { sourceRevision, cwd, stamp, outputs } = {}) {
+export function createManifest(resolution, { sourceRevision, cwd, stamp, outputs, others } = {}) {
   // Sources that named another target than the one built (issue #63). Only
   // when there are some, so other manifests are unchanged.
   const overridden = (resolution.overridden ?? []).filter(({ value }) => value !== resolution.target);
@@ -50,6 +54,7 @@ export function createManifest(resolution, { sourceRevision, cwd, stamp, outputs
     compilerVersion: version,
     ...(sourceRevision !== undefined && { sourceRevision }),
     ...(stamp !== undefined && { stamp, outputs: [...new Set(outputs ?? [])].sort() }),
+    ...(others !== undefined && { others }),
   };
 }
 

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  combineOutputs, createManifest, resolveBuildGates, serializeManifest, settleOutputs, targetStamp,
+  combineOutputs, createManifest, resolveBuildGates, serializeManifest, settleOutputs, settlePromised, targetStamp,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-outputs-')));
@@ -151,6 +151,98 @@ describe('outputs of builds that share a manifest (#129)', () => {
     rmSync(file);
     own.settle();
     assert.equal(existsSync(file), false);
+  });
+
+  const readOthers = file => (JSON.parse(readFileSync(file, 'utf8')).others ?? []).map(({ target, outputs }) => [target, outputs]);
+
+  test('a build for another target keeps the record of the files it leaves (#164)', () => {
+    const file = newManifest();
+    build(file, E3, ['lib.mjs', 'gone.mjs']);
+    rmSync(join(dirname(file), 'gone.mjs'));
+    build(file, E0, ['lib.cjs']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.cjs'], [['E3', ['lib.mjs']]]]);
+    // Its own target's next build lists it as its own again.
+    build(file, E3, ['more.mjs']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.mjs', 'more.mjs'], [['E0', ['lib.cjs']]]]);
+    // A file written for this target, or without compiled code, is no longer the other's.
+    build(file, E3, ['lib.cjs']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.cjs', 'lib.mjs', 'more.mjs'], []]);
+    build(file, E0, ['lib.mjs', 'lib.cjs', 'more.mjs'], { compiled: false });
+    assert.deepEqual([readOutputs(file), readOthers(file)], [undefined, []]);
+  });
+
+  test('the record of another target\'s files survives another process, and a build that compiled nothing', () => {
+    const file = newManifest();
+    write(file, E3, { stamp: targetStamp(E3), outputs: ['lib.mjs'] }, ['lib.mjs']);
+    build(file, E0, ['plain.js'], { compiled: false });
+    assert.deepEqual([readOutputs(file), readOthers(file)], [undefined, [['E3', ['lib.mjs']]]]);
+    // As another process reads it.
+    const others = JSON.parse(readFileSync(file, 'utf8')).others;
+    const elsewhere = newManifest();
+    write(elsewhere, E0, { others }, ['lib.mjs']);
+    build(elsewhere, E0, ['lib.cjs']);
+    assert.deepEqual([readOutputs(elsewhere), readOthers(elsewhere)], [['lib.cjs'], [['E3', ['lib.mjs']]]]);
+  });
+
+  test('parallel builds for two targets record both, whichever settles last', () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      for (const writeAllFirst of [false, true]) {
+        const file = newManifest();
+        const builds = [generate(file, E3, ['lib.mjs']), generate(file, E0, ['lib.cjs'])];
+        if (writeAllFirst) for (const index of order) builds[index].write();
+        for (const index of order) builds[index][writeAllFirst ? 'settle' : 'finish']();
+        const manifest = JSON.parse(readFileSync(file, 'utf8'));
+        assert.deepEqual([[manifest.target, manifest.outputs], ...readOthers(file)].sort(), [['E0', ['lib.cjs']], ['E3', ['lib.mjs']]]);
+      }
+    }
+  });
+
+  test('builds whose caller writes their files list each other\'s, before they exist (#165)', () => {
+    const file = newManifest();
+    const [esm, cjs] = [{}, {}];
+    const promise = (key, resolution, compiled) => combineOutputs(file, resolution,
+      { compiled, promise: { build: key, manifest: createManifest(resolution) } });
+    assert.deepEqual(promise(esm, E3, ['lib.mjs']).outputs, ['lib.mjs']);
+    assert.deepEqual(promise(cjs, E3, ['lib.cjs']).outputs, ['lib.cjs', 'lib.mjs']);
+    // Generated again when its caller reads it.
+    assert.deepEqual(promise(esm, E3, ['lib.mjs']).outputs, ['lib.cjs', 'lib.mjs']);
+    // A rebuild replaces its own names, and another target's are kept apart.
+    assert.deepEqual(promise(esm, E3, ['lib-2.mjs']).outputs, ['lib-2.mjs', 'lib.cjs']);
+    const mixed = promise(cjs, E0, ['lib.cjs']);
+    assert.deepEqual([mixed.outputs, mixed.others.map(({ target, outputs }) => [target, outputs])], [['lib.cjs'], [['E3', ['lib-2.mjs']]]]);
+    // A build that writes its own files lists only those that the caller has written.
+    build(file, E3, ['own.js']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['own.js'], []]);
+    writeFileSync(join(dirname(file), 'lib-2.mjs'), '');
+    build(file, E3, ['own.js']);
+    assert.deepEqual(readOutputs(file), ['lib-2.mjs', 'own.js']);
+  });
+
+  test('a build only for its result changes no record of the files on disk', () => {
+    const file = newManifest();
+    build(file, E3, ['lib.js']);
+    const before = readFileSync(file, 'utf8');
+    combineOutputs(file, E0, { compiled: ['lib.js'], promise: { build: {}, manifest: createManifest(E0) } });
+    settlePromised();
+    assert.equal(readFileSync(file, 'utf8'), before);
+    build(file, E3, ['more.js']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.js', 'more.js'], []]);
+  });
+
+  test('the end of the process repairs manifests that callers wrote over each other', () => {
+    const garble = (long, short) => short + long.slice(short.length);
+    for (const last of [(long, short) => short, garble]) {
+      const file = newManifest();
+      mkdirSync(dirname(file), { recursive: true });
+      const texts = ['a.js', 'b.js', 'c.js'].map(name => {
+        const promise = { build: {}, manifest: createManifest(E3) };
+        return serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: [name], promise })));
+      });
+      for (const name of ['a.js', 'b.js', 'c.js']) writeFileSync(join(dirname(file), name), '');
+      writeFileSync(file, last(texts[2], texts[0]));
+      settlePromised();
+      assert.deepEqual(readOutputs(file), ['a.js', 'b.js', 'c.js']);
+    }
   });
 
   /** A file system of its own at the same paths: `move` maps a path to where its files are. */

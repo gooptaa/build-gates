@@ -398,6 +398,23 @@ async function verifyProvenance() {
   cli(['scan', '--allow-map-sources', '--target', 'E2', 'out/stamp-E3'], { fails: /not for "E2"/ });
   cli(['scan', '--target', 'E9', 'out/stamp-E3'], { fails: /\[BG002\]/ });
   cli(['scan', '--config', 'build-gates.config.js', 'out/stamp-E3'], { fails: usageError });
+  // Outputs of two targets in one directory (#164): the manifest names the
+  // last build, and records the file that the first one left.
+  const e2 = JSON.parse(await readFile(join(root, 'out/stamp-E2/build-gates.json'), 'utf8'));
+  const mixed = JSON.parse(await readFile(join(root, 'out/stamp-E3/build-gates.json'), 'utf8'));
+  mixed.others = [{ target: 'E2', configDigest: e2.configDigest, stamp: e2.stamp, outputs: ['left.js'] }];
+  await cp(join(root, 'out/stamp-E3'), join(root, 'out/mixed'), { recursive: true });
+  await writeFile(join(root, 'out/mixed/build-gates.json'), JSON.stringify(mixed));
+  // Not when the file is gone.
+  cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/mixed']);
+  cli(['report', '--verify', 'out/mixed/build-gates.json', '--target', 'E3']);
+  await writeFile(join(root, 'out/mixed/left.js'), 'console.log("E2");\n');
+  output = cli(['scan', '--allow-map-sources', '--target', 'E3', 'out/mixed'], { fails: /1 problem in/ });
+  assert.match(output, /out\/mixed\/left\.js: compiled by Build Gates for another target or config \(bg1:[0-9a-f]{16}, for "E2"\), not for "E3"/);
+  cli(['scan', '--allow-map-sources', 'out/mixed'], { fails: /compiled for 2 targets or configs/ });
+  cli(['report', '--verify', 'out/mixed/build-gates.json', '--target', 'E3'],
+    { fails: /does not match: left\.js beside it was compiled for E2 by an earlier build/ });
+  console.log('cli scan and report --verify: a file another target\'s build left beside the manifest failed both');
   console.log('cli scan: one build passed with its stamp; a deploy mixing E2 and E3 builds failed, and with --target E3 named the E2 part');
 
   // doctor: a workspace library built with a plugin, and an Nx library.

@@ -9,6 +9,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A build for another target into the same directory no longer drops the record
+  of the files an earlier build left there. The manifest lists them under
+  `others`, with their target, so bundling one fails with `BG302`. `scan` and
+  `report --verify` now fail while such files are there: clean the directory, or
+  use one per target (#164).
+- With esbuild's `write: false`, as tsup uses it, the manifest lists the outputs
+  of every format, not only one. An app for another target could bundle an
+  unlisted format when `legalComments: 'none'` removed its stamp (#165).
 - `validate` and `doctor` fail on a `.vue`, `.svelte`, `.astro` or `.mdx` file
   that uses `env()`, as a build does. They said that nothing used it. The errors
   now say that Build Gates doesn't compile those files, and what to do (#142).

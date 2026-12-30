@@ -192,8 +192,7 @@ for its own target.
   replaced the others, so their outputs lost their record. A build now keeps
   the `outputs` of a manifest already there when its `stamp` equals the
   build's own, for files that still exist, and removes a name it writes itself
-  without compiled code. A manifest with another stamp is replaced, as one
-  file can name only one target. Outputs of one build, and builds in one
+  without compiled code. Outputs of one build, and builds in one
   process such as a Webpack multi-compiler, can all be generated before any is
   written. So each host updates the manifest once its files are on disk
   (`writeBundle` and `afterEmit`), with what other builds in the process have
@@ -204,6 +203,28 @@ for its own target.
   each other's record. Rejected: a content hash for each output, which would
   also notice a file rewritten later by a build without Build Gates. That
   case fails loudly with `BG302`, names the manifest, and existed before.
+- **Builds for two targets in one directory (#164).** A build used to replace
+  a manifest with another stamp, so the files the earlier build left there lost
+  their record, and an app could bundle one for the wrong target. The manifest
+  still names the target of the build that wrote it last, and now has `others`:
+  for each other stamp, its `target`, `configDigest`, `stamp`, and the `outputs`
+  that still exist and that no later build wrote. `BG302` and `scan` read it,
+  and `report --verify` fails on it. The field appears only when there are such
+  files, and `schemaVersion` stays 1: an older reader ignores it, as it had no
+  record of those files before. Rejected: only a warning, which leaves the next
+  build passing, and failing the build, which would break projects that build
+  each target into one directory with hashed names.
+- **Callers that write the files (#165).** With esbuild's `write: false`, the
+  caller writes the manifest, and tsup does so for each format at the same time,
+  to one path. Each manifest is generated when the caller reads it, with the
+  outputs of the builds that finished before. That is not enough: with three
+  formats, about one tsup build in ten left a manifest that a shorter one had
+  been written over. Nothing tells the plugin when its caller is done, so it
+  rewrites such a manifest when the process exits, from the files that changed
+  since their build. It never creates one, so a build only for its result, as in
+  a test, changes nothing. Until the exit, the file on disk can be incomplete,
+  and a process that is killed leaves it so. Rejected: a manifest per build under
+  its own name, which every reader of `build-gates.json` would have to find.
 - **Vite workers (#127).** Vite builds a worker with the plugins from
   `worker.plugins` and adds its files to the app's bundle, manifest included,
   where the default file name collided with the app's. A worker's plugin now

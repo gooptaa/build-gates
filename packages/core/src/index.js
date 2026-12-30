@@ -18,8 +18,8 @@ export {
 export { componentExtensions, componentReferencesCompileTime, unsupportedFileReason } from './components.js';
 export { inlineScripts } from './html.js';
 export { supportedNode, unsupportedNodeHint } from './node-version.js';
-export { combineOutputs, settleOutputs } from './outputs.js';
-export { createProvenanceCheck, stampComment, stampsIn, targetStamp } from './provenance.js';
+export { combineOutputs, settleOutputs, settlePromised } from './outputs.js';
+export { createProvenanceCheck, manifestRecords, stampComment, stampsIn, targetStamp } from './provenance.js';
 export {
   COMPILE_TIME_SPECIFIER, mentionsSpecifier, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';

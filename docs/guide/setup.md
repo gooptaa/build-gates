@@ -393,7 +393,8 @@ fails because it publishes the code the build removed (see
 `scan` also reads the stamps builds record: in each `build-gates.json` under
 the paths, dot directories and `node_modules` included, and in stamp
 comments that survived in the files it checks, inline scripts in HTML included. It fails when it finds more
-than one, as in a deploy directory that combines a Module Federation host
+than one, a file for another target that a build left beside its manifest
+included, as in a deploy directory that combines a Module Federation host
 and a remote, or an app and a library, built for different targets. With
 `--target`, which reads the config, every stamp must be that target's. A
 stamp-shaped string is not a stamp. Output without a manifest whose comments
@@ -450,10 +451,16 @@ the stamp with its own and fails with `BG302` if they differ
 Builds that write to the same directory for the same target and config, such
 as one per library format, share the manifest: each keeps the outputs the
 others recorded, as long as the files exist. A build for another target or
-config replaces the manifest, so files left there by the earlier one are no
-longer listed. Clean the directory first, or use one directory per target.
-Builds that run at the same time in separate processes can also replace each
-other's record; give those a directory each.
+config names itself in the manifest and moves the files that an earlier build
+left there to `others`, with the target of each. Bundling one still fails with
+`BG302`, and `scan` and `report --verify` fail while such a file is there. Clean
+the directory first, or use one directory per target.
+Builds that run at the same time in separate processes can replace each
+other's record; give those a directory each. A tool that runs esbuild with
+`write: false` writes the manifest itself, and may write one per format to the
+same path at once, as tsup does. The plugin rewrites it when the process exits
+normally, so a watch session, or a script that bundles the library in the same
+process, can see an incomplete one before that.
 
 The manifest contains no timestamps, so the same build into a clean directory
 produces the same file.

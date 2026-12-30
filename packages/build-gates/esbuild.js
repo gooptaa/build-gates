@@ -164,14 +164,27 @@ export function buildGates(options = {}) {
         const compiledNames = compiledFiles.size > 0 ? outputs.filter(output => !isCopy(output)).map(nameOf) : [];
         // Every other output, assets included, replaces an earlier one of its name.
         const own = { compiled: compiledNames, other: allOutputs.map(nameOf).filter(name => !compiledNames.includes(name)) };
-        const stamped = written
-          ? combineOutputs(path, resolution, own)
-          : compiledNames.length > 0 ? { stamp: targetStamp(resolution), outputs: compiledNames } : {};
-        const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
+        const generate = options => serializeManifest(createManifest(resolution, {
+          ...manifest, ...combineOutputs(path, resolution, { ...own, ...options }), cwd: context.cwd,
+        }));
         if (!written) {
-          result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
+          // The caller writes the files, so nothing can add to the manifest
+          // afterwards. Generate it when the caller reads it, with what other
+          // builds in this process have finished by then: tsup runs one build
+          // per format at the same time (issue #165).
+          const promise = { build, manifest: createManifest(resolution, { ...manifest, cwd: context.cwd }) };
+          generate({ promise });
+          result.outputFiles?.push({
+            path,
+            hash: '',
+            get contents() { return new TextEncoder().encode(generate({ promise })); },
+            // Other plugins may replace the contents of an output file.
+            set contents(value) { Object.defineProperty(this, 'contents', { value, writable: true, enumerable: true }); },
+            get text() { return new TextDecoder().decode(this.contents); },
+          });
           return undefined;
         }
+        const text = generate();
         try {
           writeFileSync(path, text);
           // Another host's builds in this process may write here too.
