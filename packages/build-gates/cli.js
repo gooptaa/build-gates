@@ -453,6 +453,16 @@ function repositoryWithout(file) {
   return repository && relative(repository, file).startsWith('..') ? repository : undefined;
 }
 
+/** The config and the local files it imports. */
+async function configFiles(configFile) {
+  try {
+    return (await loadConfigGraph(locateConfig({ cli: { config: configFile } }))).dependencies;
+  } catch {
+    // The config loaded before; a fresh load that fails leaves the config alone.
+    return [configFile];
+  }
+}
+
 /** Every check of the project's setup, each { name, status, detail, problems }. */
 async function checkSetup(values = {}) {
   const checks = [];
@@ -520,12 +530,7 @@ async function checkSetup(values = {}) {
   // Issue #62: a task runner's cache inputs must cover the config and the
   // files it imports, or the runner restores a build under the old config.
   if (config) {
-    let dependencies = [configFile];
-    try {
-      ({ dependencies } = await loadConfigGraph(locateConfig({ cli: { config: values.config } })));
-    } catch {
-      // The config loaded above; a fresh load that fails leaves the config alone.
-    }
+    const dependencies = await configFiles(configFile);
     for (const { name, ...result } of checkRunnerInputs(process.cwd(), configFile, dependencies)) report(name, result);
   }
 
@@ -635,8 +640,8 @@ async function init(args) {
   const { steps, done } = adapterSteps(cwd, findUpDir(cwd, dir => existsSync(join(dir, '.git'))));
   const checks = await checkSetup();
   const covered = name => checks.some(check => check.name === name && check.status === 'ok');
-  const runners = runnerSteps(cwd, configFile)
-    .filter(({ tool }) => !covered(tool === 'Nx' ? 'nx inputs' : 'turborepo inputs'));
+  const { steps: runnerInputs, outside } = runnerSteps(cwd, await configFiles(configFile));
+  const runners = runnerInputs.filter(({ tool }) => !covered(tool === 'Nx' ? 'nx inputs' : 'turborepo inputs'));
   for (const { tool, file } of done) say(`${file} has the plugin for ${tool}.`);
   if (steps.length === 0 && done.length === 0) {
     say('\nNo supported build or test tool is in package.json. See https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md');
@@ -647,8 +652,9 @@ async function init(args) {
   }
 
   // What the steps above don't already say.
-  const stepped = /^(?:target|hosts|.* adapter|nx inputs|turborepo inputs)$/;
-  const found = checks.filter(({ name, status }) => (status === 'fail' || status === 'warn') && !stepped.test(name));
+  const stepped = /^(?:target|hosts|.* adapter)$/;
+  const isStep = name => stepped.test(name) || (/^(?:nx|turborepo) inputs$/.test(name) && outside.length === 0);
+  const found = checks.filter(({ name, status }) => (status === 'fail' || status === 'warn') && !isStep(name));
   if (found.length > 0) {
     say('\nbuild-gates doctor also found:\n');
     printChecks(found);

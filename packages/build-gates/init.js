@@ -113,26 +113,33 @@ export function adapterSteps(cwd, repository) {
   return { steps, done };
 }
 
-/** The cache inputs for Nx or Turborepo, if the project is in such a workspace. */
-export function runnerSteps(cwd, configFile) {
+/**
+ * The cache inputs for Nx or Turborepo, if the project is in such a workspace:
+ * the config and the local files it imports. `outside` has those that no input
+ * can name, as they aren't in the workspace.
+ */
+export function runnerSteps(cwd, configFiles) {
   const path = (from, to) => relative(from, to).split(sep).join('/');
-  const steps = [];
+  const isInside = (dir, file) => !/^(?:\.\.\/|\.\.$|[A-Za-z]:|\/)/.test(path(dir, file));
   for (const dir of upwards(cwd)) {
-    const local = !path(cwd, configFile).startsWith('../');
-    if (existsSync(join(dir, 'nx.json'))) {
-      const input = local ? `{projectRoot}/${path(cwd, configFile)}` : `{workspaceRoot}/${path(dir, configFile)}`;
+    const turbo = join(dir, 'turbo.json');
+    const hasTurbo = existsSync(turbo) && !/"extends"\s*:/.test(readFileSync(turbo, 'utf8'));
+    const hasNx = existsSync(join(dir, 'nx.json'));
+    if (!hasTurbo && !hasNx) continue;
+    const inputs = (own, workspace) => configFiles.filter(file => isInside(dir, file))
+      .map(file => `, ${JSON.stringify(isInside(cwd, file) ? own + path(cwd, file) : workspace + path(dir, file))}`).join('');
+    const steps = [];
+    if (hasNx) {
       steps.push({ tool: 'Nx', exists: true,
-        code: `"inputs": ["default", { "env": "BUILD_GATES_TARGET" }, "${input}"]`,
+        code: `"inputs": ["default", { "env": "BUILD_GATES_TARGET" }${inputs('{projectRoot}/', '{workspaceRoot}/')}]`,
         note: 'Add these to each target that builds or tests, or Nx can restore a build for another environment.' });
     }
-    const turbo = join(dir, 'turbo.json');
-    if (existsSync(turbo) && !/"extends"\s*:/.test(readFileSync(turbo, 'utf8'))) {
-      const input = local ? path(cwd, configFile) : `$TURBO_ROOT$/${path(dir, configFile)}`;
+    if (hasTurbo) {
       steps.push({ tool: 'Turborepo', file: path(cwd, turbo) || basename(turbo), exists: true,
-        code: `"env": ["BUILD_GATES_TARGET"],\n"inputs": ["$TURBO_DEFAULT$", "${input}"]`,
+        code: `"env": ["BUILD_GATES_TARGET"],\n"inputs": ["$TURBO_DEFAULT$"${inputs('', '$TURBO_ROOT$/')}]`,
         note: 'Add these to each task that builds or tests, and write each environment to its own output directory.' });
     }
-    if (steps.length > 0) return steps;
+    return { steps, outside: configFiles.filter(file => !isInside(dir, file)) };
   }
-  return steps;
+  return { steps: [], outside: [] };
 }

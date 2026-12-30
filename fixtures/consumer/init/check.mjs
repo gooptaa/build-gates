@@ -133,7 +133,10 @@ async function verifyEsbuild() {
   console.log('init: the esbuild code builds each environment, and fails without the plugin');
 }
 
-/** doctor accepts the cache inputs that init prints, for an app's own config and for the workspace's. */
+/**
+ * doctor accepts the cache inputs that init prints, for an app's own config and
+ * for the workspace's, with the files that it imports.
+ */
 async function verifyRunners() {
   for (const own of [true, false]) {
     const workspace = join(esbuildRoot, own ? 'own' : 'shared');
@@ -144,9 +147,15 @@ async function verifyRunners() {
     await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'shop', type: 'module', scripts: { build: 'x' } }));
     await writeFile(join(workspace, 'nx.json'), '{}');
     await writeFile(join(workspace, 'turbo.json'), '{ "tasks": { "build": {} } }');
-    const { steps } = (own || init(workspace, ['--environments', 'qa,prod'])) && init(app, own ? ['--environments', 'qa,prod'] : []);
+    const home = own ? app : workspace;
+    init(home, ['--environments', 'qa,prod']);
+    await mkdir(join(home, 'gates'));
+    await writeFile(join(home, 'gates/names.js'), "export default ['qa', 'prod'];\n");
+    await writeFile(join(home, 'build-gates.config.js'), "import environments from './gates/names.js';\nexport default { environments };\n");
+    const { steps } = init(app);
     const [nx, turbo] = steps;
     assert.deepEqual(steps.map(({ tool }) => tool), ['Nx', 'Turborepo']);
+    for (const { code } of steps) assert.match(code, /build-gates\.config\.js".*gates\/names\.js"/);
     await writeFile(join(app, 'project.json'), `{ "targets": { "build": { "executor": "nx:run-script", ${nx.code} } } }`);
     await writeFile(join(workspace, 'turbo.json'), `{ "tasks": { "build": { ${turbo.code} } } }`);
     const output = cli(app, ['doctor', '--target', 'qa']).stdout;
@@ -154,6 +163,11 @@ async function verifyRunners() {
     assert.match(output, /ok {4}turborepo inputs/);
     assert.deepEqual(init(app).steps, []);
   }
+  // No input can name a file outside the workspace: doctor's warning stays.
+  const app = join(esbuildRoot, 'own/apps/shop');
+  await writeFile(join(esbuildRoot, 'names.js'), "export default ['qa', 'prod'];\n");
+  await writeFile(join(app, 'build-gates.config.js'), "import environments from '../../../names.js';\nexport default { environments };\n");
+  assert.deepEqual(init(app).warnings.map(({ check }) => check), ['nx inputs', 'turborepo inputs']);
   console.log('init: doctor accepts the Nx and Turborepo inputs it prints');
 }
 
