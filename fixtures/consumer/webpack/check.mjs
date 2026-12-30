@@ -13,6 +13,7 @@ import { TraceMap, originalPositionFor, sourceContentFor } from '@jridgewell/tra
 import webpack from 'webpack';
 
 import { releaseAgeArg } from '../hosts.mjs';
+import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
   groupConfig, groupedCheckout, groupsModule, importingGroupConfig, packageTarball, replaceFile, watchSteps,
 } from '../support.mjs';
@@ -544,6 +545,7 @@ try {
   await verifySourceMap();
   await verifyPersistentCache();
   await verifyNodeApiCache();
+  await verifyStaleLibrary({ host: 'webpack', root, bundler: webpack, cache: cacheDirectory => ({ type: 'filesystem', cacheDirectory }) });
   await verifyCliMatrix();
   await verifyWatch();
   await verifyWatchResolutionErrors();

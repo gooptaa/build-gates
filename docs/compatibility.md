@@ -461,9 +461,11 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 
 **Compiled for another target (ADR 0016).** A library compiled for E2 by the
 esbuild plugin, unminified, is bundled by each host's JavaScript entry in
-four forms: beside its `build-gates.json`, without it, so only its stamp
+five forms: beside its `build-gates.json`, without it, so only its stamp
 comment records the target, beside its manifest without the comment, as a
-minifier leaves it, and installed as a package under `node_modules`.
+minifier leaves it, that form in a directory below the manifest with a
+`{ "type": "module" }` `package.json` (#130), and installed as a package under
+`node_modules`.
 For each, an E3 build fails with `BG302`: from the manifest, naming `"E2"`
 and the manifest's path, or from the comment. An E2 build passes and runs
 the library, and its manifest records the stamp although the build compiled
@@ -482,6 +484,15 @@ an E3 build that bundles it fails with `BG302` and an E2 build runs it. An E3
 build into the same directory then lists only its own output, and two more
 that run in parallel, on every host but Vite, are both listed. With
 0.1.0-beta.2, the second build's manifest listed only its own output.
+
+**A library compiled again (#133).** `npm run test:webpack` and
+`npm run test:rspack` bundle a minified library in `node_modules` that was
+compiled for E2, then compile it for E3 with the same version and build the
+E3 app again: with the cache of a build that failed with `BG302`, with that of
+a build that passed because the library had no manifest, and in one watch
+session. Each fails with `BG302` or reads the library again, and never runs
+the E2 code. With the cache deleted, the build passes. With the detection
+removed, both hosts ship the E2 code after the failed build.
 
 Findings from adding these profiles:
 
@@ -517,7 +528,7 @@ and runs the installed `node_modules/.bin/build-gates` link
 | `scan` | A Vite build of E2 with the plugin and `sourcemap: true` emits no specifier; its map embeds `src/checkout.js`, so the scan fails, and passes with `--allow-map-sources`. A build without the plugin that marks the specifier external fails at the import's line and column, and its inline map fails too. An indexed map whose section embeds the module fails. Maps without sources, a module that names the specifier only in a comment, and files under `node_modules` pass. `--forbid 'new checkout'` passes on the E2 code and fails on its map's sources; `--forbid 'classic checkout'` fails at its line and column. A missing path, a `package.json` argument, and an empty `--forbid` exit with 2, and a directory with nothing to scan fails. |
 | `scan` stamps (ADR 0016) | Vite builds of E2 and E3 each pass with their one stamp, and a module with a stamp-shaped string passes. A directory holding the E3 build and the E2 build under `remote/` fails, naming both manifests, and so does the E3 build with the E2 manifest under `.next/server`; with `--target E3` it fails naming only the E2 one. `--target E2` on the E3 build fails, `--target E9` fails with `BG002`, and `--config` without `--target` exits with 2. |
 | `doctor` workspace libraries (ADR 0016) | In an npm workspace, a library whose `vite.config.ts` imports `build-gates/vite` and that an app depends on is a warning naming both; the app's config and a library's `vitest.config.ts` are not. Without it, the check is `ok`. In an Nx workspace, a `project.json` library with a `rollup.config.mjs` that imports `build-gates/rollup` is a warning. A pnpm workspace with an inline `packages: ['packages/*']` whose root package depends on such a library is a warning that names the root. |
-| `scan --forbid` | Beside a clean `main.js`, the forbidden text is found in `.json`, `.css`, `.svg`, `.rsc`, `.txt`, `.webmanifest` and `.jsx` files, in `.next/server/…` and `standalone/node_modules/…`, in a `.js.gz` and a `.css.br` file (decompressed), and in a binary file by byte offset. Text under `.git` is not reported. Scanning `standalone`, which holds only `node_modules`, finds it. A `.gz` file that is not gzip fails the scan (#64). |
+| `scan --forbid` | Beside a clean `main.js`, the forbidden text is found in `.json`, `.css`, `.svg`, `.rsc`, `.txt`, `.webmanifest` and `.jsx` files, in `.next/server/…` and `standalone/node_modules/…`, in a `.js.gz`, a `.css.br` and a two-frame `.js.zst` file (decompressed), and in a binary file by byte offset. Text under `.git` is not reported. Scanning `standalone`, which holds only `node_modules`, finds it. A `.gz` file that is not gzip fails the scan (#64), as does a `.zst` file that is truncated, empty, not Zstandard, or followed by other bytes (#132). |
 | Usage errors | `--target` with `--all-targets`, a missing path, an unknown command, `--verify` with `--output`, and `scan` without a path or with a file it does not read exit with 2. |
 
 TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:

@@ -357,6 +357,12 @@ async function prepareLibrary() {
   await mkdir(join(root, 'lib/manifest-only'), { recursive: true });
   await writeFile(join(root, 'lib/manifest-only/main.js'), compiled.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g, ''));
   await cp(join(dist, 'build-gates.json'), join(root, 'lib/manifest-only/build-gates.json'));
+  // The same, in a format's own directory below the manifest, with the
+  // package.json that marks its files as ES modules (#130).
+  await mkdir(join(root, 'lib/marked/esm'), { recursive: true });
+  await cp(join(root, 'lib/manifest-only/main.js'), join(root, 'lib/marked/esm/main.js'));
+  await writeFile(join(root, 'lib/marked/esm/package.json'), '{ "type": "module" }\n');
+  await writeFile(join(root, 'lib/marked/build-gates.json'), JSON.stringify({ ...recorded, outputs: ['esm/main.js'] }));
   await writeFile(join(root, 'lib/package.json'), JSON.stringify({ name: 'lib', private: true, type: 'module' }));
 
   const installed = join(root, 'node_modules/@acme/lib');
@@ -376,7 +382,7 @@ async function prepareLibrary() {
   await writeFile(join(root, 'src/stamp-in-string.js'),
     "export const example = '/*! build-gates bg1:0000000000000000 */';\nconsole.log(example);\n");
   for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'],
-    ['manifest-only', '../lib/manifest-only/main.js'], ['installed', '@acme/lib']]) {
+    ['manifest-only', '../lib/manifest-only/main.js'], ['marked', '../lib/marked/esm/main.js'], ['installed', '@acme/lib']]) {
     await writeFile(join(root, `src/uses-lib-${name}.js`),
       `import { libInfo } from '${from}';\nconsole.log(libInfo());\n`);
   }
@@ -388,6 +394,7 @@ async function verifyProvenance(host) {
   });
   for (const [name, why] of [['beside', /"E2", as .*build-gates\.json records/], ['comment', /its stamp is bg1:/],
     ['manifest-only', /"E2", as .*manifest-only[\\/]build-gates\.json records/],
+    ['marked', /"E2", as .*marked[\\/]build-gates\.json records/],
     ['installed', /"E2", as .*node_modules[\\/]@acme[\\/]lib[\\/]build-gates\.json records/]]) {
     const entry = `src/uses-lib-${name}.js`;
     await assert.rejects(build(entry, 'E3'),

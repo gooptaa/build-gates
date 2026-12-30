@@ -21,6 +21,21 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   as `plugins`, builds with the default options again, and the app's manifest
   lists the workers' files. A worker compiled for another target or config
   than the app fails with `BG301` (#127).
+- `scan --forbid` decompresses `.zst` files, and fails on one that is
+  truncated or not Zstandard. It searched their compressed bytes and reported
+  that they did not contain the text (#132).
+- `doctor` reads extglobs such as `+(a|b)`, character classes and nested braces
+  in Nx inputs, instead of warning that they don't cover the config. It says it
+  cannot tell for an input with `!(…)` (#131).
+- With Webpack and Rspack, a library in `node_modules` that was compiled again
+  for the build's target no longer ships its old code from the build cache or
+  in a watch session. Both hosts reuse a package's modules while its version
+  is the same, and the check compared them with the new `build-gates.json`.
+  The build fails with `BG302` and says to delete the cache (#133).
+- A build finds the `build-gates.json` of a library compiled for another target
+  when the bundled file is beside a `package.json` without a name, such as
+  `{ "type": "module" }` in `dist/esm`. That file ended the search, and the
+  build shipped the library's code without `BG302` (#130).
 
 ## 0.1.0-beta.2
 

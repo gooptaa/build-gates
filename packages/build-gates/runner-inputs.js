@@ -82,11 +82,49 @@ function findUp(start, accept, stop) {
   }
 }
 
-/** A glob, as Nx and Turborepo write them, as a regular expression over posix paths. */
-export function globToRegExp(glob) {
+const escaped = text => text.replace(/[.+^$()|[\]{}*?\\]/g, '\\$&');
+
+/** The index of the bracket that closes the one at `open`, counting nested ones; -1 without one. */
+function closing(glob, open, [left, right]) {
+  let depth = 0;
+  for (let index = open; index < glob.length; index += 1) {
+    if (glob[index] === left) depth += 1;
+    else if (glob[index] === right && (depth -= 1) === 0) return index;
+  }
+  return -1;
+}
+
+/** `text` split at each `separator` outside nested braces and parentheses. */
+function alternatives(text, separator) {
+  const parts = [''];
+  let depth = 0;
+  for (const char of text) {
+    if (char === '{' || char === '(') depth += 1;
+    else if (char === '}' || char === ')') depth -= 1;
+    if (char === separator && depth === 0) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts;
+}
+
+/** Whether a pattern holds `!(…)`, after a leading `!` that excludes what it matches. */
+const hasNegatedGroup = pattern => pattern.replace(/^!(?!\()/, '').includes('!(');
+
+function globSource(glob, extglob) {
   let source = '';
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index];
+    if (extglob && '+*?@!'.includes(char) && glob[index + 1] === '(') {
+      const end = closing(glob, index + 1, '()');
+      if (end > 0) {
+        const group = alternatives(glob.slice(index + 2, end), '|').map(part => globSource(part, extglob)).join('|');
+        // Nx does not read `!(…)` as a shell does, so it is any text here;
+        // `covered` lets it exclude a file, never cover one.
+        source += char === '!' ? '[^/]*' : `(?:${group})${char === '@' ? '' : char}`;
+        index = end;
+        continue;
+      }
+    }
     if (char === '*' && glob[index + 1] === '*') {
       index += 1;
       if (glob[index + 1] === '/') {
@@ -99,20 +137,48 @@ export function globToRegExp(glob) {
       source += '[^/]*';
     } else if (char === '?') {
       source += '[^/]';
+    } else if (char === '[') {
+      // A `]` right after the opening, or after its negation, is a member.
+      const negated = /[!^]/.test(glob[index + 1] ?? '');
+      const start = index + (negated ? 2 : 1);
+      const end = glob.indexOf(']', start + 1);
+      const members = glob.slice(start, end).replace(/[\\\]^[]/g, '\\$&');
+      let set;
+      try {
+        // Reversed ranges, such as [z-a], are errors here and match nothing.
+        if (end > 0 && !members.includes('/')) set = new RegExp(`[${members}]`).source;
+      } catch {
+        // Read as literal text below.
+      }
+      if (set) {
+        source += negated ? `(?!/)[^${set.slice(1)}` : set;
+        index = end;
+      } else {
+        source += '\\[';
+      }
     } else if (char === '{') {
-      const end = glob.indexOf('}', index);
+      const end = closing(glob, index, '{}');
       if (end < 0) {
         source += '\\{';
       } else {
-        source += `(?:${glob.slice(index + 1, end).split(',').map(part => part.replace(/[.+^$()|[\]\\]/g, '\\$&')
-          .replace(/\*/g, '[^/]*')).join('|')})`;
+        source += `(?:${alternatives(glob.slice(index + 1, end), ',').map(part => globSource(part, extglob)).join('|')})`;
         index = end;
       }
     } else {
-      source += char.replace(/[.+^$()|[\]\\]/g, '\\$&');
+      source += escaped(char);
     }
   }
-  return new RegExp(`^${source}$`);
+  return source;
+}
+
+/**
+ * A glob, as Nx, Turborepo, git, and package managers write them, as a
+ * regular expression over posix paths. `extglob` reads `+(a|b)`, `*(…)`,
+ * `?(…)` and `@(…)`, as Nx does, and `!(…)` as any text; elsewhere they are
+ * literal text.
+ */
+export function globToRegExp(glob, { extglob = false } = {}) {
+  return new RegExp(`^${globSource(glob, extglob)}$`);
 }
 
 /**
@@ -120,11 +186,13 @@ export function globToRegExp(glob) {
  * matches it, and no negated pattern excludes it, wherever it appears in
  * the list, as Nx's task hasher applies exclusions. Turborepo's are read the
  * same way.
- * Patterns are relative to the workspace root.
+ * Patterns are relative to the workspace root. One with `!(…)` does not count
+ * as covering a file, since doctor cannot tell which files Nx matches with it.
  */
-function covered(file, patterns) {
-  const test = pattern => globToRegExp(pattern.replace(/^\.?\//, '')).test(file);
-  return patterns.some(pattern => !pattern.startsWith('!') && test(pattern))
+function covered(file, patterns, globs) {
+  const test = pattern => globToRegExp(pattern.replace(/^\.?\//, ''), globs).test(file);
+  const positive = pattern => !pattern.startsWith('!') && !(globs?.extglob && hasNegatedGroup(pattern));
+  return patterns.some(pattern => positive(pattern) && test(pattern))
     && !patterns.some(pattern => pattern.startsWith('!') && test(pattern.slice(1)));
 }
 
@@ -251,6 +319,7 @@ function checkNx(cwd, configFile, dependencies) {
   }).filter(({ env }) => env.includes(TARGET_VARIABLE));
 
   return report('Nx', tasks, root, describeFiles(configFile, dependencies), {
+    globs: { extglob: true },
     patterns: task => task.files.map(substitute),
     // Nx hashes only the files in its project graph, which leaves out ignored files.
     excluded: rel => ignored(root, rel, ['.nxignore']),
@@ -347,17 +416,17 @@ function checkTurbo(cwd, configFile, dependencies) {
  * out ignored files, so a file only the default glob covers is covered only
  * when git does not ignore it.
  */
-function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaultGlob, global = [], always = () => false }) {
+function coveredBy(rel, list, task, { defaultsExclude, excludedByDefault, defaultGlob, globs, global = [], always = () => false }) {
   // Files the runner always hashes, and each separate input set, such as
   // Turborepo's globalDependencies, with its own exclusions.
-  if (always(rel) || (global.length > 0 && covered(rel, global))) return true;
-  if (!covered(rel, list)) return false;
+  if (always(rel) || (global.length > 0 && covered(rel, global, globs))) return true;
+  if (!covered(rel, list, globs)) return false;
   if (!defaultsExclude?.(task) || !excludedByDefault(rel)) return true;
-  return covered(rel, list.filter(pattern => pattern !== defaultGlob));
+  return covered(rel, list.filter(pattern => pattern !== defaultGlob), globs);
 }
 
 function report(runner, tasks, root, files, options) {
-  const { patterns, suggest, noTasks, excluded = () => false } = options;
+  const { patterns, suggest, noTasks, globs, excluded = () => false } = options;
   // `cache: false` always runs the task, so nothing stale can be restored.
   const uncached = tasks.filter(task => task.cache === false).map(task => task.name);
   if (tasks.length === 0) return { status: 'warn', detail: noTasks };
@@ -373,7 +442,10 @@ function report(runner, tasks, root, files, options) {
       if (rel === undefined) {
         problems.push(`${task.name}: ${toPosix(file)}, ${role}, is outside the workspace, so no ${runner} input can name it`);
       } else if (excluded(rel) || !coveredBy(rel, list, task, options)) {
-        problems.push(`${task.name}: no input covers ${rel}, ${role}; add ${suggest(file)}`);
+        const unread = globs?.extglob && !excluded(rel) && list.some(hasNegatedGroup);
+        problems.push(unread
+          ? `${task.name}: doctor cannot tell whether an input with !(…) covers ${rel}, ${role}; add ${suggest(file)}`
+          : `${task.name}: no input covers ${rel}, ${role}; add ${suggest(file)}`);
       }
     }
   }
