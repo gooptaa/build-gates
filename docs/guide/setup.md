@@ -6,7 +6,8 @@ supported tool. The [examples](../../examples) are complete projects for each.
 
 Supported versions: Node `^22.18.0 || ^24.11.0 || ^26.13.0`, Webpack `^5.101.0`, Rspack
 `^2.2.0`, Rollup `^4.0.0 || ^5.0.0` (Rollup 5 itself requires Node 22.22.0),
-Vite `^7.0.0 || ^8.0.0`, Vitest `^5.1.2`, esbuild `^0.28.0`,
+Vite `^7.0.0 || ^8.0.0`, Vitest `^5.1.2`,
+esbuild `^0.25.0 || ^0.26.0 || ^0.27.0 || ^0.28.0`,
 Jest `^29.0.0 || ^30.2.0`, and
 optionally ESLint `^9.0.0 || ^10.0.0`.
 See [compatibility](../compatibility.md#supported-versions) for what is tested.

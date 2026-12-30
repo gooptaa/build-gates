@@ -9,6 +9,7 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- esbuild 0.25, 0.26 and 0.27 are supported, as well as 0.28 (#153).
 - A build for another target into the same directory no longer drops the record
   of the files an earlier build left there. The manifest lists them under
   `others`, with their target, so bundling one fails with `BG302`. `scan` and

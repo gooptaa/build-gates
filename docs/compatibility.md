@@ -65,7 +65,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
 | Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0, 7.3.8, 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
-| esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
+| esbuild | `^0.25.0 \|\| ^0.26.0 \|\| ^0.27.0 \|\| ^0.28.0` | 0.25.0, 0.25.12, 0.26.0, 0.27.7, 0.28.0, 0.28.2 |
 | Jest | `^29.0.0 \|\| ^30.2.0` | 29.0.0, 29.7.0 with Babel 7.29.21; 30.2.0, 30.5.2 |
 | ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0, 10.17.0 |
 
@@ -566,13 +566,14 @@ version in `fixtures/consumer/typescript7/package.json`.
 Before this check, `doctor` crashed with a `TypeError` in a project with
 TypeScript 7.
 
-### Vite 7 and Jest 29
+### Vite 7, Jest 29 and esbuild 0.25 to 0.27
 
-The workspace and both host sets have Vite 8 and Jest 30. `npm run test:previous`
+The workspace and both host sets have Vite 8, Jest 30 and esbuild 0.28. `npm run test:previous`
 (#153) installs the previous majors into the consumers of the existing checks
 and runs those checks unchanged: the newest releases, in
 `fixtures/consumer/previous/package.json`, with the newest host set, and the
-oldest, 7.0.0 and 29.0.0, with the oldest set.
+oldest, 7.0.0 and 29.0.0, with the oldest set. For esbuild, 0.25.12, 0.26.0 and
+0.27.7 run with the newest set and 0.25.0 with the oldest; `hosts.json` lists them.
 
 | Check | With |
 | --- | --- |
@@ -580,13 +581,17 @@ oldest, 7.0.0 and 29.0.0, with the oldest set.
 | The Vitest check | Vitest 5 on Vite 7 |
 | The contract's four Vite profiles and the library cases | Vite 7 |
 | The Jest check, with `babel-jest`, `@swc/jest` and `ts-jest` in CommonJS and ESM, and the runs with the transformer removed | Jest 29, with Babel 7, which its `babel-jest` needs |
+| The esbuild check: the build script, watch and rebuild, `write: false`, syntax, and the builds with the plugin missing or skipped | esbuild 0.25, 0.26 and 0.27 |
+| The contract's four esbuild profiles and the library cases | esbuild 0.25, 0.26 and 0.27 |
 
-No plugin code changed for either. Without the plugin, Vite 7 can word the
+No plugin code changed for any of them. esbuild before 0.25.7 can't parse
+`import defer`, with or without the plugin, so the check leaves that case out
+there. Without the plugin, Vite 7 can word the
 failure as `No known conditions for "./compile-time" specifier in "build-gates"
 package`. npm installs `build-gates` beside Vite 7.0.0 and 7.3.8, which bring
 their own older esbuild, without `--legacy-peer-deps`. The optimizer, groups,
-browser and framework checks run with Vite 8 only, and the package manager
-checks don't include these majors.
+browser and framework checks run with Vite 8 and esbuild 0.28 only, and the package manager
+checks don't include these versions.
 
 ### Rollup 5
 
