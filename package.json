@@ -49,7 +49,7 @@
     "@rollup/plugin-typescript": "12.4.0",
     "@rspack/cli": "2.3.7",
     "@rspack/core": "2.3.7",
-    "@swc/core": "1.16.31",
+    "@swc/core": "1.16.32",
     "@swc/jest": "0.2.39",
     "@typescript-eslint/parser": "8.75.0",
     "@yarnpkg/cli-dist": "4.19.0",
@@ -67,11 +67,11 @@
     "typescript": "6.0.3",
     "vite": "8.4.4",
     "vitest": "5.1.2",
-    "webpack": "5.114.1",
-    "webpack-cli": "7.3.3"
+    "webpack": "5.114.3",
+    "webpack-cli": "7.3.4"
   },
   "overrides": {
     "glob": "^15.0.3",
-    "minimatch": "^11.0.12"
+    "minimatch": "^11.0.25"
   }
 }
