@@ -1,5 +1,10 @@
 # Contributing
 
+Ask questions and report bugs in
+[issues](https://github.com/gooptaa/build-gates/issues/new/choose), and report
+vulnerabilities [privately](SECURITY.md). Everyone follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
 Use the [roadmap](docs/roadmap.md) to pick a work package. Design feedback and
 reproducible fixture plans can be proposed in a GitHub issue. Include the ADR
 affected, the expected behavior, and how to verify it.
