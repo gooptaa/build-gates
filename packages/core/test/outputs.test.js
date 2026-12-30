@@ -318,6 +318,44 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(accepts(file, 'lib.js'), [true, false]);
   });
 
+  test('another process that replaced a promised output keeps it when a build here notices first (#170)', () => {
+    const file = newManifest();
+    mkdirSync(dirname(file), { recursive: true });
+    const promise = { build: {}, manifest: createManifest(E3), contents: new Map([['lib.js', Buffer.from('code for E3')]]) };
+    const source = serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: ['lib.js'], promise })));
+    writeFileSync(join(dirname(file), 'lib.js'), 'code for E3');
+    writeFileSync(file, source);
+    writeFileSync(join(dirname(file), 'lib.js'), 'code for E0');
+    writeFileSync(file, serializeManifest(createManifest(E0, { stamp: targetStamp(E0), outputs: ['lib.js'] })));
+    build(file, E3, ['more.js']);
+    settlePromised();
+    assert.deepEqual([accepts(file, 'lib.js'), accepts(file, 'more.js')], [[false, true], [true, false]]);
+  });
+
+  test('a rebuild for another config: whichever result its caller writes decides (#170)', () => {
+    for (const change of ['', '// changed by the caller']) {
+      for (const written of [0, 1]) {
+        const file = newManifest();
+        mkdirSync(dirname(file), { recursive: true });
+        const context = {};
+        const results = [E3, E0].map(resolution => {
+          const contents = Buffer.from(`code for ${resolution.target}`);
+          const promise = { build: context, manifest: createManifest(resolution), contents: new Map([['lib.js', contents]]) };
+          const generate = () => serializeManifest(createManifest(resolution, combineOutputs(file, resolution, { compiled: ['lib.js'], promise })));
+          generate();
+          return { contents, generate };
+        });
+        const source = results[written].generate();
+        // Only looked at: it must not count as the latest again.
+        results[1 - written].generate();
+        writeFileSync(join(dirname(file), 'lib.js'), results[written].contents + change);
+        writeFileSync(file, source);
+        settlePromised();
+        assert.deepEqual(accepts(file, 'lib.js'), change ? [false, false] : [written === 0, written === 1]);
+      }
+    }
+  });
+
   test('another process that replaced a promised output has the last word (#170)', () => {
     const file = newManifest();
     mkdirSync(dirname(file), { recursive: true });
