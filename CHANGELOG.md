@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A watcher whose files are written by its caller, as with tsup, no longer hides
+  that something else has since built one of them for another target. An app could
+  bundle that file until the watcher ended (#179).
+- A file that another process replaced with one without gates no longer fails with
+  `BG302` after this process builds again, unless its caller writes the files (#180).
 - esbuild 0.25, 0.26 and 0.27 are supported, as well as 0.28 (#153).
 - A build for another target into the same directory no longer drops the record
   of the files an earlier build left there. The manifest lists them under
