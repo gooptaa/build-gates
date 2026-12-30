@@ -16,7 +16,8 @@ import { assertHostVersions, hostNames, releaseAgeArg } from './hosts.mjs';
 
 export const repo = fileURLToPath(new URL('../../', import.meta.url));
 export const allNames = ['E0', 'E1', 'E2', 'E3'];
-export const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing|external))/i;
+// Vite 7 words it "No known conditions for" the specifier.
+export const resolutionError = /(?=.*build-gates)(?=.*compile-time)(?=.*(?:resolv|find|export|missing|external|no known conditions))/i;
 
 export const configSource = (names, groups) => [
   "import { defineConfig } from 'build-gates/config';",

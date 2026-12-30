@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -32,8 +32,16 @@ export const hostSetName = process.env.BUILD_GATES_HOSTS ?? 'newest';
 assert.ok(Object.hasOwn(hostSets, hostSetName),
   `BUILD_GATES_HOSTS must be one of ${Object.keys(hostSets).join(', ')}`);
 
+/**
+ * Versions to use instead, of hosts or tools, for the consumers a check
+ * installs: the previous majors check (fixtures/consumer/previous) sets them.
+ */
+const overrides = JSON.parse(process.env.BUILD_GATES_HOST_VERSIONS ?? '{}');
+export const isOverridden = name => Object.hasOwn(overrides, name);
+
 /** The selected host versions. */
-export const hosts = hostSets[hostSetName];
+export const hosts = { ...hostSets[hostSetName],
+  ...Object.fromEntries(Object.entries(overrides).filter(([name]) => hostNames.includes(name))) };
 
 /** An install spec, such as vite@8.4.1, for a host in the selected set. */
 export const spec = name => {
@@ -49,7 +57,7 @@ export const spec = name => {
 export const toolSpec = name => {
   assert.ok(devDependencies[name], `${name} is not in the root devDependencies`);
   assert.ok(!hostNames.includes(name), `${name} is a host: use spec()`);
-  return `${name}@${devDependencies[name]}`;
+  return `${name}@${overrides[name] ?? devDependencies[name]}`;
 };
 
 /**
@@ -77,6 +85,21 @@ export function installedVersion(name, dir) {
     }
   }
   return undefined;
+}
+
+/**
+ * Import a host from the consumer at `root` when its version is overridden, and
+ * from the workspace otherwise.
+ */
+export const importHost = (name, root) => (isOverridden(name)
+  ? import(pathToFileURL(importEntry(name, root)).href) : import(name));
+
+/** The file that `import` resolves a package's main entry to; require() can resolve another. */
+function importEntry(name, root) {
+  const dir = join(root, 'node_modules', name);
+  const { exports, module, main } = readJson(join(dir, 'package.json'));
+  const pick = entry => (entry === undefined || typeof entry === 'string' ? entry : pick(entry.import ?? entry.default));
+  return join(dir, pick(exports?.['.'] ?? exports) ?? module ?? main);
 }
 
 /** Fail unless each named host resolves from `dir` at the selected version. */

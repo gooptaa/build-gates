@@ -17,6 +17,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - With esbuild's `write: false`, as tsup uses it, the manifest lists the outputs
   of every format, not only one. An app for another target could bundle an
   unlisted format when `legalComments: 'none'` removed its stamp (#165).
+- Vite 7 and Jest 29 are supported. npm refused to install `build-gates` next to
+  them. Jest 29 needs Babel 7 with `babel-jest` (#153).
 - TypeScript can check and complete the names in `env()`: register your config
   in the new `Register` interface of `build-gates/compile-time`. Without a
   registration, `env()` takes any string, as before (#145).
