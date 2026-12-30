@@ -57,7 +57,7 @@ export function stampsIn(code) {
 }
 
 /** Whether a parsed manifest records compiled outputs with a stamp. */
-const isStampedManifest = value => value?.tool === 'build-gates' && value.schemaVersion === 1
+export const isStampedManifest = value => value?.tool === 'build-gates' && value.schemaVersion === 1
   && typeof value.stamp === 'string' && Array.isArray(value.outputs)
   && typeof value.target === 'string' && typeof value.configDigest === 'string';
 

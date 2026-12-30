@@ -291,6 +291,15 @@ serves it. Editing the config while the dev server runs recompiles the modules
 that use Build Gates. Vitest runs the plugins from the same config, so
 `BUILD_GATES_TARGET=E3 vitest run` tests the code compiled for E3.
 
+Vite builds a worker with its own plugins. If a worker uses `env()`, add the
+plugin there too:
+
+```js
+export default { plugins: [buildGates()], worker: { plugins: () => [buildGates()] } };
+```
+
+Give both the same target and config, or the build fails with `BG301`.
+
 ## esbuild
 
 ```js
@@ -418,7 +427,16 @@ the stamp with its own and fails with `BG302` if they differ
 ([ADR 0016](../adr/0016-compiled-output-provenance.md)). With
 `manifest: false`, a build writes neither, but still checks what it bundles.
 
-The manifest contains no timestamps, so the same build produces the same file.
+Builds that write to the same directory for the same target and config, such
+as one per library format, share the manifest: each keeps the outputs the
+others recorded, as long as the files exist. A build for another target or
+config replaces the manifest, so files left there by the earlier one are no
+longer listed. Clean the directory first, or use one directory per target.
+Builds that run at the same time in separate processes can also replace each
+other's record; give those a directory each.
+
+The manifest contains no timestamps, so the same build into a clean directory
+produces the same file.
 
 ## ESLint (optional)
 

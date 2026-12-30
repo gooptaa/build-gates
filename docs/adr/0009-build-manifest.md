@@ -58,6 +58,11 @@ last fields. `build-gates report` writes neither, so `report` and an adapter
 agree on every other field. Webpack and Rspack now emit the manifest at
 `PROCESS_ASSETS_STAGE_REPORT`, after the hosts settle output names.
 
+*Amended for issues #127 and #129.* Builds for the same target and config
+that write the same manifest file combine their `outputs` instead of
+replacing them; see [ADR 0016](0016-compiled-output-provenance.md). The same
+bytes for the same inputs therefore holds for a clean output directory.
+
 It is serialized as two-space JSON with a final newline, without timestamps,
 so the same inputs give the same bytes. The digest is the same one used in
 cache keys (ADR 0002).

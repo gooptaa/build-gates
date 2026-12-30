@@ -2,8 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, createProvenanceCheck, mentionsSpecifier,
-  serializeManifest, targetStamp, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
+  serializeManifest, settleOutputs, targetStamp, transform,
 } from '#core';
 
 import { PLUGIN, createSession, duplicatePlugins, manifestCollision, parseOptions } from './plugin-core.js';
@@ -137,18 +137,22 @@ export function buildGates(options = {}) {
         ]);
         if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
         const base = dirname(path);
-        const stamped = compiledAny ? {
-          stamp: targetStamp(resolution),
-          outputs: outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/')),
-        } : {};
+        const written = build.initialOptions.write !== false;
+        const names = outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/'));
+        // Another build that writes to this directory may have recorded its
+        // outputs in the same manifest: keep them (issue #129).
+        const stamped = written
+          ? combineOutputs(path, resolution, compiledAny ? { compiled: names } : { compiled: [], other: names })
+          : compiledAny ? { stamp: targetStamp(resolution), outputs: names } : {};
         const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
-        if (build.initialOptions.write === false) {
+        if (!written) {
           result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
           return undefined;
         }
         try {
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, text);
+          settleOutputs(path, resolution);
         } catch (writeError) {
           return { errors: [{ text: `Build Gates: could not write the manifest: ${writeError.message}` }] };
         }

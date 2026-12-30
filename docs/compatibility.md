@@ -273,6 +273,8 @@ the dev server, JavaScript sources.
 | Missing and unknown targets | No target fails with `BG001`; `E9` and `e3` fail with `BG002`. No output is written. |
 | Plugin removed | Fails resolving `build-gates/compile-time`. No output is written. |
 | Plugin excluding the sources | Fails with `BG301`. No output is written. |
+| Library in the default formats, `es` and `umd` (#129) | The manifest of the one build lists both outputs. |
+| Workers (#127) | An app with two workers that use `env()`, with the plugin in `plugins` and `worker.plugins`, as two plugins or one shared object, builds for E3 with only E3 code, and the app's manifest lists the workers' files, and its own when it uses `env()`. With the worker's plugin set to E2, the build fails with `BG301` and writes no output; without it, resolving `build-gates/compile-time` fails. |
 | Plugin added twice, `E2` then `E3` | `vite build` fails with `BG301`, naming the count, and writes no output. `createServer` rejects with it (#77). |
 | Syntax the host builds (#70) | A `vite build` of a `.ts` module with a standard `@dec accessor` field and an `assert { type: 'json' }` import compiles for E3 with no specifier or `env(` left. Without the plugin, the build fails resolving the specifier and writes nothing. The plugin's `transform` returns `null` for a module it cannot parse (`import defer`) that only mentions the specifier. |
 | Build source map | With `--minify false`, the selected branch maps to its original line and column, with the original source content. |
@@ -473,6 +475,13 @@ with `ssr.noExternal`; an external dependency is never checked. Webpack,
 Rspack, Rollup, and Vite also build the library with a later step that
 removes the stamp comments, and the manifest still records the stamp; and a
 module whose string holds the comment's text builds and runs on every host.
+
+Each host also builds the library twice into one directory under two names
+(#129). The manifest lists both, and with the first output's comment removed,
+an E3 build that bundles it fails with `BG302` and an E2 build runs it. An E3
+build into the same directory then lists only its own output, and two more
+that run in parallel, on every host but Vite, are both listed. With
+0.1.0-beta.2, the second build's manifest listed only its own output.
 
 Findings from adding these profiles:
 

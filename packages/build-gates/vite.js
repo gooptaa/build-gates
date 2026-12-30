@@ -12,16 +12,51 @@ import { createPlugin, duplicatePlugins } from './plugin-core.js';
 const RECHECK_MS = [100, 1000];
 
 /**
+ * App builds in progress whose plugin writes a manifest, each with what its
+ * worker builds recorded, by worker entry. Vite builds a worker with the
+ * plugins from worker.plugins, which are other instances, and adds its files
+ * to the app's bundle, so the app's manifest covers them (issue #127). A
+ * worker build has the app's root and outDir, which name the app build.
+ */
+const appBuilds = new Map();
+function appKey({ environment }, fileName) {
+  const { root, build } = environment.getTopLevelConfig();
+  return JSON.stringify([root, build.outDir, fileName]);
+}
+const isWorkerBuild = context => context.environment?.config.isWorker === true;
+
+const nested = {
+  /** In a worker build: hand the record to the app build. False if none writes a manifest. */
+  deliver(context, bundle, record, fileName) {
+    if (!isWorkerBuild(context)) return false;
+    const workers = appBuilds.get(appKey(context, fileName))?.workers;
+    if (!workers) return false;
+    const entry = Object.values(bundle).find(file => file.type === 'chunk' && file.isEntry)?.facadeModuleId;
+    if (record) workers.set(entry, record);
+    else workers.delete(entry);
+    return true;
+  },
+  /** In the app build: the records of the workers whose files are in this bundle. */
+  collect(context, bundle, fileName) {
+    return [...appBuilds.get(appKey(context, fileName))?.workers.values() ?? []]
+      .map(record => ({ ...record, outputs: record.outputs.filter(name => Object.hasOwn(bundle, name)) }))
+      .filter(record => record.outputs.length > 0);
+  },
+};
+
+/**
  * Vite integration for Build Gates. Runs before Vite's own transforms in dev
  * and build, and reloads the config when it changes in the dev server.
  *
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} [options]
  */
 export function buildGates(options = {}) {
-  const { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor } =
-    createPlugin(options, { name: 'build-gates', host: 'Vite' });
+  const { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor, manifest } =
+    createPlugin(options, { name: 'build-gates', host: 'Vite', nested });
   /** The Vitest instance, when the plugin runs in Vitest. */
   let vitest;
+  /** This plugin's app builds in progress, by Vite environment: their keys in appBuilds. */
+  const registered = new Map();
   /** The dev server's file watcher, when there is one. */
   let watcher;
   /** Whether a file is the config or one of the files it imports. */
@@ -77,11 +112,28 @@ export function buildGates(options = {}) {
     // and the files it imports even when they are outside the root, such as
     // at a monorepo's top level.
     async buildStart(...args) {
+      if (manifest && this.environment?.mode === 'build' && !isWorkerBuild(this) && !registered.has(this.environment)) {
+        const key = appKey(this, manifest.fileName);
+        if (!appBuilds.has(key)) appBuilds.set(key, { builds: 0, workers: new Map() });
+        appBuilds.get(key).builds += 1;
+        registered.set(this.environment, key);
+      }
       try {
         await plugin.buildStart.apply(this, args);
       } finally {
         if (watcher) for (const file of getState().files ?? []) watcher.add(file);
       }
+    },
+
+    // The last build of this app is over. In watch mode Vite reuses a
+    // worker's files in later rebuilds, so its record is kept.
+    closeBundle() {
+      const key = registered.get(this.environment);
+      if (key === undefined || this.meta.watchMode) return;
+      registered.delete(this.environment);
+      const app = appBuilds.get(key);
+      app.builds -= 1;
+      if (app.builds === 0) appBuilds.delete(key);
     },
 
     // Vitest's fsModuleCache reuses transformed modules across runs and

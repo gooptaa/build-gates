@@ -77,6 +77,8 @@ The compiler reports every problem in a module together, in source order.
 - **Watch mode:** the target changed between rebuilds, for example because
   `BUILD_GATES_TARGET` changed. Restart the watch.
 - **Manifest:** the manifest's file name is also the name of a build output.
+- **Vite workers:** the plugins in `plugins` and `worker.plugins` have different
+  targets or configs. Give both the same ones.
 
 ## Finding errors early
 

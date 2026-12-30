@@ -9,6 +9,17 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Builds that share an output directory now share its `build-gates.json`. A
+  second build for the same target and config, such as a library's CommonJS
+  build after its ES module build, keeps the outputs the first one recorded.
+  Before, it replaced them, so an app for another target could bundle the
+  first format without `BG302`. Vite's library mode writes two formats by
+  default (#129).
+- A Vite worker that uses `env()`, with the plugin in `worker.plugins` as well
+  as `plugins`, builds with the default options again, and the app's manifest
+  lists the workers' files. A worker compiled for another target or config
+  than the app fails with `BG301` (#127).
+
 ## 0.1.0-beta.2
 
 The third beta: fixes from a stress test of the beta, detection of libraries

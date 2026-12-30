@@ -3,8 +3,9 @@ import { isAbsolute, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig, locateConfig,
-  parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, targetStamp, validateConfig,
+  BuildGatesError, codes, combineOutputs, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig,
+  locateConfig, parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, settleOutputs, targetStamp,
+  validateConfig,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
@@ -68,6 +69,7 @@ export class BuildGatesPlugin {
 
     const { target, config, test, include, exclude } = this.options;
     const { manifest } = this;
+    const manifestFile = compilation => resolve(compilation.getPath(compiler.outputPath, {}), manifest.fileName);
     const inputs = { cwd: compiler.context, options: { target, config } };
 
     // Locating the config does not load it, so it cannot see a stale module.
@@ -262,11 +264,24 @@ export class BuildGatesPlugin {
         // maps and other auxiliary files.
         const outputs = [...compilation.chunks].flatMap(chunk => [...chunk.files])
           .map(name => posix.relative(base, name));
-        const stamped = compiledAny ? { stamp: targetStamp(state.resolution), outputs } : {};
+        // Another build that writes to this directory, such as another
+        // config of a multi-compiler, may have recorded its outputs in the
+        // same manifest: keep them (issue #129).
+        const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
+          ...(compiledAny ? { compiled: outputs } : { compiled: [], other: outputs }), fs: compiler.outputFileSystem,
+        });
         compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
           serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }))));
       });
     });
+
+    // Once the files are written, account for a build that wrote the same
+    // manifest meanwhile, and for outputs that output.clean removed.
+    if (manifest) {
+      compiler.hooks.afterEmit.tap(NAME, compilation => {
+        if (state.resolution) settleOutputs(manifestFile(compilation), state.resolution, { fs: compiler.outputFileSystem });
+      });
+    }
 
     // Webpack emits despite module errors outside production mode. Never emit
     // a build that Build Gates rejected.
