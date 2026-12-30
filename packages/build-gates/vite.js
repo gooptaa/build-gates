@@ -132,6 +132,14 @@ export function buildGates(options = {}) {
     ...plugin,
     enforce: 'pre',
 
+    // Vite's dev server bundles installed packages ahead of time, and SSR
+    // builds and Vitest leave them to Node. Neither runs the plugin on them.
+    config() {
+      const { packages } = options;
+      return packages?.length > 0
+        ? { optimizeDeps: { exclude: [...packages] }, ssr: { noExternal: [...packages] } } : undefined;
+    },
+
     // The dev server's buildStart is not given the plugins, so check here:
     // this fails vite build, the dev server, and Vitest alike.
     configResolved(config) {

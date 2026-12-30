@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The bundler plugins take `packages`, the installed packages to compile, such as
+  `packages: ['@acme/ui']`. The `exclude` pattern the guide gave for that did not work
+  with pnpm. See [Sharing gated libraries](docs/guide/libraries.md) (#155).
 - A watcher whose files are written by its caller, as with tsup, no longer hides
   that something else has since built one of them for another target. An app could
   bundle that file until the watcher ended (#179).

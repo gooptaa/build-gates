@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, renameSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, open, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, open, readFile, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -206,6 +206,28 @@ export async function verifyMidBuildEdit({ host, root, configFile, build }) {
 
 export async function createRoot(name) {
   return realpath(await mkdtemp(join(tmpdir(), `build-gates-${name}-`)));
+}
+
+/**
+ * Install a library another team published with its env() calls in place, as
+ * pnpm does: a link to a directory inside node_modules/.pnpm. The library's
+ * own dependency `inner` uses env() too.
+ */
+export async function installTeamLibrary(root) {
+  const store = join(root, 'node_modules/.pnpm/@acme+ui@1.0.0/node_modules');
+  for (const [name, source] of [
+    ['@acme/ui', "export const ui = () => (env('E3') ? 'ui for E3' : 'ui for another target');\n"],
+    ['inner', "export const inner = () => (env('E3') ? 'inner for E3' : 'inner for another target');\n"],
+  ]) {
+    await mkdir(join(store, name), { recursive: true });
+    await writeFile(join(store, name, 'package.json'), JSON.stringify({
+      name, version: '1.0.0', type: 'module', exports: { '.': './index.js', './nested': './nested.js' },
+    }));
+    await writeFile(join(store, name, 'index.js'), `import { env } from 'build-gates/compile-time';\n${source}`);
+  }
+  await writeFile(join(store, '@acme/ui/nested.js'), "export { inner } from 'inner';\n");
+  await mkdir(join(root, 'node_modules/@acme'), { recursive: true });
+  await symlink(join(store, '@acme/ui'), join(root, 'node_modules/@acme/ui'), 'junction');
 }
 
 export function runIn(root, baseEnv) {
