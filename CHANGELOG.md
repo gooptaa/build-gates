@@ -15,6 +15,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   Before, it replaced them, so an app for another target could bundle the
   first format without `BG302`. Vite's library mode writes two formats by
   default (#129).
+- With esbuild, `build-gates.json` no longer lists files that the build only
+  copied, such as with the `file` loader, as compiled outputs (#129).
 - A Vite worker that uses `env()`, with the plugin in `worker.plugins` as well
   as `plugins`, builds with the default options again, and the app's manifest
   lists the workers' files. A worker compiled for another target or config

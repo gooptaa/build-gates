@@ -269,7 +269,10 @@ export class BuildGatesPlugin {
         // Another build that writes to this directory, such as another
         // config of a multi-compiler, may have recorded its outputs in the
         // same manifest: keep them (issue #129).
-        const own = { compiled: compiledAny ? outputs : [], other: compiledAny ? [] : outputs };
+        const compiled = compiledAny ? outputs : [];
+        // Every other file, assets included, replaces an earlier output of its name.
+        const other = compilation.getAssets().map(({ name }) => posix.relative(base, name)).filter(name => !compiled.includes(name));
+        const own = { compiled, other };
         const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
           ...own, fs: compiler.outputFileSystem,
         });
