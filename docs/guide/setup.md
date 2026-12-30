@@ -337,6 +337,13 @@ and its options as `transformerOptions`: Build Gates compiles the modules that
 use `env()`, then hands every module to that transformer. `@swc/jest` works the
 same way.
 
+`ts-jest` works too, with `isolatedModules: true` in the `tsconfig.json` it uses.
+Without that, its type checker can read a test file from disk instead of the code
+Build Gates compiled, and the test fails with `Cannot find module
+'build-gates/compile-time'`. Check types with `tsc --noEmit` instead. In a file
+that uses `env()`, a stack trace through `ts-jest` has the right line, but its
+column can be off.
+
 ## Vue, Svelte, Astro and MDX files
 
 Build Gates compiles JavaScript and TypeScript modules. It does not compile code
