@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const outdated = /\[BG302\][^]*restored this module from its cache, from before the library was compiled again for "E3"/;
 
@@ -14,7 +15,7 @@ const outdated = /\[BG302\][^]*restored this module from its cache, from before 
  * @param {{ host: string, root: string, bundler: Function, cache(directory: string): object }} options
  */
 export async function verifyStaleLibrary({ host, root, bundler, cache }) {
-  const { BuildGatesPlugin } = await import(createRequire(join(root, 'package.json')).resolve('build-gates/webpack'));
+  const { BuildGatesPlugin } = await import(pathToFileURL(createRequire(join(root, 'package.json')).resolve('build-gates/webpack')).href);
   const dir = join(root, 'node_modules/@acme/stale');
   const appEntry = join(root, 'src/uses-stale.js');
   const manifest = join(dir, 'dist/build-gates.json');

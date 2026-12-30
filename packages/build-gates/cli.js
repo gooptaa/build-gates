@@ -1,7 +1,7 @@
 // The build-gates command: check that sources compile for each target, run a
 // command once per target, and check a project's setup. None of these replace
 // the adapters: a build that skips its adapter still fails on its own.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -9,13 +9,15 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
+import { spawn } from 'cross-spawn';
+
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
   componentExtensions, componentReferencesCompileTime, configDigest, createManifest, inlineScripts, manifestRecords, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
   resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
-import { errorProblems, exitCodes, formats, relativeTo, toGithub, toJson } from './cli-output.js';
+import { dataPath, errorProblems, exitCodes, formats, relativeTo, toGithub, toJson } from './cli-output.js';
 import { checkRunnerInputs } from './runner-inputs.js';
 import { checkWorkspaceLibraries } from './workspace-libraries.js';
 import { decompressZstd } from './zstd.js';
@@ -187,7 +189,7 @@ async function validate(args) {
   const paths = positionals.length > 0 ? positionals : ['.'];
   const { modules, failures } = await compileSources(await findSources(paths), resolutions);
 
-  const result = { configFile: display(configFile), targets, modules: modules.map(display) };
+  const result = { configFile: dataPath(configFile), targets, modules: modules.map(dataPath) };
   say(`Config: ${display(configFile)}. Targets: ${targets.join(', ')}.`);
   if (modules.length === 0) {
     say(`No module under ${paths.join(', ')} uses ${COMPILE_TIME_SPECIFIER}.`);
@@ -208,10 +210,20 @@ async function validate(args) {
  * Run a command with the target set; resolves to its exit description, or null
  * on success, and whether it started. With --format json, its stdout goes to
  * stderr, so that stdout holds only the JSON document.
+ *
+ * On Windows, npm and package bins are .cmd files, which Node starts only
+ * through a shell. cross-spawn finds them and quotes the arguments for it.
  */
 function runFor(command, commandArgs, env) {
   return new Promise(done => {
-    const child = spawn(command, commandArgs, { stdio: ['inherit', format === 'json' ? 2 : 'inherit', 'inherit'], env });
+    let child;
+    try {
+      child = spawn(command, commandArgs, { stdio: ['inherit', format === 'json' ? 2 : 'inherit', 'inherit'], env });
+    } catch (error) {
+      // cross-spawn throws for what it can't pass on safely, such as a line break to a .cmd file.
+      done({ started: false, failure: error.message });
+      return;
+    }
     child.on('error', error => done({ started: false, failure: error.code === 'ENOENT' ? `${command} was not found` : error.message }));
     child.on('exit', (code, signal) => done({ started: true, failure: code === 0 ? null : signal ? `killed by ${signal}` : `exit code ${code}` }));
   });
@@ -571,7 +583,7 @@ async function verifyManifest(file, values) {
     manifest = JSON.parse(text);
   } catch (error) {
     complain(`${display(file)}: not a manifest: ${error.message}.`);
-    return { manifestFile: display(file), problems: [{ kind: 'manifest', message: `not a manifest: ${error.message}`, file }] };
+    return { manifestFile: dataPath(file), problems: [{ kind: 'manifest', message: `not a manifest: ${error.message}`, file }] };
   }
   const { file: configFile, config } = readConfig(values.config);
   const selected = selectTarget({ cli: values.target });
@@ -595,7 +607,7 @@ async function verifyManifest(file, values) {
     }
   }
   const result = {
-    manifestFile: display(file), configFile: display(configFile), expectedTarget: expected,
+    manifestFile: dataPath(file), configFile: dataPath(configFile), expectedTarget: expected,
     target: typeof manifest?.target === 'string' ? manifest.target : undefined,
   };
   if (problems.length > 0) {
@@ -835,8 +847,8 @@ async function scan(args) {
   const result = {
     filesScanned: total,
     expectedTarget: own?.target,
-    stamps: [...stamps].map(([stamp, { files: from, targets }]) => ({ stamp, targets: [...targets], files: from.map(display) })),
-    unreadable: unreadable.map(display),
+    stamps: [...stamps].map(([stamp, { files: from, targets }]) => ({ stamp, targets: [...targets], files: from.map(dataPath) })),
+    unreadable: unreadable.map(dataPath),
   };
   const scanned = `${plural(total, 'file', 'files')} under ${positionals.join(', ')}`;
   const notRead = unreadable.length === 0 ? ''

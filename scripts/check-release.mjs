@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { packPackage } from './pack-package.mjs';
 import { checkRelease, distTag } from './release-version.mjs';
@@ -36,7 +36,10 @@ try {
   // The registry's dist.integrity is this digest of the uploaded file.
   assert.equal(await digest(first.tarball), first.integrity);
   // The published README links to its own version's docs, at paths that exist.
-  const unpacked = spawnSync('tar', ['-xzOf', first.tarball, 'package/README.md'], { encoding: 'utf8' });
+  const unpacked = spawnSync('tar', ['-xzOf', basename(first.tarball), 'package/README.md'], {
+    // By name: GNU tar reads the colon in a Windows path as a host name.
+    cwd: dirname(first.tarball), encoding: 'utf8',
+  });
   assert.equal(unpacked.status, 0, unpacked.stderr);
   const links = [...unpacked.stdout.matchAll(/github\.com\/gooptaa\/build-gates\/blob\/([^/]+)\/([^)#\s]+)/g)];
   assert.ok(links.length > 0, 'the packed README has no links to the docs');

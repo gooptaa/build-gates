@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps,
+  prepareConsumer, replaceFile, resolutionError, runIn, verifyMapping, verifySource, watchSteps, removeRoot,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -532,5 +532,5 @@ try {
   await verifyWatch();
 } finally {
   process.chdir(cwd);
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }

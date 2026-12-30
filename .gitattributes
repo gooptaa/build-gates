@@ -1,0 +1,2 @@
+# The checks compare file contents, so check them out the same way on Windows.
+* text=auto eol=lf

@@ -29,7 +29,7 @@ pass with, and ends at its next major:
 
 | Host | Peer range | Oldest tested | Newest tested | Why the floor |
 | --- | --- | --- | --- | --- |
-| Webpack | `^5.101.0` | 5.101.0 | 5.113.0 | webpack-cli 7, which the checks drive, requires it. |
+| Webpack | `^5.101.0` | 5.101.0 | 5.113.0 | webpack-cli 7, which the checks drive there, requires it; webpack-cli 8 needs 5.112.0. |
 | webpack-cli | (not a peer) | 7.0.0 | 7.3.1 | First release of the major. |
 | Rspack (`@rspack/core`) | `^2.2.0` | 2.2.0 | 2.3.7 | Earlier 2.x releases recompile modules that use Build Gates on every warm build (ADR 0014). |
 | @rspack/cli | (not a peer) | 2.2.0 | 2.3.7 | Matches `@rspack/core`. |

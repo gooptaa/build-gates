@@ -10,6 +10,11 @@ export interface BuildGatesOptions {
   /** Module paths to skip. Defaults to node_modules. */
   exclude?: FileCondition;
   /**
+   * Installed packages to compile too, by name, such as ['@acme/ui']: libraries
+   * published with their env() calls in place. Not with `exclude`.
+   */
+  packages?: readonly string[];
+  /**
    * The manifest that names the target, written into the output directory
    * by default as build-gates.json: a relative file name or an object to
    * name it otherwise, or `false` to write none. A build that compiled a

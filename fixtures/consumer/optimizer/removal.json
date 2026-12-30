@@ -33,6 +33,39 @@
         ]
       }
     },
+    "rspack": {
+      "minified": {
+        "kept": [
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter",
+          "side-effect-import"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
     "rollup": {
       "minified": {
         "kept": [
@@ -157,6 +190,39 @@
         "kept": [
           "switch",
           "local-const",
+          "exported-const",
+          "function-wrapper",
+          "object-property",
+          "default-parameter",
+          "side-effect-import"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      }
+    },
+    "rspack": {
+      "minified": {
+        "kept": [
+          "default-parameter"
+        ],
+        "output": [
+          "barrel: shared",
+          "default-parameter: other",
+          "negated-else: other",
+          "side-effect-import: module loaded",
+          "switch: other",
+          "ternary: other"
+        ]
+      },
+      "readable": {
+        "kept": [
+          "switch",
           "exported-const",
           "function-wrapper",
           "object-property",

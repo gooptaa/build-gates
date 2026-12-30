@@ -1,0 +1,21 @@
+name: Support for a tool or version
+description: A bundler, test runner, framework or version that Build Gates doesn't support.
+labels: [enhancement]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      placeholder: Rsbuild 2.1
+    validations: { required: true }
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today?
+      description: What you tried, and the error if there is one.
+  - type: textarea
+    id: need
+    attributes:
+      label: Why do you need it?
+      description: What you build with it, and whether you can use a supported tool or version instead.
+    validations: { required: true }
