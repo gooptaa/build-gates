@@ -35,10 +35,10 @@ pass with, and ends at its next major:
 | @rspack/cli | (not a peer) | 2.2.0 | 2.3.7 | Matches `@rspack/core`. |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 | 4.70.0; 5.0.4 in its own check | First release of the major. |
 | @rollup/plugin-node-resolve | (not a peer) | 16.0.0 | 16.0.3 | First release of the major. |
-| Vite | `^8.0.0` | 8.0.0 | 8.4.1 | First release of the major. |
+| Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0; 8.0.0 | 7.3.8; 8.4.1 | First release of the previous major, see [Previous majors](#previous-majors). |
 | Vitest | `^5.1.2` | 5.1.2 | 5.1.2 | npm 10.9, the npm of Node 22, crashes installing any earlier Vitest 5 release. |
 | esbuild | `^0.28.0` | 0.28.0 | 0.28.2 | First release of the minor, which esbuild treats as breaking. |
-| Jest | `^30.2.0` | 30.2.0 | 30.5.2 | babel-jest supports Babel 8, which the Jest profiles use, from 30.2.0. |
+| Jest | `^29.0.0 \|\| ^30.2.0` | 29.0.0; 30.2.0 | 29.7.0; 30.5.2 | First release of the previous major. In Jest 30, babel-jest supports Babel 8, which the Jest profiles use, from 30.2.0. |
 | ESLint | `^9.0.0 \|\| ^10.0.0` | 9.0.0 | 10.16.0 | First release of the major, where flat config became the default (ADR 0012). |
 
 The newest set is the root `devDependencies` and lockfile. The oldest set is
@@ -72,6 +72,21 @@ Node. No adapter, compiler, or CLI code changed. A new Node line is added once
 it is LTS and passes the matrix, so odd-numbered and pre-LTS releases stay
 outside `engines`. `.nvmrc`, which the browser checks and the release workflow
 use, stays on Node 24.
+
+### Previous majors
+
+Issue #153: a week's npm downloads on 2026-12-30 had 17% of Vite on 7 and 43% of
+Jest on 29, and npm refuses to install next to a host outside the peer range. The
+maintainer decided to support both for 1.0. `npm run test:previous` runs the
+Vite, Vitest, contract and Jest checks with them on every job, at the previous
+major's newest release with the newest hosts and its first with the oldest, so
+no CI job was added. The four run at the same time. Jest 29 uses Babel 7, in the
+check's own package.json. Dependabot updates that file within each major.
+
+Not added: Vite 6, two majors behind, unless someone asks. Rspack 1 recompiles
+gated modules on every warm build (ADR 0014). ESLint 8 is out of support. Vitest
+4 has no `defineCacheKeyGenerator`, which keeps modules cached for one target
+out of another's run.
 
 ### Rollup 5
 
