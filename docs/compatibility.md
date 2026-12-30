@@ -81,6 +81,7 @@ The checks also use these tools, at one version each:
 | `@babel/preset-typescript` | 8.1.8 |
 | `@swc/core` | 1.16.32 |
 | `@swc/jest` | 0.2.39 |
+| `ts-jest` | 29.4.16 |
 | `ts-loader` | 9.6.2 |
 | `@rollup/plugin-typescript` | 12.4.0 |
 | `@typescript-eslint/parser` | 8.77.0 |
@@ -374,7 +375,12 @@ With Babel 8, npm warns that `babel-preset-current-node-syntax`, which
 `babel-jest` loads, has Babel 7 syntax plugins with a `^7` peer range. Those
 plugins only enable parser syntax, and every profile above passes with them.
 
-Watch mode, `ts-jest`, Babel 7, the `jsdom` environment, and coverage are
+`ts-jest` (#166) runs the same cases as `babel-jest` and `@swc/jest`, in
+CommonJS and ESM, with `isolatedModules`. It does not chain the source map it is
+given, so a stack trace names the source's line and the compiled code's column.
+Without `isolatedModules`, a test file that calls `env()` fails to load.
+
+Watch mode, Babel 7, the `jsdom` environment, and coverage are
 not tested.
 
 ## esbuild adapter

@@ -64,7 +64,9 @@ calls its `createTransformer` when it has one.
 - The config is read once per test file.
 - A downstream with only `processAsync` works only in ESM mode; CommonJS mode
   reports that clearly.
-- `ts-jest`, Babel 7, and Jest versions other than 30.5.2 are not yet tested.
+- `ts-jest` needs `isolatedModules` (#166): its type checker reads a file it has
+  not seen from disk, not the code it is given.
+- Babel 7, and Jest versions other than 30.5.2 are not yet tested.
 
 See the [compatibility record](../compatibility.md#jest) and the
 [example](../../examples/jest/README.md).

@@ -9,6 +9,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `build-gates/jest` works with `transformer: 'ts-jest'`, which failed with "has no
+  process or processAsync method". It needs `isolatedModules: true` (#166).
 - TypeScript can check and complete the names in `env()`: register your config
   in the new `Register` interface of `build-gates/compile-time`. Without a
   registration, `env()` takes any string, as before (#145).
