@@ -429,6 +429,9 @@ The `build-gates` command ships with the package.
 | `build-gates scan dist` | Checks built output before you publish it: fails on a leftover `build-gates/compile-time` import, on source maps that embed modules that use it, and on output compiled for more than one target. |
 | `build-gates scan dist --target E3` | Also checks that every Build Gates stamp in the output is E3's under the config. |
 
+[Build Gates in CI](ci.md) has a workflow, the exit codes, and the JSON and GitHub
+annotation output (`--format`).
+
 `scan` needs no config or target, and reads only the output, so it works
 whichever tool built it. It checks `.js`, `.mjs`, `.cjs`, `.html`, and `.map`
 files, and inline source maps, skipping `node_modules` and dot directories. A

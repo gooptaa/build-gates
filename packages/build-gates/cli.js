@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
@@ -15,6 +15,7 @@ import {
   resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
+import { errorProblems, exitCodes, formats, relativeTo, toGithub, toJson } from './cli-output.js';
 import { checkRunnerInputs } from './runner-inputs.js';
 import { checkWorkspaceLibraries } from './workspace-libraries.js';
 import { decompressZstd } from './zstd.js';
@@ -51,21 +52,30 @@ Options:
   --all-targets          Every configured environment (validate and test).
   --config <path>        The config file. Defaults to the nearest one above the
                          working directory.
+  --format <format>      text (the default), json for one JSON document on
+                         stdout, or github to add GitHub Actions annotations.
   -h, --help             Show this help.
-  -v, --version          Show the version.`;
+  -v, --version          Show the version.
+
+Exit codes: 0 when the check passes, 1 when it finds a problem, and 2 when it
+could not check, such as on a usage error, an invalid config or an unknown target.`;
 
 class UsageError extends Error {}
+/** The command could not check what it was asked to, for a reason other than its usage. */
+class NotRunError extends Error {}
+
+let format = 'text';
+/** Print for a person. With --format json, only the JSON document is printed. */
+const say = text => { if (format !== 'json') console.log(text); };
+const complain = text => { if (format !== 'json') console.error(text); };
 
 /** A path relative to the working directory when it is inside it, else absolute. */
-const display = file => {
-  const path = relative(process.cwd(), file);
-  return path.startsWith('..') || isAbsolute(path) ? file : path || '.';
-};
+const display = file => relativeTo(process.cwd(), file);
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
 function parse(args, options) {
   try {
-    return parseArgs({ args, allowPositionals: true, strict: true, options: { ...options, help: { type: 'boolean', short: 'h' } } });
+    return parseArgs({ args, allowPositionals: true, strict: true, options: { ...options, format: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   } catch (error) {
     if (error.code?.startsWith('ERR_PARSE_ARGS')) throw new UsageError(error.message);
     throw error;
@@ -162,7 +172,7 @@ async function compileSources(files, resolutions) {
 function printFailures(failures, targets) {
   for (const { error, targets: failed } of failures) {
     const which = failed.length === targets.length ? '' : ` (for ${failed.join(', ')})`;
-    console.error(`${error.message}${which}`);
+    complain(`${error.message}${which}`);
   }
 }
 
@@ -170,35 +180,40 @@ async function validate(args) {
   const { values, positionals } = parse(args, {
     target: { type: 'string' }, 'all-targets': { type: 'boolean' }, config: { type: 'string' },
   });
-  if (values.help) return help('validate [--target <name> | --all-targets] [--config <path>] [paths...]');
+  if (values.help) return help('validate [--target <name> | --all-targets] [--config <path>] [--format <format>] [paths...]');
   const resolutions = resolveTargets(values);
   const targets = resolutions.map(({ target }) => target);
   const { configFile } = resolutions[0];
   const paths = positionals.length > 0 ? positionals : ['.'];
   const { modules, failures } = await compileSources(await findSources(paths), resolutions);
 
-  console.log(`Config: ${display(configFile)}. Targets: ${targets.join(', ')}.`);
+  const result = { configFile: display(configFile), targets, modules: modules.map(display) };
+  say(`Config: ${display(configFile)}. Targets: ${targets.join(', ')}.`);
   if (modules.length === 0) {
-    console.log(`No module under ${paths.join(', ')} uses ${COMPILE_TIME_SPECIFIER}.`);
-    return 0;
+    say(`No module under ${paths.join(', ')} uses ${COMPILE_TIME_SPECIFIER}.`);
+    return result;
   }
   if (failures.length > 0) {
     printFailures(failures, targets);
-    console.error(`${plural(failures.length, 'error', 'errors')} in the ${plural(modules.length, 'module that uses', 'modules that use')} ${COMPILE_TIME_SPECIFIER}.`);
-    return 1;
+    complain(`${plural(failures.length, 'error', 'errors')} in the ${plural(modules.length, 'module that uses', 'modules that use')} ${COMPILE_TIME_SPECIFIER}.`);
+    return { ...result, problems: failures.flatMap(({ error, targets: failed }) => errorProblems(error, { targets: failed })) };
   }
   const all = modules.length === 1 ? 'The 1 module that uses' : `All ${modules.length} modules that use`;
-  console.log(`${all} ${COMPILE_TIME_SPECIFIER} ${modules.length === 1 ? 'compiles' : 'compile'} for ${targets.join(', ')}.`);
-  console.log('This does not run your build or tests: use build-gates test for that.');
-  return 0;
+  say(`${all} ${COMPILE_TIME_SPECIFIER} ${modules.length === 1 ? 'compiles' : 'compile'} for ${targets.join(', ')}.`);
+  say('This does not run your build or tests: use build-gates test for that.');
+  return result;
 }
 
-/** Run a command with the target set; resolves to its exit description, or null on success. */
+/**
+ * Run a command with the target set; resolves to its exit description, or null
+ * on success, and whether it started. With --format json, its stdout goes to
+ * stderr, so that stdout holds only the JSON document.
+ */
 function runFor(command, commandArgs, env) {
   return new Promise(done => {
-    const child = spawn(command, commandArgs, { stdio: 'inherit', env });
-    child.on('error', error => done(error.code === 'ENOENT' ? `${command} was not found` : error.message));
-    child.on('exit', (code, signal) => done(code === 0 ? null : signal ? `killed by ${signal}` : `exit code ${code}`));
+    const child = spawn(command, commandArgs, { stdio: ['inherit', format === 'json' ? 2 : 'inherit', 'inherit'], env });
+    child.on('error', error => done({ started: false, failure: error.code === 'ENOENT' ? `${command} was not found` : error.message }));
+    child.on('exit', (code, signal) => done({ started: true, failure: code === 0 ? null : signal ? `killed by ${signal}` : `exit code ${code}` }));
   });
 }
 
@@ -208,7 +223,7 @@ async function test(args) {
   const { values, positionals } = parse(split < 0 ? args : args.slice(0, split), {
     target: { type: 'string', multiple: true }, 'all-targets': { type: 'boolean' }, config: { type: 'string' },
   });
-  if (values.help) return help('test [--target <name>]... [--all-targets] [--config <path>] -- <command> [args...]');
+  if (values.help) return help('test [--target <name>]... [--all-targets] [--config <path>] [--format <format>] -- <command> [args...]');
   if (positionals.length > 0) throw new UsageError(`Put the command after --: build-gates test -- ${positionals.join(' ')}`);
   if (!command) throw new UsageError('build-gates test needs a command after --.');
   const resolutions = resolveTargets(values);
@@ -216,18 +231,24 @@ async function test(args) {
 
   const results = [];
   for (const { target } of resolutions) {
-    console.log(`\nbuild-gates test: ${target}: ${[command, ...commandArgs].join(' ')}`);
+    (format === 'json' ? console.error : console.log)(`\nbuild-gates test: ${target}: ${[command, ...commandArgs].join(' ')}`);
     // The CLI variable outranks the adapter target option in the host, as
     // --target does in-process. BUILD_GATES_TARGET is for the command's own use.
     const env = { ...process.env, ...config, [CLI_TARGET_ENV_VAR]: target, [TARGET_ENV_VAR]: target };
-    results.push({ target, failure: await runFor(command, commandArgs, env) });
+    results.push({ target, ...await runFor(command, commandArgs, env) });
   }
 
-  console.log('\nbuild-gates test results:');
-  for (const { target, failure } of results) console.log(`  ${target}: ${failure ? `failed (${failure})` : 'passed'}`);
+  say('\nbuild-gates test results:');
+  for (const { target, failure } of results) say(`  ${target}: ${failure ? `failed (${failure})` : 'passed'}`);
   const failed = results.filter(({ failure }) => failure).length;
-  console.log(failed === 0 ? `Passed for every target.` : `Failed for ${failed} of ${results.length} targets.`);
-  return failed === 0 ? 0 : 1;
+  say(failed === 0 ? `Passed for every target.` : `Failed for ${failed} of ${results.length} targets.`);
+  return {
+    results: results.map(({ target, failure }) => ({ target, passed: failure === null, failure: failure ?? undefined })),
+    problems: results.filter(({ failure }) => failure)
+      .map(({ target, failure }) => ({ message: `The command failed: ${failure}`, targets: [target] })),
+    // A command that cannot start says nothing about the target.
+    ...(results.some(({ started }) => !started) && { exitCode: exitCodes.NOT_RUN }),
+  };
 }
 
 /** The package.json of an installed package, found from the working directory. */
@@ -410,10 +431,10 @@ function findUpDir(start, accept) {
 
 async function doctor(args) {
   const { values, positionals } = parse(args, { target: { type: 'string' }, config: { type: 'string' } });
-  if (values.help) return help('doctor [--target <name>] [--config <path>]');
+  if (values.help) return help('doctor [--target <name>] [--config <path>] [--format <format>]');
   if (positionals.length > 0) throw new UsageError('build-gates doctor takes no paths.');
   const checks = [];
-  const report = (name, { status, detail }) => checks.push({ name, status, detail });
+  const report = (name, { status, detail, problems }) => checks.push({ name, status, detail, problems });
 
   let config;
   let configFile;
@@ -436,7 +457,7 @@ async function doctor(args) {
       : { status: 'ok', detail: summary });
   } catch (error) {
     if (!(error instanceof BuildGatesError)) throw error;
-    report('config', { status: 'fail', detail: error.message });
+    report('config', { status: 'fail', detail: error.message, problems: errorProblems(error) });
   }
 
   let target;
@@ -455,7 +476,7 @@ async function doctor(args) {
       report('target', { status: 'ok', detail: `${target}, from ${selected.source === 'env' ? TARGET_ENV_VAR : '--target'}` });
     } catch (error) {
       if (!(error instanceof BuildGatesError)) throw error;
-      report('target', { status: 'fail', detail: error.message });
+      report('target', { status: 'fail', detail: error.message, problems: errorProblems(error) });
     }
   }
 
@@ -497,7 +518,7 @@ async function doctor(args) {
     const resolution = resolveBuildGates({ cli: { target: name, config: configFile } });
     const { modules, failures } = await compileSources(await findSources(['.']), [resolution]);
     report('sources', failures.length > 0
-      ? { status: 'fail', detail: failures.map(({ error }) => error.message).join('\n') }
+      ? { status: 'fail', detail: failures.map(({ error }) => error.message).join('\n'), problems: failures.flatMap(({ error }) => errorProblems(error)) }
       : { status: 'ok', detail: `${plural(modules.length, 'module uses', 'modules use')} ${COMPILE_TIME_SPECIFIER} and ${modules.length === 1 ? 'compiles' : 'compile'}` });
   } else {
     report('sources', { status: 'skip', detail: 'needs a valid config' });
@@ -506,69 +527,86 @@ async function doctor(args) {
   const width = Math.max(...checks.map(({ name }) => name.length));
   for (const { name, status, detail } of checks) {
     const [first, ...more] = detail.split('\n');
-    console.log(`${status.padEnd(4)}  ${name.padEnd(width)}  ${first}`);
-    for (const line of more) console.log(`${' '.repeat(width + 8)}${line}`);
+    say(`${status.padEnd(4)}  ${name.padEnd(width)}  ${first}`);
+    for (const line of more) say(`${' '.repeat(width + 8)}${line}`);
   }
-  console.log([
+  say([
     '',
     `doctor checks setup; it is not a safeguard. A build or test run that reaches ${COMPILE_TIME_SPECIFIER}`,
     'without an adapter fails on its own. Not checked: that each build applies the adapter to every module,',
     'aliases and externals, and build and test results: run build-gates test --all-targets -- <command>.',
   ].join('\n'));
-  return checks.some(({ status }) => status === 'fail') ? 1 : 0;
+  const withStatus = wanted => checks.filter(({ status }) => status === wanted)
+    .flatMap(({ name, detail, problems }) => (problems ?? [{ message: detail }]).map(problem => ({ check: name, ...problem })));
+  return {
+    checks: checks.map(({ name, status, detail }) => ({ name, status, detail })),
+    problems: withStatus('fail'),
+    warnings: withStatus('warn'),
+  };
 }
 
 function help(synopsis) {
   console.log(synopsis ? `Usage: build-gates ${synopsis}\n\nRun build-gates --help for every command.` : usage);
-  return 0;
+  return undefined;
 }
 
 const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((item, index) => item === b[index]);
 
-/** Check a build's manifest against the current config and, if one is selected, the target. */
 /** The records of files beside a manifest that were compiled for another target or config than it names (#164). */
 const leftovers = (manifest, dir) => manifestRecords(manifest)
   .filter(({ stamp }) => stamp !== targetStamp(manifest))
   .map(record => ({ ...record, outputs: record.outputs.filter(output => existsSync(resolve(dir, output))) }))
   .filter(({ outputs }) => outputs.length > 0);
 
+/** Check a build's manifest against the current config and, if one is selected, the target. */
 async function verifyManifest(file, values) {
+  let text;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    throw new NotRunError(`${display(file)}: ${error.code === 'ENOENT' ? 'no such file' : error.message}.`);
+  }
   let manifest;
   try {
-    manifest = JSON.parse(await readFile(file, 'utf8'));
+    manifest = JSON.parse(text);
   } catch (error) {
-    console.error(`${display(file)}: ${error.code === 'ENOENT' ? 'no such file' : `not a manifest: ${error.message}`}.`);
-    return 1;
+    complain(`${display(file)}: not a manifest: ${error.message}.`);
+    return { manifestFile: display(file), problems: [{ kind: 'manifest', message: `not a manifest: ${error.message}`, file }] };
   }
   const { file: configFile, config } = readConfig(values.config);
   const selected = selectTarget({ cli: values.target });
   const expected = selected ? resolveTarget(config, { cli: values.target }).target : undefined;
   const problems = [];
+  const problem = (kind, message) => problems.push({ kind, message, file });
   if (manifest?.tool !== 'build-gates' || manifest.schemaVersion !== 1) {
-    problems.push('it is not a Build Gates manifest with schemaVersion 1');
+    problem('manifest', 'it is not a Build Gates manifest with schemaVersion 1');
   } else {
     if (manifest.configDigest !== configDigest(config) || !sameList(manifest.environments, config.environments)) {
-      problems.push(`it was built with a different config than ${display(configFile)}`);
+      problem('config', `it was built with a different config than ${display(configFile)}`);
     }
     if (!config.environments.includes(manifest.target)) {
-      problems.push(`its target ${JSON.stringify(manifest.target)} is not a configured environment`);
+      problem('target', `its target ${JSON.stringify(manifest.target)} is not a configured environment`);
     } else if (expected !== undefined && manifest.target !== expected) {
-      problems.push(`its target is ${manifest.target}, not ${expected}`);
+      problem('target', `its target is ${manifest.target}, not ${expected}`);
     }
     for (const { target, outputs } of leftovers(manifest, dirname(file))) {
-      problems.push(`${outputs.join(', ')} beside it ${outputs.length === 1 ? 'was' : 'were'} compiled for ${target}`
+      problem('leftover', `${outputs.join(', ')} beside it ${outputs.length === 1 ? 'was' : 'were'} compiled for ${target}`
         + `${target === manifest.target ? ' under another config' : ''} by an earlier build`);
     }
   }
+  const result = {
+    manifestFile: display(file), configFile: display(configFile), expectedTarget: expected,
+    target: typeof manifest?.target === 'string' ? manifest.target : undefined,
+  };
   if (problems.length > 0) {
-    console.error(`${display(file)} does not match: ${problems.join('; ')}.`);
-    return 1;
+    complain(`${display(file)} does not match: ${problems.map(({ message }) => message).join('; ')}.`);
+    return { ...result, problems };
   }
   const checked = expected === undefined ? 'the config (no target selected to compare)' : `the config and target ${expected}`;
   // Where the build found its config (issue #81), relative to its working directory.
   const from = typeof manifest.configFile === 'string' ? ` Built with the config ${manifest.configFile}.` : '';
-  console.log(`${display(file)}: built for ${manifest.target}; matches ${checked}.${from}`);
-  return 0;
+  say(`${display(file)}: built for ${manifest.target}; matches ${checked}.${from}`);
+  return result;
 }
 
 async function report(args) {
@@ -578,7 +616,7 @@ async function report(args) {
   });
   if (values.help) {
     return help('report [--target <name>] [--config <path>] [--source-revision <rev>] [--output <file>]\n' +
-      '       build-gates report --verify <file> [--target <name>] [--config <path>]');
+      '       build-gates report --verify <file> [--target <name>] [--config <path>] [--format <format>]');
   }
   if (positionals.length > 0) throw new UsageError('build-gates report takes no paths.');
   if (values.verify !== undefined) {
@@ -587,18 +625,19 @@ async function report(args) {
     }
     return verifyManifest(resolve(values.verify), values);
   }
+  if (values.format !== undefined) throw new UsageError('report prints the manifest, which is JSON: --format needs --verify.');
   if (values['source-revision'] === '') throw new UsageError('--source-revision must not be empty.');
   const resolution = resolveBuildGates({ cli: { target: values.target, config: values.config } });
   const text = serializeManifest(createManifest(resolution, { sourceRevision: values['source-revision'], cwd: process.cwd() }));
   if (values.output === undefined) {
     process.stdout.write(text);
-    return 0;
+    return undefined;
   }
   const output = resolve(values.output);
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, text);
   console.log(`Wrote ${display(output)} for ${resolution.target}.`);
-  return 0;
+  return undefined;
 }
 
 const outputExtensions = ['.js', '.mjs', '.cjs', '.html', '.htm'];
@@ -606,13 +645,13 @@ const inlineMap = /sourceMappingURL=data:application\/json;(?:charset=[^;,]+;)?b
 
 const isOutput = path => outputExtensions.includes(extname(path)) || path.endsWith('.map');
 
-/** The 1-based line and column of each occurrence of `text` in `source`. */
+/** The 1-based { line, column } of each occurrence of `text` in `source`. */
 function positions(source, text) {
   const found = [];
   for (let index = source.indexOf(text); index >= 0; index = source.indexOf(text, index + text.length)) {
     const before = source.slice(0, index);
     const lineStart = before.lastIndexOf('\n') + 1;
-    found.push(`${before.split('\n').length}:${index - lineStart + 1}`);
+    found.push({ line: before.split('\n').length, column: index - lineStart + 1 });
   }
   return found;
 }
@@ -635,7 +674,7 @@ function bytePositions(file, bytes, needle) {
   for (let index = data.indexOf(needle); index >= 0; index = data.indexOf(needle, index + needle.length)) found.push(index);
   if (found.length === 0) return [];
   // A NUL byte marks a binary file, whose lines mean nothing.
-  if (data.includes(0)) return found.map(index => `byte ${index}`);
+  if (data.includes(0)) return found.map(offset => ({ offset }));
   return positions(data.toString('utf8'), needle.toString('utf8'));
 }
 
@@ -659,7 +698,7 @@ async function scan(args) {
     'allow-map-sources': { type: 'boolean' }, forbid: { type: 'string', multiple: true },
     target: { type: 'string' }, config: { type: 'string' },
   });
-  if (values.help) return help('scan [--allow-map-sources] [--forbid <text>]... [--target <name> [--config <path>]] <paths...>');
+  if (values.help) return help('scan [--allow-map-sources] [--forbid <text>]... [--target <name> [--config <path>]] [--format <format>] <paths...>');
   if (positionals.length === 0) throw new UsageError('build-gates scan needs the built output to check, such as dist.');
   if (values.config !== undefined && values.target === undefined) {
     throw new UsageError('scan reads the config only to compare stamps with --target; pass --target too.');
@@ -716,14 +755,14 @@ async function scan(args) {
   }
   const problems = [];
   const embeds = sources => `embeds the source of ${sources.join(', ')}, which ${sources.length === 1 ? 'uses' : 'use'} ${COMPILE_TIME_SPECIFIER}`;
-  /** What is wrong with a parsed source map, each prefixed with `where`. */
-  const mapProblems = (map, where) => {
+  /** Problems with a file's parsed source map; `prefix` says which map, if it is not the file. */
+  const mapProblems = (map, file, prefix = '') => {
     const found = [];
     const sources = gatedSources(map);
-    if (sources.length > 0) found.push(`${where} ${embeds(sources)}`);
+    if (sources.length > 0) found.push({ kind: 'map-source', message: `${prefix}${embeds(sources)}`, file });
     for (const text of forbidden) {
       const names = embeddedSources(map).filter(({ content }) => content.includes(text)).map(({ name }) => name);
-      if (names.length > 0) found.push(`${where} embeds forbidden text ${JSON.stringify(text)} in the source of ${names.join(', ')}`);
+      if (names.length > 0) found.push({ kind: 'forbidden-text', message: `${prefix}embeds forbidden text ${JSON.stringify(text)} in the source of ${names.join(', ')}`, file, text });
     }
     return found;
   };
@@ -735,21 +774,21 @@ async function scan(args) {
       try {
         map = JSON.parse(text);
       } catch {
-        if (text.includes(COMPILE_TIME_SPECIFIER)) problems.push(`${display(file)}: is not JSON and contains ${COMPILE_TIME_SPECIFIER}`);
+        if (text.includes(COMPILE_TIME_SPECIFIER)) problems.push({ kind: 'specifier', message: `is not JSON and contains ${COMPILE_TIME_SPECIFIER}`, file });
         continue;
       }
-      problems.push(...mapProblems(map, `${display(file)}:`));
+      problems.push(...mapProblems(map, file));
       continue;
     }
     for (const at of positions(text, COMPILE_TIME_SPECIFIER)) {
-      problems.push(`${display(file)}:${at}: contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`);
+      problems.push({ kind: 'specifier', message: `contains ${COMPILE_TIME_SPECIFIER}, which a build with Build Gates never emits`, file, ...at });
     }
     for (const script of /\.html?$/i.test(file) ? inlineScripts(text) : [text]) {
       for (const stamp of stampsIn(script)) record(stamp, file);
     }
     for (const forbiddenText of forbidden) {
       for (const at of positions(text, forbiddenText)) {
-        problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(forbiddenText)}`);
+        problems.push({ kind: 'forbidden-text', message: `contains forbidden text ${JSON.stringify(forbiddenText)}`, file, ...at, text: forbiddenText });
       }
     }
     if (!checkMaps) continue;
@@ -760,7 +799,7 @@ async function scan(args) {
       } catch {
         continue;
       }
-      problems.push(...mapProblems(map, `${display(file)}: its inline source map`));
+      problems.push(...mapProblems(map, file, 'its inline source map '));
     }
   }
 
@@ -772,7 +811,7 @@ async function scan(args) {
         unreadable.push(file);
         break;
       }
-      for (const at of found) problems.push(`${display(file)}:${at}: contains forbidden text ${JSON.stringify(text)}`);
+      for (const at of found) problems.push({ kind: 'forbidden-text', message: `contains forbidden text ${JSON.stringify(text)}`, file, ...at, text });
     }
   }
 
@@ -785,78 +824,100 @@ async function scan(args) {
     : stamps.size > 1 ? [...stamps.keys()] : [];
   for (const stamp of foreign) {
     for (const file of stamps.get(stamp).files) {
-      problems.push(own
-        ? `${display(file)}: compiled by Build Gates for another target or config (${described(stamp)}), not for ${JSON.stringify(own.target)} under this config (${own.stamp})`
-        : `${display(file)}: compiled by Build Gates with stamp ${described(stamp)}`);
+      problems.push({ kind: 'stamp', file, message: own
+        ? `compiled by Build Gates for another target or config (${described(stamp)}), not for ${JSON.stringify(own.target)} under this config (${own.stamp})`
+        : `compiled by Build Gates with stamp ${described(stamp)}` });
     }
   }
   const mixed = !own && foreign.length > 0;
 
   const total = files.length + others.length;
+  const result = {
+    filesScanned: total,
+    expectedTarget: own?.target,
+    stamps: [...stamps].map(([stamp, { files: from, targets }]) => ({ stamp, targets: [...targets], files: from.map(display) })),
+    unreadable: unreadable.map(display),
+  };
   const scanned = `${plural(total, 'file', 'files')} under ${positionals.join(', ')}`;
   const notRead = unreadable.length === 0 ? ''
     : ` --forbid could not decompress ${plural(unreadable.length, 'file', 'files')}: ${unreadable.map(display).join(', ')}.`;
   if (problems.length > 0) {
-    for (const problem of problems) console.error(problem);
-    console.error(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.${notRead}`);
-    if (checkMaps && problems.some(problem => problem.includes('embeds the source'))) {
-      console.error('A map with sources publishes code the build removed: leave the sources out, keep the maps private, or pass --allow-map-sources.');
+    for (const { file, line, column, offset, message } of problems) {
+      const at = line !== undefined ? `:${line}:${column}` : offset !== undefined ? `:byte ${offset}` : '';
+      complain(`${display(file)}${at}: ${message}`);
+    }
+    complain(`${plural(problems.length, 'problem', 'problems')} in ${scanned}.${notRead}`);
+    if (checkMaps && problems.some(({ kind }) => kind === 'map-source')) {
+      complain('A map with sources publishes code the build removed: leave the sources out, keep the maps private, or pass --allow-map-sources.');
     }
     if (mixed) {
-      console.error(`The output was compiled for ${stamps.size} targets or configs; one deploy should hold one. Pass --target to name the one you expect.`);
+      complain(`The output was compiled for ${stamps.size} targets or configs; one deploy should hold one. Pass --target to name the one you expect.`);
     }
     if (foreign.length > 0) {
-      console.error('Build every part of a deploy, such as Module Federation remotes, for its target, and compile libraries in each app ' +
+      complain('Build every part of a deploy, such as Module Federation remotes, for its target, and compile libraries in each app ' +
         'instead of ahead of time: see "Compile libraries in the app" in the setup guide.');
     }
-    return 1;
+    return { ...result, problems };
   }
+  // Nothing was read, or not everything: that is no answer, not a pass.
   if (total === 0) {
-    console.error(`No ${forbidden.length === 0 ? '.js, .mjs, .cjs, .html, .htm or .map ' : ''}file under ${positionals.join(', ')}: nothing to scan.`);
-    return 1;
+    throw new NotRunError(`No ${forbidden.length === 0 ? '.js, .mjs, .cjs, .html, .htm or .map ' : ''}file under ${positionals.join(', ')}: nothing to scan.`);
   }
   if (unreadable.length > 0) {
-    console.error(`Scanned ${scanned}.${notRead}`);
-    return 1;
+    throw new NotRunError(`Scanned ${scanned}.${notRead}`);
   }
   const maps = checkMaps ? `, and no source map embeds a module that uses it` : ' (source maps not checked)';
   const stamped = stamps.size === 0 ? (own ? ' No Build Gates stamp was found.' : '')
     : own ? ` Every Build Gates stamp is ${JSON.stringify(own.target)}'s (${own.stamp}).`
       : ` Every Build Gates stamp is ${described([...stamps.keys()][0])}.`;
   if (forbidden.length === 0) {
-    console.log(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.${stamped}`);
-    return 0;
+    say(`Scanned ${scanned}: no ${COMPILE_TIME_SPECIFIER}${maps}.${stamped}`);
+    return result;
   }
   const texts = forbidden.map(text => JSON.stringify(text)).join(', ');
   const outputs = files.length === 0
     ? `None is a .js, .mjs, .cjs, .html, .htm or .map file, so ${COMPILE_TIME_SPECIFIER} and source maps were not checked.`
     : `In the ${plural(files.length, 'output file', 'output files')}: no ${COMPILE_TIME_SPECIFIER}${maps}.`;
-  console.log(`Scanned ${scanned}, including dot directories and node_modules: none contains ${texts}.\n${outputs}${stamped}`);
-  return 0;
+  say(`Scanned ${scanned}, including dot directories and node_modules: none contains ${texts}.\n${outputs}${stamped}`);
+  return result;
 }
 
 const commands = { validate, test, doctor, report, scan };
 
+/** The --format given, even when the other arguments are wrong, so that error is reported in it too. */
+function requestedFormat(args) {
+  const { values } = parseArgs({ args, strict: false, options: { format: { type: 'string' } } });
+  if (values.format === undefined || formats.includes(values.format)) return values.format ?? 'text';
+  throw new UsageError(`--format is one of ${formats.join(', ')}.`);
+}
+
+/** Runs the command. Resolves to what it found, or undefined if it only printed what was asked for. */
 async function main([command, ...args]) {
   if (command === undefined || command === '-h' || command === '--help') return help();
   if (command === '-v' || command === '--version') {
     console.log(pkg.version);
-    return 0;
+    return undefined;
   }
+  format = requestedFormat(args);
   if (!Object.hasOwn(commands, command)) throw new UsageError(`Unknown command: ${command}.`);
   return commands[command](args);
 }
 
+/** Print a result in the chosen format, and set the exit code. */
+function finish(result) {
+  process.exitCode = result.exitCode;
+  if (format === 'json') process.stdout.write(toJson({ command: process.argv[2], ...result }));
+  if (format === 'github') process.stdout.write(toGithub(result));
+}
+
 try {
-  process.exitCode = await main(process.argv.slice(2));
+  const result = await main(process.argv.slice(2));
+  if (result) finish({ exitCode: result.problems?.length > 0 ? exitCodes.PROBLEMS : exitCodes.OK, ...result });
 } catch (error) {
-  if (error instanceof UsageError) {
-    console.error(`build-gates: ${error.message}\nRun build-gates --help for usage.`);
-    process.exitCode = 2;
-  } else if (error instanceof BuildGatesError) {
-    console.error(error.message);
-    process.exitCode = 1;
-  } else {
-    throw error;
-  }
+  const known = error instanceof BuildGatesError;
+  finish({ exitCode: exitCodes.NOT_RUN, error: known ? errorProblems(error)[0] : { message: error.message } });
+  if (error instanceof UsageError) complain(`build-gates: ${error.message}\nRun build-gates --help for usage.`);
+  else if (known || error instanceof NotRunError) complain(error.message);
+  // A bug, or a file that could not be read: bin.js prints it.
+  else throw error;
 }
