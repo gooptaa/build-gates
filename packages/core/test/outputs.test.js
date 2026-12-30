@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -151,6 +151,33 @@ describe('outputs of builds that share a manifest (#129)', () => {
     rmSync(file);
     own.settle();
     assert.equal(existsSync(file), false);
+  });
+
+  /** A file system of its own at the same paths: `move` maps a path to where its files are. */
+  const separate = move => Object.fromEntries(['existsSync', 'readFileSync', 'writeFileSync', 'statSync']
+    .map(name => [name, (path, ...rest) => fs[name](move(path), ...rest)]));
+
+  test('records of separate file systems with the same paths do not mix', () => {
+    const file = newManifest();
+    const moved = newManifest();
+    const other = separate(path => path.replace(dirname(file), dirname(moved)));
+    build(file, E3, ['a.js']);
+    mkdirSync(dirname(moved), { recursive: true });
+    for (const name of ['a.js', 'b.js']) writeFileSync(join(dirname(moved), name), '');
+    const source = serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: ['b.js'], fs: other })));
+    other.writeFileSync(file, source);
+    settleOutputs(file, source, { compiled: ['b.js'], fs: other });
+    assert.deepEqual(readOutputs(moved), ['b.js']);
+    assert.deepEqual(readOutputs(file), ['a.js']);
+  });
+
+  test('objects for the same disk share their records', () => {
+    const file = newManifest();
+    const same = separate(path => path);
+    const [first, second] = [generate(file, E3, ['a.js']), generate(file, E3, ['b.js'], { fs: same })];
+    first.finish();
+    second.finish();
+    assert.deepEqual(readOutputs(file), ['a.js', 'b.js']);
   });
 
   test('a host file system without the needed methods lists only the build\'s own outputs', () => {

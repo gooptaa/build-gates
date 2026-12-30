@@ -15,7 +15,27 @@ import { isStampedManifest, targetStamp } from './provenance.js';
  * build that fails adds none. `replaced` are those that a later build wrote
  * without compiled code, which a slower build may still list.
  */
-const written = new Map();
+const onDisk = new Map();
+/** The same for each other file system, such as an in-memory one a host writes to. */
+const elsewhere = new WeakMap();
+
+/**
+ * The records for the file system that holds `file`. Hosts reach the disk
+ * through different objects, such as graceful-fs, so compare the file itself.
+ */
+function recordsFor(file, fs) {
+  const identity = system => {
+    try {
+      const { dev, ino, mtimeMs } = system.statSync(file);
+      return `${dev} ${ino} ${mtimeMs}`;
+    } catch {
+      return undefined;
+    }
+  };
+  if (fs === nodeFs || (identity(fs) !== undefined && identity(fs) === identity(nodeFs))) return onDisk;
+  if (!elsewhere.has(fs)) elsewhere.set(fs, new Map());
+  return elsewhere.get(fs);
+}
 
 function readText(file, fs) {
   try {
@@ -55,6 +75,7 @@ export function combineOutputs(file, resolution, { compiled, other = [], fs = no
   const stamp = targetStamp(resolution);
   const outputs = new Set(compiled);
   const earlier = isUsable(fs) ? parse(readText(file, fs)) : undefined;
+  const written = earlier === undefined ? undefined : recordsFor(file, fs);
   if (isStampedManifest(earlier) && earlier.stamp === stamp) {
     for (const output of earlier.outputs) {
       if (!other.includes(output) && fs.existsSync(resolve(dirname(file), output))) outputs.add(output);
@@ -92,6 +113,7 @@ export function settleOutputs(file, source, { compiled, other = [], fs = nodeFs 
   // Replaced since by a build for another target, or by something else.
   if (current !== undefined && !(isManifest(current) && targetStamp(current) === stamp)) return;
 
+  const written = recordsFor(file, fs);
   if (written.get(file)?.stamp !== stamp) written.set(file, { stamp, outputs: new Set(), replaced: new Set() });
   const { outputs, replaced } = written.get(file);
   for (const output of compiled) replaced.delete(output);
