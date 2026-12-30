@@ -256,6 +256,7 @@ plugins and `onwarn: failOnUnresolvedImport`.
 | `cache` option | E2, E3, E2 builds passing the previous build's cache each produce the correct bundle. A config edit fails with `BG102` despite the cache. A plugin after Build Gates can still request recompilation of a cached module. Without the cache-key check, the E3 build reused the E2 module. |
 | No Build Gates module, no target | Fails with `BG001` and no output. |
 | Watch | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source both rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
+| Config edited during a build (#128) | An edit between two modules leaves both, and the manifest, with the config the build started with, and the build warns. The next build uses the new config. |
 
 ## Vite adapter
 
@@ -281,6 +282,7 @@ the dev server, JavaScript sources.
 | Dev server | Serves the E3 module with an inline source map: the token after a replaced call and the branch body map to their original positions. Config edits are served as `BG102` and `BG003` errors, deleting the config as `BG004`, and restoring it recovers. A group membership change is served, as is an edit to a `./groups.js` the config imports (#67), and so is the second of two config saves made within the watcher's 50 ms throttle. |
 | Dev server without a target | Fails to start with `BG001`. |
 | Target override | `vite build` with `BUILD_GATES_CLI_TARGET=E3` and `BUILD_GATES_TARGET=E2` builds E3, with a `BG007` warning that says how to remove the variables. Builds whose sources agree have no warning. |
+| Config edited during `vite build` (#128) | As with Rollup: one config for the whole build, and a warning. |
 | `vite build --watch` | Config edits fail rebuilds with `BG102` and `BG003`, and deleting the config fails with `BG004`. None writes output. Restoring the config and editing source rebuild correctly. With a config whose group comes from `./groups.js`, editing only `groups.js` rebuilds with the new members (#67). |
 
 Framework plugins (React, Vue) and SSR beyond the contract checks' Node build

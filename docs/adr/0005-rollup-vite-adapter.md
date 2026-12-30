@@ -29,10 +29,21 @@ dependencies.
   fails the build on a resolution error before any module is transformed.
 - **`transform`** compiles matching modules that mention the specifier,
   registers the config as a watch file for each, and records the resolution's
-  cache key in the module's `meta`. Before compiling, it re-resolves if the
-  config file's content hash differs from the one read, so a module compiled
-  again after an error never uses a stale resolution while a watcher event is
-  still pending. Concurrent re-resolutions share one read.
+  cache key in the module's `meta`. In a build, it uses the resolution from
+  `buildStart` for every module. In Vite's dev server and Vitest, which
+  compile modules one by one, it first re-resolves if the config file's
+  content hash differs from the one read, so a module compiled again after an
+  error never uses a stale resolution while a watcher event is still pending.
+  Concurrent re-resolutions share one read.
+- **A config edit during a build** (issue #128) does not change that build:
+  every module, the manifest, and the provenance check use the config it
+  started with, as in Webpack, Rspack, and esbuild. Builds re-resolved per
+  module before, so an edit could compile two modules for two configs, and the
+  provenance check then failed on the app's own source with `BG302`. A watcher
+  builds again after the edit, except during a session's first build, before
+  it watches the config, so `buildEnd` warns when the files differ from the
+  ones read. Rejected: failing the build with a message of its own, since an
+  edit at that moment is common in watch mode and the output is consistent.
 - **One plugin per build** (issue #77), as ADR 0004 decides for Webpack: a
   second Build Gates plugin fails with `BG301`. Each plugin object carries a
   `Symbol.for` marker. Rollup's `buildStart` counts them in the input

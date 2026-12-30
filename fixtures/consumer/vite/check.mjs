@@ -7,12 +7,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { build as viteBuild, createServer } from 'vite';
+import { build as viteBuild, createLogger, createServer } from 'vite';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
-  prepareConsumer, resolutionError, runIn, verifyMapping, verifySource, watchSteps,
+  prepareConsumer, overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
 } from '../support.mjs';
 
 const require = createRequire(import.meta.url);
@@ -231,69 +231,103 @@ async function verifyDevServer() {
 /** `vite build --watch`: one step per rebuild, with the build's error if any. */
 async function verifyBuildWatch() {
   const outDir = join(root, 'out', 'watch');
-  const index = join(outDir, 'index.html');
   const sourceFile = join(root, 'src/checkout.js');
   const source = await readFile(sourceFile, 'utf8');
   const steps = [
-    async error => {
-      assert.ifError(error);
-      await verifyBuild(outDir, 'E3');
-      await rm(outDir, { recursive: true });
-      await writeFile(configFile, configSource(['E3']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBuild(dir, 'E3');
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(['E3']));
+      },
     },
-    async error => {
-      assert.match(error?.message ?? '', /\[BG102\]/);
-      await assertMissing(index);
-      await writeFile(configFile, configSource(['E3', 'E3']));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG102\]/);
+        await assertMissing(join(dir, 'index.html'));
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(['E3', 'E3']));
+      },
     },
-    async error => {
-      assert.match(error?.message ?? '', /\[BG003\]/);
-      await writeFile(configFile, configSource(allNames));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG003\]/);
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(allNames));
+      },
     },
-    async error => {
-      assert.ifError(error);
-      await verifyBuild(outDir, 'E3');
-      await rm(outDir, { recursive: true });
-      await rm(configFile);
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBuild(dir, 'E3');
+      },
+      async edit() {
+        await rm(configFile);
+      },
     },
-    async error => {
-      assert.match(error?.message ?? '', /\[BG004\]/);
-      await assertMissing(index);
-      await writeFile(configFile, configSource(allNames));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG004\]/);
+        await assertMissing(join(dir, 'index.html'));
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(allNames));
+      },
     },
     // Issue #67: an edit to a file the config imports rebuilds. One change
     // per step; groups.js is not watched until the config imports it.
-    async error => {
-      assert.ifError(error);
-      await verifyBuild(outDir, 'E3');
-      await writeFile(groupsFile, groupsModule(['E3']));
-      await writeFile(configFile, importingGroupConfig());
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBuild(dir, 'E3');
+      },
+      async edit() {
+        await overwriteFile(groupsFile, groupsModule(['E3']));
+        await overwriteFile(configFile, importingGroupConfig());
+      },
     },
-    async error => {
-      assert.ifError(error);
-      await writeFile(sourceFile, groupedCheckout(source));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+      },
+      async edit() {
+        await overwriteFile(sourceFile, groupedCheckout(source));
+      },
     },
-    async error => {
-      assert.ifError(error);
-      assert.equal(render(await entryScript(outDir)), 'E3: new checkout');
-      await writeFile(groupsFile, groupsModule(['E2']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(render(await entryScript(dir)), 'E3: new checkout');
+      },
+      async edit() {
+        await overwriteFile(groupsFile, groupsModule(['E2']));
+      },
     },
-    async error => {
-      assert.ifError(error);
-      assert.equal(render(await entryScript(outDir)), 'E3: classic checkout',
-        'the watch rebuild ignored an edit to a file the config imports');
-      await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(render(await entryScript(dir)), 'E3: classic checkout',
+          'the watch rebuild ignored an edit to a file the config imports');
+      },
+      async edit() {
+        await overwriteFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+      },
     },
-    async error => {
-      assert.ifError(error);
-      assert.equal(render(await entryScript(outDir)), 'E3: newer checkout');
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(render(await entryScript(dir)), 'E3: newer checkout');
+      },
     },
   ];
 
   process.env.BUILD_GATES_TARGET = 'E3';
   let watcher;
-  const runner = watchSteps(steps);
-  const timeout = setTimeout(() => runner.fail(new Error('vite build --watch timed out')), 60_000);
+  const session = watchUntil(steps, outDir);
   try {
     watcher = await viteBuild({
       root, configFile: join(root, 'vite.config.js'), logLevel: 'silent',
@@ -306,12 +340,11 @@ async function verifyBuildWatch() {
       if (event.code !== 'END') return;
       const error = failure;
       failure = undefined;
-      runner.next(error);
+      session.complete(error);
     });
-    await runner.done;
+    await session.done;
   } finally {
-    clearTimeout(timeout);
-    await runner.idle();
+    await session.stop();
     await watcher?.close();
     delete process.env.BUILD_GATES_TARGET;
     await writeFile(sourceFile, source);
@@ -556,6 +589,18 @@ try {
   await verifyTwice();
   await verifySyntax();
   await verifyDevServer();
+  const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
+  await verifyMidBuildEdit({
+    host: 'vite build', root, configFile,
+    async build(entry, plugin) {
+      const { output } = await viteBuild({
+        root, configFile: false, plugins: [plugin, buildGates({ target: 'E3' })],
+        customLogger: { ...createLogger('silent'), warn: message => plugin.warnings.push(message) },
+        build: { write: false, minify: false, rollupOptions: { input: entry } },
+      });
+      return output;
+    },
+  });
   await verifyBuildWatch();
 } finally {
   await rm(root, { recursive: true, force: true });

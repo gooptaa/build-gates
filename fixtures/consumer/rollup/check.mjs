@@ -14,7 +14,7 @@ import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
   prepareConsumer,
-  resolutionError, runIn, verifyMapping, verifySource, watchSteps,
+  overwriteFile, resolutionError, runIn, verifyMapping, verifyMidBuildEdit, verifySource, watchUntil,
 } from '../support.mjs';
 import { installedVersion, spec } from '../hosts.mjs';
 
@@ -231,76 +231,131 @@ async function verifyManifestOutputs() {
 }
 
 async function verifyWatch() {
-  const file = join(root, 'out', 'watch', 'main.js');
+  const outDir = join(root, 'out', 'watch');
   const sourceFile = join(root, 'src/checkout.js');
   const groupsFile = join(root, 'groups.js');
   const source = await readFile(sourceFile, 'utf8');
   const steps = [
-    async () => {
-      await verifyBundle(file, 'E3');
-      await rm(file);
-      await writeFile(configFile, configSource(['E3']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBundle(join(dir, 'main.js'), 'E3');
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(['E3']));
+      },
     },
-    async error => {
-      assert.match(error.message, /\[BG102\]/);
-      await assertMissing(file);
-      await writeFile(configFile, configSource(['E3', 'E3']));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG102\]/);
+        await assertMissing(join(dir, 'main.js'));
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(['E3', 'E3']));
+      },
     },
-    async error => {
-      assert.match(error.message, /\[BG003\]/);
-      await writeFile(configFile, configSource(allNames));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG003\]/);
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(allNames));
+      },
     },
-    async () => {
-      await verifyBundle(file, 'E3');
-      await rm(file);
-      await rm(configFile);
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBundle(join(dir, 'main.js'), 'E3');
+      },
+      async edit() {
+        await rm(configFile);
+      },
     },
-    async error => {
-      assert.match(error.message, /\[BG004\]/);
-      await assertMissing(file);
-      await writeFile(configFile, configSource(allNames));
+    {
+      async expect(error, dir) {
+        assert.match(error?.message ?? '', /\[BG004\]/);
+        await assertMissing(join(dir, 'main.js'));
+      },
+      async edit() {
+        await overwriteFile(configFile, configSource(allNames));
+      },
     },
-    async () => {
-      await verifyBundle(file, 'E3');
-      await writeFile(configFile, groupConfig(['E3']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBundle(join(dir, 'main.js'), 'E3');
+      },
+      async edit() {
+        await overwriteFile(configFile, groupConfig(['E3']));
+      },
     },
     // A group membership change rebuilds with the new result (ADR 0013).
-    async () => {
-      await verifyBundle(file, 'E3');
-      await writeFile(sourceFile, groupedCheckout(source));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        await verifyBundle(join(dir, 'main.js'), 'E3');
+      },
+      async edit() {
+        await overwriteFile(sourceFile, groupedCheckout(source));
+      },
     },
-    async () => {
-      assert.equal(run([file]).stdout, 'E3: new checkout');
-      await writeFile(configFile, groupConfig(['E2']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: new checkout');
+      },
+      async edit() {
+        await overwriteFile(configFile, groupConfig(['E2']));
+      },
     },
-    async () => {
-      assert.equal(run([file]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
-      // Issue #67: the group's members move to a file the config imports.
-      await writeFile(groupsFile, groupsModule(['E2']));
-      await writeFile(configFile, importingGroupConfig());
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: classic checkout', 'the watch rebuild ignored a group change');
+      },
+      async edit() {
+        // Issue #67: the group's members move to a file the config imports.
+        await overwriteFile(groupsFile, groupsModule(['E1', 'E2']));
+        await overwriteFile(configFile, importingGroupConfig());
+      },
     },
-    async () => {
-      assert.equal(run([file]).stdout, 'E3: classic checkout');
-      await writeFile(groupsFile, groupsModule(['E3']));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: classic checkout');
+        // A build from before the edit gives the same result, but does not watch groups.js.
+        const { groups } = JSON.parse(await readFile(join(dir, 'build-gates.json'), 'utf8'));
+        assert.deepEqual(groups, { NEW: ['E1', 'E2'] });
+      },
+      async edit() {
+        await overwriteFile(groupsFile, groupsModule(['E3']));
+      },
     },
-    async () => {
-      assert.equal(run([file]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
-      await writeFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: new checkout', 'the watch rebuild ignored an edit to a file the config imports');
+      },
+      async edit() {
+        await overwriteFile(sourceFile, source.replace("'new checkout'", "'newer checkout'"));
+      },
     },
-    async () => {
-      assert.equal(run([file]).stdout, 'E3: newer checkout');
+    {
+      async expect(error, dir) {
+        assert.ifError(error);
+        assert.equal(run([join(dir, 'main.js')]).stdout, 'E3: newer checkout');
+      },
     },
   ];
 
   const watcher = watch({
     ...await loadConfig({ configTarget: 'E3' }),
-    output: { file, format: 'es' },
+    output: { file: join(outDir, 'main.js'), format: 'es' },
     watch: { buildDelay: 50 },
   });
-  const runner = watchSteps(steps);
-  const timeout = setTimeout(() => runner.fail(new Error('rollup watch timed out')), 60_000);
+  const session = watchUntil(steps, outDir);
   try {
-    // One step per build: ERROR (if any) precedes the build's END event.
+    // ERROR (if any) precedes the build's END event.
     let failure;
     watcher.on('event', event => {
       if (event.result) event.result.close();
@@ -308,13 +363,12 @@ async function verifyWatch() {
       if (event.code === 'END') {
         const error = failure;
         failure = undefined;
-        runner.next(error);
+        session.complete(error);
       }
     });
-    await runner.done;
+    await session.done;
   } finally {
-    clearTimeout(timeout);
-    await runner.idle();
+    await session.stop();
     await watcher.close();
     await writeFile(sourceFile, source);
     await writeFile(configFile, configSource(allNames));
@@ -333,6 +387,19 @@ try {
   process.chdir(root);
   await verifyCache();
   await verifyManifestOutputs();
+  const { buildGates } = await import(pathToFileURL(createRequire(join(root, 'package.json')).resolve('build-gates/rollup')).href);
+  await verifyMidBuildEdit({
+    host: 'rollup', root, configFile,
+    async build(entry, plugin) {
+      const bundle = await rollup({
+        input: entry, plugins: [plugin, buildGates({ target: 'E3' })],
+        onwarn: warning => plugin.warnings.push(warning.message),
+      });
+      const { output } = await bundle.generate({});
+      await bundle.close();
+      return output;
+    },
+  });
   await verifyWatch();
 } finally {
   process.chdir(cwd);

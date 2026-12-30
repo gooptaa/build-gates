@@ -9,6 +9,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Rollup and Vite builds use the config as it was when the build started.
+  An edit to the config during a build, as in a watch session, failed that
+  build with `BG302` for the app's own source. The build now warns that the
+  config changed, and a watcher builds again (#128).
 - Builds that share an output directory now share its `build-gates.json`. A
   second build for the same target and config, such as a library's CommonJS
   build after its ES module build, keeps the outputs the first one recorded.
