@@ -76,8 +76,14 @@ const strip = code => code.replace(/\/\*! build-gates bg1:[0-9a-f]{16} \*\/\n?/g
 const stripSource = String(strip);
 const stripRules = strip => (strip ? [{ test: /\.js$/, loader: join(root, 'strip-loader.cjs') }] : []);
 
+/** A Webpack or Rspack plugin that emits a file without a module, as a copy plugin does. */
+const emitAssetPlugin = name => ({
+  apply: ({ hooks, webpack: { sources } }) => hooks.thisCompilation.tap('asset', compilation =>
+    compilation.hooks.processAssets.tap('asset', () => compilation.emitAsset(name, new sources.RawSource('plain;')))),
+});
+
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
       output: { path: outDir, filename: fileName }, devtool: 'source-map',
@@ -93,7 +99,7 @@ const hosts = {
           ...stripRules(strip),
         ],
       },
-      plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
+      plugins: [...(adapter ? [new plugins.webpack({ target, manifest })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
@@ -104,7 +110,7 @@ const hosts = {
 
   // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
   // TypeScript and JSX, as an Rspack project usually does.
-  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs' }) {
+  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset }) {
     const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
     const compiler = rspack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
@@ -118,7 +124,7 @@ const hosts = {
           ...stripRules(strip),
         ],
       },
-      plugins: adapter ? [new plugins.webpack({ target, manifest })] : [],
+      plugins: [...(adapter ? [new plugins.webpack({ target, manifest })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
@@ -127,8 +133,8 @@ const hosts = {
     return join(outDir, fileName);
   },
 
-  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments }) {
-    const file = join(outDir, 'main.js');
+  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments, fileName = 'main.js', asset }) {
+    const file = join(outDir, fileName);
     const bundle = await rollup({
       input: join(root, entry),
       plugins: [
@@ -136,6 +142,7 @@ const hosts = {
         // Only the provenance cases import an installed package.
         ...(packages ? [nodeResolve()] : []),
         ...(stripComments ? [{ name: 'strip', transform: strip }] : []),
+        ...(asset ? [{ name: 'asset', generateBundle() { this.emitFile({ type: 'asset', fileName: asset, source: 'plain;' }); } }] : []),
         ...(usesTypeScript(entry)
           ? [typescript({ tsconfig: join(root, 'tsconfig.json'), include: ['**/*.ts', '**/*.tsx', '**/*.jsx'], outDir, noEmitOnError: true })]
           : []),
@@ -150,19 +157,24 @@ const hosts = {
     return file;
   },
 
-  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js' }) {
+  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js', asset }) {
     const file = join(outDir, fileName);
     await esbuild.build({
-      absWorkingDir: root, entryPoints: [entry], outfile: file, bundle: true, platform: 'node',
+      absWorkingDir: root, entryPoints: [asset ? 'lib/src/uses-asset.js' : entry], outfile: file, bundle: true, platform: 'node',
       format: 'esm', minify: !readable, sourcemap: true, logLevel: 'silent',
-      plugins: adapter ? [plugins.esbuild({ target, manifest })] : [],
+      // The file loader writes the module it loads as an asset.
+      ...(asset ? { assetNames: '[name]' } : {}),
+      plugins: [
+        ...(asset ? [{ name: 'asset', setup: build => build.onLoad({ filter: /[\\/]asset[\\/]/ }, () => ({ contents: 'plain;', loader: 'file' })) }] : []),
+        ...(adapter ? [plugins.esbuild({ target, manifest })] : []),
+      ],
     });
     return file;
   },
 
   // A Vite SSR build, which runs in Node. Vite reads the target from the
   // environment.
-  async vite({ entry, target, adapter, outDir, manifest, strip }) {
+  async vite({ entry, target, adapter, outDir, manifest, strip, fileName = 'main.js', emptyOutDir = true }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
     if (strip) process.env.CONTRACT_STRIP = '1';
@@ -177,8 +189,8 @@ const hosts = {
         // does not bundle.
         ssr: { noExternal: ['@acme/lib'] },
         build: {
-          ssr: entry, outDir, emptyOutDir: true, sourcemap: true,
-          rollupOptions: { output: { entryFileNames: 'main.js' } },
+          ssr: entry, outDir, emptyOutDir, sourcemap: true,
+          rollupOptions: { output: { entryFileNames: fileName } },
         },
       });
     } finally {
@@ -186,7 +198,7 @@ const hosts = {
       delete process.env.CONTRACT_MANIFEST;
       delete process.env.CONTRACT_STRIP;
     }
-    return join(outDir, 'main.js');
+    return join(outDir, fileName);
   },
 };
 
@@ -359,6 +371,14 @@ async function prepareLibrary() {
   await writeFile(join(installed, 'package.json'),
     JSON.stringify({ name: '@acme/lib', version: '1.0.0', type: 'module', exports: './main.js' }));
 
+  await mkdir(join(root, 'lib/src/asset'), { recursive: true });
+  await writeFile(join(root, 'lib/src/asset/first.js'), 'plain;');
+  await writeFile(join(root, 'lib/src/uses-asset.js'), "import './effect.js';\nimport url from './asset/first.js';\nconsole.log(url);\n");
+  await writeFile(join(root, 'lib/src/plain.js'), "console.log('plain');\n");
+  await writeFile(join(root, 'lib/src/effect.js'),
+    "import { env } from 'build-gates/compile-time';\n" +
+    "console.log(env('E3') ? 'lib for E3' : 'lib for another target');\n");
+
   await writeFile(join(root, 'src/stamp-in-string.js'),
     "export const example = '/*! build-gates bg1:0000000000000000 */';\nconsole.log(example);\n");
   for (const [name, from] of [['beside', '../lib/dist/main.js'], ['comment', '../lib/comment-only/main.js'],
@@ -412,6 +432,52 @@ async function verifyProvenance(host) {
     assert.deepEqual(named.outputs, ['main.bundle'], `${host}: outputs of a build without a .js name`);
   }
 
+  // Two builds of the library into one directory, as one per format, share a
+  // manifest that lists both outputs, so a later build finds either one after
+  // a minifier removed the comments (#129). Another target's build replaces it.
+  {
+    const outDir = join(root, 'lib', `shared-${host}`);
+    const buildLibrary = (fileName, target = 'E2', options = {}) => hosts[host]({
+      ...options,
+      entry: 'lib/src/effect.js', target, adapter: true, readable: true, fileName, outDir, emptyOutDir: false,
+    });
+    const listed = async () => JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8')).outputs;
+    const first = await buildLibrary('first.js');
+    await buildLibrary('second.js');
+    assert.deepEqual(await listed(), ['first.js', 'second.js'], `${host}: outputs of two builds into one directory`);
+    await writeFile(first, strip(await readFile(first, 'utf8')));
+    const entry = `src/uses-shared-${host}.js`;
+    await writeFile(join(root, entry), `import '../lib/shared-${host}/first.js';\n`);
+    await assert.rejects(build(entry, 'E3'),
+      error => /\[BG302\]/.test(String(error?.message ?? error)) && /"E2", as /.test(String(error?.message ?? error)),
+      `${host}: the first of two outputs compiled for E2 in an E3 build`);
+    assert.equal(run([await build(entry, 'E2')]).stdout, 'lib for another target');
+    await buildLibrary('second.js', 'E3');
+    assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after a build for another target`);
+    // An asset that replaces an output an earlier build compiled is not
+    // listed, although its build compiled another one. Vite's SSR builds
+    // write no assets.
+    if (host !== 'vite') {
+      await buildLibrary('first.js', 'E3');
+      await buildLibrary('second.js', 'E3', { asset: 'first.js' });
+      assert.equal(await readFile(first, 'utf8'), 'plain;');
+      assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after an asset replaced one`);
+    }
+    // esbuild shares the record: it replaces an output with one that has no
+    // compiled code, and this host's next build must not list that again.
+    if (host !== 'esbuild') {
+      await buildLibrary('first.js', 'E3');
+      await hosts.esbuild({ entry: 'lib/src/plain.js', target: 'E3', adapter: true, fileName: 'first.js', outDir });
+      await buildLibrary('second.js', 'E3');
+      assert.deepEqual(await listed(), ['second.js'], `${host}: outputs after esbuild replaced one`);
+    }
+    // Vite's builds read the target from the environment, so they cannot overlap here.
+    if (host !== 'vite') {
+      await Promise.all(['third.js', 'fourth.js'].map(name => buildLibrary(name, 'E3')));
+      assert.deepEqual(await listed(), ['fourth.js', 'second.js', 'third.js'], `${host}: outputs of two parallel builds`);
+    }
+  }
+
   // A module that only contains the comment's text in a string is not stamped.
   {
     const outDir = join(root, 'out', `${outputs++}`);
@@ -448,7 +514,7 @@ try {
   await prepareLibrary();
   for (const host of Object.keys(hosts).filter(name => !only || only.startsWith(name))) {
     await verifyProvenance(host);
-    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, and a rebundle kept the stamp`);
+    console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, a rebundle kept the stamp, and two builds into one directory recorded both outputs`);
   }
 } finally {
   process.chdir(cwd);

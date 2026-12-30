@@ -3,8 +3,9 @@ import { isAbsolute, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BuildGatesError, codes, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig, locateConfig,
-  parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, targetStamp, validateConfig,
+  BuildGatesError, codes, combineOutputs, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig,
+  locateConfig, parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, settleOutputs, targetStamp,
+  validateConfig,
 } from '#core';
 
 /** Shared with the loader, which reads the plugin's state from its context. */
@@ -71,6 +72,9 @@ export class BuildGatesPlugin {
 
     const { target, config, test, include, exclude } = this.options;
     const { manifest } = this;
+    /** Each compilation's manifest, since the hosts drop an asset's source once it is written. */
+    const emitted = new WeakMap();
+    const manifestFile = compilation => resolve(compilation.getPath(compiler.outputPath, {}), manifest.fileName);
     const inputs = { cwd: compiler.context, options: { target, config } };
 
     // Locating the config does not load it, so it cannot see a stale module.
@@ -275,11 +279,30 @@ export class BuildGatesPlugin {
         // maps and other auxiliary files.
         const outputs = [...compilation.chunks].flatMap(chunk => [...chunk.files])
           .map(name => posix.relative(base, name));
-        const stamped = compiledAny ? { stamp: targetStamp(state.resolution), outputs } : {};
-        compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(
-          serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }))));
+        // Another build that writes to this directory, such as another
+        // config of a multi-compiler, may have recorded its outputs in the
+        // same manifest: keep them (issue #129).
+        const compiled = compiledAny ? outputs : [];
+        // Every other file, assets included, replaces an earlier output of its name.
+        const other = compilation.getAssets().map(({ name }) => posix.relative(base, name)).filter(name => !compiled.includes(name));
+        const own = { compiled, other };
+        const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
+          ...own, fs: compiler.outputFileSystem,
+        });
+        const source = serializeManifest(createManifest(state.resolution, { ...manifest, ...stamped, cwd: compiler.context }));
+        emitted.set(compilation, { source, own });
+        compilation.emitAsset(manifest.fileName, new compiler.webpack.sources.RawSource(source));
       });
     });
+
+    // Once the files are written, account for a build that wrote the same
+    // manifest meanwhile, and for outputs that output.clean removed.
+    if (manifest) {
+      compiler.hooks.afterEmit.tap(NAME, compilation => {
+        const written = emitted.get(compilation);
+        if (written) settleOutputs(manifestFile(compilation), written.source, { ...written.own, fs: compiler.outputFileSystem });
+      });
+    }
 
     // Webpack emits despite module errors outside production mode. Never emit
     // a build that Build Gates rejected.

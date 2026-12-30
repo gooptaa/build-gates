@@ -1,11 +1,11 @@
 // The Rollup-compatible plugin shared by build-gates/rollup and build-gates/vite.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { isAbsolute, posix } from 'node:path';
+import { dirname, isAbsolute, posix, resolve } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, createProvenanceCheck, mentionsSpecifier,
-  parseManifestOption, resolveBuildGatesFresh, serializeManifest, targetStamp, transform,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck,
+  mentionsSpecifier, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
 } from '#core';
 
 const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
@@ -177,9 +177,14 @@ export function parseOptions(options) {
 
 /**
  * @param {{ target?: string, config?: string, include?: unknown, exclude?: unknown }} options
- * @param {{ name: string }} host
+ * @param {{ name: string, host: string, nested?: {
+ *   deliver(context: object, bundle: object, record: object | undefined, fileName: string | undefined): boolean,
+ *   collect(context: object, bundle: object): object[],
+ * } }} host `nested`: how Vite's worker builds hand their record to the app
+ *   build that writes their files (issue #127). `deliver` returns whether the
+ *   app's manifest covers this build; `collect` returns the workers' records.
  */
-export function createPlugin(options, { name, host }) {
+export function createPlugin(options, { name, host, nested }) {
   const { target, config, include, exclude, manifest } = parseOptions(options);
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
@@ -187,8 +192,18 @@ export function createPlugin(options, { name, host }) {
   // is part of the cache key, so toggling the manifest recompiles (ADR 0016).
   const stampOf = resolution => (manifest ? targetStamp(resolution) : undefined);
   const cacheKeyOf = resolution => `${resolution.cacheKey}${manifest ? ':stamped' : ''}`;
-  /** Per build: the provenance check, and whether this build compiled a module. */
-  let provenance;
+  /** The manifest's path for one output of a build that writes to disk. */
+  function manifestFile({ dir, file }) {
+    const directory = dir ?? (file && dirname(file));
+    return directory === undefined ? undefined : resolve(directory, manifest.fileName);
+  }
+  /**
+   * Per build: the provenance check, and whether this build compiled a
+   * module. By Vite environment where there is one, because a plugin object
+   * in both plugins and worker.plugins takes part in both builds at once.
+   */
+  const provenances = new WeakMap();
+  const scopeOf = hookContext => hookContext.environment ?? plugin;
 
   /**
    * A cache key for a module's transformed code, for hosts that cache it
@@ -219,9 +234,11 @@ export function createPlugin(options, { name, host }) {
       if (state.error) this.error(state.error);
       // A target source that named another target (BG007).
       for (const message of state.resolution.warnings) this.warn(message);
-      provenance = {
-        check: createProvenanceCheck(state.resolution), stamp: stampOf(state.resolution), compiledAny: false,
-      };
+      provenances.set(scopeOf(this), {
+        check: createProvenanceCheck(state.resolution), cacheKey: cacheKeyOf(state.resolution), compiledAny: false,
+        // This build's own outputs, by the manifest written for them.
+        manifests: new Map(),
+      });
     },
 
     // Every module the build bundles, its own and node_modules alike: fail
@@ -229,11 +246,10 @@ export function createPlugin(options, { name, host }) {
     // whether the build compiled any itself (ADR 0016). Rollup calls this for
     // cached modules too; Vite's dev server does not call it.
     moduleParsed(info) {
+      const provenance = provenances.get(scopeOf(this));
       if (!provenance || info.id.startsWith('\0') || typeof info.code !== 'string') return;
       // Compiled by this build, whatever later plugins did to the comment.
-      if (provenance.stamp !== undefined && info.meta?.buildGates?.stamp === provenance.stamp) {
-        provenance.compiledAny = true;
-      }
+      if (info.meta?.buildGates?.cacheKey === provenance.cacheKey) provenance.compiledAny = true;
       const file = info.id.split('?', 1)[0];
       if (!isAbsolute(file)) return;
       const result = provenance.check(file, info.code);
@@ -305,22 +321,62 @@ export function createPlugin(options, { name, host }) {
     // SSR builds, and the manifest describes the code, not an asset.
     generateBundle: {
       order: 'post',
-      handler(outputOptions, bundle) {
+      handler(outputOptions, bundle, isWrite) {
         const { resolution } = getState();
-        if (!manifest || !resolution) return;
+        if (!resolution) return;
+        const stamp = targetStamp(resolution);
+        const compiledAny = Boolean(provenances.get(scopeOf(this))?.compiledAny);
+        // A worker for another target would ship in this build's output, so
+        // check that with or without a manifest.
+        const workers = nested?.collect(this, bundle) ?? [];
+        const other = workers.find(worker => worker.stamp !== stamp);
+        if (other) {
+          this.error(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
+            `the worker was compiled for ${JSON.stringify(other.target)}` +
+            `${other.target === resolution.target ? ' under another config' : ''}, but this build is for ` +
+            `${JSON.stringify(resolution.target)}. Give the plugins in plugins and worker.plugins the same target and config.`,
+            { file: other.entry }));
+        }
+        const outputs = Object.values(bundle).filter(file => file.type === 'chunk').map(file => file.fileName);
+        const unique = (own, key) => [...new Set([...(own ? outputs : []), ...workers.flatMap(worker => worker[key])])];
+        // The outputs that hold compiled code, a worker's included, and those
+        // of them that a manifest lists: not a plugin's with manifest: false.
+        const holding = unique(compiledAny, 'outputs');
+        const recorded = unique(compiledAny && manifest, 'recorded');
+        const record = holding.length > 0 ? { stamp, target: resolution.target, outputs: holding, recorded } : undefined;
+        if (nested?.deliver(this, bundle, record, manifest?.fileName) || !manifest) return;
         // Rollup only warns when an emitted file replaces another.
         if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
         const base = posix.dirname(manifest.fileName);
-        const outputs = Object.values(bundle).filter(file => file.type === 'chunk')
-          .map(file => posix.relative(base, file.fileName));
-        const stamped = provenance?.compiledAny ? { stamp: targetStamp(resolution), outputs } : {};
-        this.emitFile({
-          type: 'asset', fileName: manifest.fileName,
-          source: serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd })),
-        });
+        const relativeName = name => posix.relative(base, name);
+        // Every other file replaces an earlier output of its name, a worker's
+        // included, which Vite adds as an asset.
+        const own = {
+          compiled: recorded.map(relativeName),
+          other: Object.keys(bundle).filter(name => !recorded.includes(name)).map(relativeName),
+        };
+        // Another output or build that writes to this directory may have
+        // recorded its outputs in the same manifest: keep them (issue #129).
+        const file = isWrite ? manifestFile(outputOptions) : undefined;
+        const stamped = file ? combineOutputs(file, resolution, own)
+          : recorded.length > 0 ? { stamp, outputs: own.compiled } : {};
+        const source = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
+        if (file) provenances.get(scopeOf(this))?.manifests.set(`${file}\0${source}`, own);
+        this.emitFile({ type: 'asset', fileName: manifest.fileName, source });
       },
+    },
+
+    // Once an output's files are written, account for another output or build
+    // that wrote the same manifest meanwhile.
+    writeBundle(outputOptions, bundle) {
+      const file = manifest && manifestFile(outputOptions);
+      const source = manifest && bundle[manifest.fileName]?.source;
+      if (!file || source === undefined) return;
+      const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
+      const own = provenances.get(scopeOf(this))?.manifests.get(`${file}\0${text}`);
+      settleOutputs(file, text, own ?? { compiled: [] });
     },
   };
 
-  return { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor };
+  return { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor, manifest };
 }

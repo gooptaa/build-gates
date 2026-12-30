@@ -187,6 +187,34 @@ for its own target.
   to, the stamp comment, so it is part of the Webpack and Rspack cache version
   and the Rollup and Vitest cache keys.
 
+- **Builds that share a manifest (#129).** A library built once per format
+  into one directory wrote its manifest once per format, and the last one
+  replaced the others, so their outputs lost their record. A build now keeps
+  the `outputs` of a manifest already there when its `stamp` equals the
+  build's own, for files that still exist, and removes a name it writes itself
+  without compiled code. A manifest with another stamp is replaced, as one
+  file can name only one target. Outputs of one build, and builds in one
+  process such as a Webpack multi-compiler, can all be generated before any is
+  written. So each host updates the manifest once its files are on disk
+  (`writeBundle` and `afterEmit`), with what other builds in the process have
+  written, in one synchronous step: a build that fails records nothing, and
+  the last one to finish repairs a manifest that overlapping writes garbled.
+  esbuild's `onEnd` runs after its outputs are written, so there the manifest
+  is read and written in one step. Two processes that write at the same moment can still replace
+  each other's record. Rejected: a content hash for each output, which would
+  also notice a file rewritten later by a build without Build Gates. That
+  case fails loudly with `BG302`, names the manifest, and existed before.
+- **Vite workers (#127).** Vite builds a worker with the plugins from
+  `worker.plugins` and adds its files to the app's bundle, manifest included,
+  where the default file name collided with the app's. A worker's plugin now
+  hands its record to the app's, which lists the worker's files in its own
+  manifest, or the chunk that embeds an inline worker, and fails with `BG301`
+  if the worker was compiled for another target or config, whichever of them
+  writes a manifest. When the app's plugin is missing or has `manifest: false`,
+  each worker writes a manifest under the same name and Vite keeps the last,
+  so with several workers only that one is listed. Put the plugin in `plugins`
+  too.
+
 - **`scan` and `doctor`.** `scan` reads the stamps in `build-gates.json`
   files under its paths and in comments in the scripts it checks, comments
   only, and names each file with a stamp that differs. In HTML it reads the

@@ -405,6 +405,134 @@ async function verifySyntax() {
   console.log('vite build: a TypeScript accessor decorator and assert import attributes compiled, without the plugin the build failed, and the plugin left a module it cannot parse that only mentions the specifier');
 }
 
+/** A library in Vite's default formats: one build, two outputs, one manifest (#129). */
+async function verifyLibraryFormats() {
+  await writeFile(join(root, 'vite.lib.config.js'), [
+    "import { buildGates } from 'build-gates/vite';",
+    "export default { plugins: [buildGates()], build: { lib: { entry: 'src/checkout.js', name: 'Lib', fileName: 'lib' } } };",
+  ].join('\n'));
+  const outDir = build({ config: 'vite.lib.config.js', env: { BUILD_GATES_TARGET: 'E2' } });
+  const { outputs: listed } = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+  assert.deepEqual(listed, ['lib.js', 'lib.umd.cjs']);
+  await writeFile(join(root, 'vite.lib-missing.config.js'), [
+    "export default { plugins: [], build: { lib: { entry: 'src/checkout.js', name: 'Lib', fileName: 'lib' } } };",
+  ].join('\n'));
+  const missing = build({ config: 'vite.lib-missing.config.js', env: { BUILD_GATES_TARGET: 'E2' }, fails: resolutionError });
+  for (const file of ['lib.js', 'lib.umd.cjs']) await assertMissing(join(missing, file));
+  console.log('vite build: the manifest of a library in two formats lists both outputs; without the plugin the library build failed');
+}
+
+/**
+ * Workers that use the compile-time API, with the plugin in worker.plugins
+ * too (#127): the app's manifest covers the workers' files, whichever of the
+ * app and its workers use the API.
+ */
+async function verifyWorkers() {
+  const dir = join(root, 'workers');
+  await mkdir(join(dir, 'src'), { recursive: true });
+  await writeFile(join(dir, 'index.html'), '<script type="module" src="/src/main.js"></script>\n');
+  const spawnWorkers = ['one', 'two'].map(name =>
+    `new Worker(new URL('./${name}.js', import.meta.url), { type: 'module' });\n`).join('');
+  for (const name of ['one', 'two']) {
+    await writeFile(join(dir, `src/${name}.js`), "import { env } from 'build-gates/compile-time';\n" +
+      `self.postMessage(env('E3') ? '${name} for E3' : '${name} for another target');\n`);
+  }
+  const config = (name, app, worker) => writeFile(join(dir, name), [
+    "import { buildGates } from 'build-gates/vite';",
+    'const shared = buildGates();',
+    `export default { root: import.meta.dirname, plugins: [${app}], worker: { plugins: () => [${worker}] } };`,
+  ].join('\n'));
+  await config('defaults.config.js', 'buildGates()', 'buildGates()');
+  await config('shared.config.js', 'shared', 'shared');
+  await config('mismatch.config.js', 'buildGates()', "buildGates({ target: 'E2' })");
+  await config('unlisted.config.js', 'buildGates()', 'buildGates({ manifest: false })');
+  await config('missing.config.js', 'buildGates()', '');
+  await config('silent-app.config.js', 'buildGates({ manifest: false })', "buildGates({ target: 'E2' })");
+  await config('silent-worker.config.js', 'buildGates()', "buildGates({ target: 'E2', manifest: false })");
+
+  const env = { BUILD_GATES_TARGET: 'E3' };
+  const record = async outDir => {
+    const { target, stamp, outputs: listed = [] } = JSON.parse(await readFile(join(outDir, 'build-gates.json'), 'utf8'));
+    return { target, stamped: stamp !== undefined, names: listed.map(name => name.replace(/^assets\/(.*)-[\w-]{8}\.js$/, '$1')) };
+  };
+  for (const [app, names] of [['', ['one', 'two']],
+    ["import { env } from 'build-gates/compile-time';\nconsole.log(env('E3') ? 'app for E3' : 'app for another target');\n", ['index', 'one', 'two']]]) {
+    await writeFile(join(dir, 'src/main.js'), app + spawnWorkers);
+    for (const name of ['defaults.config.js', 'shared.config.js']) {
+      const outDir = build({ config: join(dir, name), env });
+      assert.deepEqual(await record(outDir), { target: 'E3', stamped: true, names }, name);
+      const files = (await readdir(join(outDir, 'assets'))).filter(file => file.endsWith('.js'));
+      const code = (await Promise.all(files.map(file => readFile(join(outDir, 'assets', file), 'utf8')))).join('\n');
+      assert.ok(code.includes('one for E3') && code.includes('two for E3') && !code.includes('for another target'), name);
+    }
+  }
+  assert.deepEqual((await record(build({ config: join(dir, 'unlisted.config.js'), env }))).names, ['index']);
+  const mismatched = async main => {
+    await writeFile(join(dir, 'src/main.js'), main);
+    // Whichever of the plugins writes a manifest.
+    for (const name of ['mismatch.config.js', 'silent-app.config.js', 'silent-worker.config.js']) {
+      await assertMissing(join(build({ config: join(dir, name), env,
+        fails: /\[BG301\][^]*the worker was compiled for "E2", but this build is for "E3"/ }), 'index.html'));
+    }
+  };
+  await mismatched(spawnWorkers);
+
+  // An inline worker's code is a string in the chunk that imports it, here
+  // the app's own, and one inside another worker's chunk.
+  const inline = "import One from './one.js?worker&inline';\nnew One();\n";
+  const nestedInline = "new Worker(new URL('./outer.js', import.meta.url), { type: 'module' });\n";
+  await writeFile(join(dir, 'src/outer.js'), inline);
+  for (const [main, names] of [[inline, ['index']], [nestedInline, ['outer']]]) {
+    await writeFile(join(dir, 'src/main.js'), main);
+    for (const name of ['defaults.config.js', 'shared.config.js']) {
+      assert.deepEqual(await record(build({ config: join(dir, name), env })), { target: 'E3', stamped: true, names }, name);
+    }
+    await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
+  }
+  await mismatched(inline);
+  await mismatched(nestedInline);
+  await assertMissing(join(build({ config: join(dir, 'missing.config.js'), env, fails: resolutionError }), 'index.html'));
+  // A session or a failed build whose app plugin writes no manifest leaves
+  // nothing behind for the next build of the same app in this process.
+  const { buildGates } = await import(pathToFileURL(join(root, 'node_modules/build-gates/vite.js')).href);
+  await writeFile(join(dir, 'src/main.js'), spawnWorkers);
+  const outDir = join(root, 'out/worker-sessions');
+  const inProcess = (manifest, options = {}) => viteBuild({
+    root: dir, configFile: false, logLevel: 'silent',
+    plugins: [buildGates({ target: 'E3', manifest }), ...(options.plugins ?? [])],
+    worker: {
+      plugins: () => [buildGates({ target: 'E3' })],
+      ...(options.entryFileNames ? { rollupOptions: { output: { entryFileNames: options.entryFileNames } } } : {}),
+    },
+    build: { outDir, emptyOutDir: true, ...options.build },
+  });
+  const watcher = await inProcess(false, { build: { watch: {} } });
+  await new Promise((resolve, reject) => {
+    watcher.on('event', event => {
+      event.result?.close();
+      if (event.code === 'ERROR') reject(event.error);
+      if (event.code === 'END') resolve();
+    });
+  });
+  await watcher.close();
+  await inProcess(true);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a closed watch session');
+  // A worker compiled again without the API is no longer listed.
+  const stable = { build: { emptyOutDir: false }, entryFileNames: 'assets/[name]-00000000.js' };
+  const worker = await readFile(join(dir, 'src/one.js'), 'utf8');
+  await rm(outDir, { recursive: true });
+  await inProcess(true, stable);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two']);
+  await writeFile(join(dir, 'src/one.js'), "self.postMessage('plain');\n");
+  await inProcess(true, stable);
+  await writeFile(join(dir, 'src/one.js'), worker);
+  assert.deepEqual((await record(outDir)).names, ['two'], 'a worker replaced by one without the API');
+  await assert.rejects(inProcess(false, { plugins: [{ name: 'fail', renderChunk() { throw new Error('planned'); } }] }), /planned/);
+  await inProcess(true);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a failed one');
+  console.log("vite build: the app's manifest lists its workers' files and the chunks with inline workers, with separate plugins and a shared one; a worker for another target failed with BG301, with and without manifests, and one without the plugin failed to resolve the import");
+}
+
 /** The plugin added twice, as a shared preset and an app config can (#77). */
 async function verifyTwice() {
   await writeFile(join(root, 'vite.twice.config.js'), [
@@ -423,6 +551,8 @@ try {
   await verifyCli();
   await verifyBuildSourceMap();
   await verifySessionFingerprint();
+  await verifyLibraryFormats();
+  await verifyWorkers();
   await verifyTwice();
   await verifySyntax();
   await verifyDevServer();

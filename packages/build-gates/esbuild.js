@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, createManifest, createProvenanceCheck, mentionsSpecifier,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
   serializeManifest, targetStamp, transform,
 } from '#core';
 
@@ -46,7 +47,8 @@ export function buildGates(options = {}) {
   // The config and the files it imports (issue #67).
   const watchFiles = () => [...(getState().files ?? [])];
   // Whether this build compiled a module, for the manifest's stamp (ADR 0016).
-  let compiledAny = false;
+  /** The files this build compiled, or that another build compiled for the same target: absolute paths. */
+  const compiledFiles = new Set();
 
   return {
     name: 'build-gates',
@@ -73,7 +75,7 @@ export function buildGates(options = {}) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
             'the manifest option needs an outdir or outfile to write the manifest next to.')) };
         }
-        compiledAny = false;
+        compiledFiles.clear();
         await refresh();
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error) };
@@ -120,7 +122,7 @@ export function buildGates(options = {}) {
           const found = check(file, code);
           // A module compiled for this target elsewhere: record the stamp, so
           // the provenance survives this bundle.
-          if (found === 'own') compiledAny = true;
+          if (found === 'own') compiledFiles.add(file);
           else if (found) mismatched.push(...toMessages(found));
         }
         if (mismatched.length > 0) return { errors: mismatched };
@@ -137,18 +139,43 @@ export function buildGates(options = {}) {
         ]);
         if (taken.has(path)) return { errors: toMessages(manifestCollision(manifest.fileName)) };
         const base = dirname(path);
-        const stamped = compiledAny ? {
-          stamp: targetStamp(resolution),
-          outputs: outputs.map(output => relative(base, resolve(context.cwd, output)).split(sep).join('/')),
-        } : {};
+        const written = build.initialOptions.write !== false;
+        const nameOf = output => relative(base, resolve(context.cwd, output)).split(sep).join('/');
+        // esbuild also lists exports for a file it copies, as the file and
+        // copy loaders do. An exact copy of one file that Build Gates did not
+        // compile holds no compiled code.
+        const isCopy = output => {
+          const { inputs: from = {}, bytes, entryPoint } = metaOutputs[output];
+          const [[input, { bytesInOutput }] = ['', {}], ...others] = Object.entries(from);
+          return entryPoint === undefined && others.length === 0 && bytesInOutput === bytes
+            && !compiledFiles.has(resolve(context.cwd, input));
+        };
+        // Another build that writes to this directory may have recorded its
+        // outputs in the same manifest: keep them (issue #129).
+        if (written) {
+          try {
+            await mkdir(dirname(path), { recursive: true });
+          } catch (error) {
+            return { errors: [{ text: `Build Gates: could not write the manifest: ${error.message}` }] };
+          }
+        }
+        // From here on without waiting: esbuild has written the outputs, so
+        // parallel builds each see what the ones before them recorded.
+        const compiledNames = compiledFiles.size > 0 ? outputs.filter(output => !isCopy(output)).map(nameOf) : [];
+        // Every other output, assets included, replaces an earlier one of its name.
+        const own = { compiled: compiledNames, other: allOutputs.map(nameOf).filter(name => !compiledNames.includes(name)) };
+        const stamped = written
+          ? combineOutputs(path, resolution, own)
+          : compiledNames.length > 0 ? { stamp: targetStamp(resolution), outputs: compiledNames } : {};
         const text = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
-        if (build.initialOptions.write === false) {
+        if (!written) {
           result.outputFiles?.push({ path, contents: new TextEncoder().encode(text), hash: '', text });
           return undefined;
         }
         try {
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, text);
+          writeFileSync(path, text);
+          // Another host's builds in this process may write here too.
+          settleOutputs(path, text, own);
         } catch (writeError) {
           return { errors: [{ text: `Build Gates: could not write the manifest: ${writeError.message}` }] };
         }
@@ -199,7 +226,7 @@ export function buildGates(options = {}) {
           // null: a module that only mentions the specifier and that Build
           // Gates cannot parse is esbuild's to load (#70).
           if (!result) return undefined;
-          compiledAny = true;
+          compiledFiles.add(path);
           return {
             contents: result.code + (result.map ? inlineMap(result.map) : ''),
             loader: loaders[extname(path).toLowerCase()],

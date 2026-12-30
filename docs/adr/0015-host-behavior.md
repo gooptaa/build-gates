@@ -78,6 +78,9 @@ the manifest, are recorded but not otherwise protected.
 | `vitest.watcher.onFileChange`, to rerun the tests after a config edit | Documented, from Vitest 4.0 | Yes | Runtime: `BG301` if missing (#57). The Vitest watch check fails if the call is removed. Replaces synthetic `change` events on Vite's watcher, which relied on undocumented wiring |
 | `resolveId`'s `scan` option, set by Vite's dependency scanner | Undocumented | Expected to fail loudly, with `BG301` from the scan; not tested | Recorded |
 | Vite's own `generateBundle` drops assets from builds that emit none, such as SSR builds | Undocumented | Manifest only | The plugin's `generateBundle` runs last (`order: 'post'`) |
+| `environment.config.isWorker`, and `environment.getTopLevelConfig()` with the app's `root` and `outDir` in a worker build, to give a worker's record to the app's manifest (#127) | Typed; the guides don't describe them | Fails loudly: without them the worker writes its own manifest, which collides with the app's, `BG301` | The Vite check's worker builds, on the oldest and newest Vite |
+| An inline worker is a module `<entry>?worker&inline` in the `moduleIds` of the chunk that holds its code (#127) | The import syntax is documented; the module is not | Yes: the chunk is not listed, and a worker for another target passes | The Vite check's inline worker builds fail if the chunk is missing from `outputs`, or a mismatch passes |
+| A worker's files are in the app's `bundle` when a `generateBundle` with `order: 'post'` runs (#127) | Undocumented | Yes: a worker's files not found there are not listed in the manifest | The Vite check's worker builds fail if they are missing from `outputs` |
 
 ### Rollup (`build-gates/rollup`)
 
