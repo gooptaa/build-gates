@@ -63,7 +63,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.3 with webpack-cli 7.3.4 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
-| Vite | `^8.0.0` | 8.0.0, 8.4.4 |
+| Vite | `^8.0.0` | 8.0.0, 8.4.6 |
 | Vitest | `^5.1.2`, through the Vite plugin | 5.1.2 |
 | esbuild | `^0.28.0` | 0.28.0, 0.28.2 |
 | Jest | `^30.2.0` | 30.2.0, 30.5.2 |
@@ -459,9 +459,11 @@ Node), each with a JavaScript, JSX, TypeScript, and TSX entry: 20 profiles.
 
 **Compiled for another target (ADR 0016).** A library compiled for E2 by the
 esbuild plugin, unminified, is bundled by each host's JavaScript entry in
-four forms: beside its `build-gates.json`, without it, so only its stamp
+five forms: beside its `build-gates.json`, without it, so only its stamp
 comment records the target, beside its manifest without the comment, as a
-minifier leaves it, and installed as a package under `node_modules`.
+minifier leaves it, that form in a directory below the manifest with a
+`{ "type": "module" }` `package.json` (#130), and installed as a package under
+`node_modules`.
 For each, an E3 build fails with `BG302`: from the manifest, naming `"E2"`
 and the manifest's path, or from the comment. An E2 build passes and runs
 the library, and its manifest records the stamp although the build compiled

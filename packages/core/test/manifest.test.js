@@ -172,11 +172,16 @@ describe('provenance (ADR 0016)', () => {
     writeFileSync(manifestFile, serializeManifest(createManifest(other, { stamp: targetStamp(other), outputs: ['main.js'] })));
     // A module the manifest does not list is not its output.
     assert.equal(fresh(join(lib, 'dist', 'other.js'), 'export {};'), undefined);
-    // The search stops at the package's root.
-    const nested = join(lib, 'dist', 'pkg');
+    // The search passes a package.json that only marks a format's directory
+    // (#130), and stops at one that names a package.
+    const nested = join(lib, 'dist', 'esm');
     mkdirSync(nested);
-    writeFileSync(join(nested, 'package.json'), '{}');
-    assert.equal(createProvenanceCheck(resolution)(join(nested, 'main.js'), 'export {};'), undefined);
+    writeFileSync(manifestFile, serializeManifest(createManifest(other, { stamp: targetStamp(other), outputs: ['esm/main.js', 'main.js'] })));
+    for (const [contents, code] of [['{ "type": "module" }', 'BG302'], ['{}', 'BG302'], ['not JSON', 'BG302'],
+      ['{ "name": "nested", "type": "module" }', undefined]]) {
+      writeFileSync(join(nested, 'package.json'), contents);
+      assert.equal(createProvenanceCheck(resolution)(join(nested, 'main.js'), 'export {};')?.code, code, contents);
+    }
 
     // A host restored the module from its cache, and the library has been
     // compiled again since (#133).

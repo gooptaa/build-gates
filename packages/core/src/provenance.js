@@ -61,6 +61,15 @@ const isStampedManifest = value => value?.tool === 'build-gates' && value.schema
   && typeof value.stamp === 'string' && Array.isArray(value.outputs)
   && typeof value.target === 'string' && typeof value.configDigest === 'string';
 
+/** Whether `dir` holds a package.json that names a package, and not only a marker such as `{ "type": "module" }`. */
+function isPackageRoot(dir) {
+  try {
+    return typeof JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).name === 'string';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A check for each module a build bundles. It returns undefined, `'own'` for
  * a module compiled for this build's target and config, by this build or by
@@ -68,14 +77,16 @@ const isStampedManifest = value => value?.tool === 'build-gates' && value.schema
  * a module compiled for another target or config. A build that bundles an
  * `'own'` module records its stamp, so that provenance survives a rebundle. A module is from another build when it carries
  * another stamp's comment, or when a `build-gates.json` in its directory or
- * an ancestor, up to the nearest package.json, lists it as an output and
- * records another stamp.
+ * an ancestor, up to the nearest package.json with a name, lists it as an
+ * output and records another stamp. One without a name, such as the
+ * `{ "type": "module" }` a package puts beside each format's files, does not
+ * end the search (#130).
  *
  * @param {{ target: string, configDigest: string }} resolution
  */
 export function createProvenanceCheck(resolution) {
   const own = targetStamp(resolution);
-  /** Each directory's manifest, or null; and whether it holds a package.json. */
+  /** Each directory's manifest, or null; and whether it is a package's root. */
   const directories = new Map();
 
   function directory(dir) {
@@ -91,7 +102,7 @@ export function createProvenanceCheck(resolution) {
           // Not a manifest Build Gates wrote.
         }
       }
-      entry = { manifest, isPackage: existsSync(join(dir, 'package.json')) };
+      entry = { manifest, isPackage: isPackageRoot(dir) };
       directories.set(dir, entry);
     }
     return entry;
