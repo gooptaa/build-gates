@@ -137,8 +137,9 @@ a dependency the build leaves external, as a Vite SSR build does with
 ([what Build Gates guarantees](guarantees.md#what-build-gates-relies-on)). A workspace package linked from outside
 `node_modules` is compiled by default. A package installed into
 `node_modules` is skipped, so the build fails resolving
-`build-gates/compile-time` until you opt the package in with the plugin's
-`exclude` option, such as `exclude: /[\\/]node_modules[\\/](?!@acme[\\/])/`.
+`build-gates/compile-time` until you name the package in the plugin's
+`packages` option, such as `packages: ['@acme/ui']`. See
+[sharing gated libraries](libraries.md).
 
 **Cache by target.** Each plugin's own cache, such as Webpack's persistent
 cache, already depends on the target and the config. A task runner that
@@ -219,7 +220,7 @@ npx build-gates report --verify remote/build-gates.json --target E3
 
 Rspack's `ModuleFederationPlugin` needs `@module-federation/runtime-tools`
 installed. By default the Webpack plugin skips `node_modules`, so a published package in
-`shared` is not compiled. A workspace package that the package manager links
+`shared` is compiled only if its [`packages` option](libraries.md) names it. A workspace package that the package manager links
 from outside `node_modules` is compiled.
 
 ## Webpack

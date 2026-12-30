@@ -9,7 +9,7 @@ import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
-import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn, removeRoot } from '../support.mjs';
+import { allNames, cleanEnv, configSource, createRoot, installedBin, prepareConsumer, runIn, removeRoot, installTeamLibrary } from '../support.mjs';
 
 const baseEnv = { ...cleanEnv(), NO_COLOR: '1' };
 delete baseEnv.FORCE_COLOR;
@@ -234,6 +234,27 @@ async function verifyFormats() {
     await rm(dir, { recursive: true });
   }
   console.log('cli: --format json and github report what each command found, and a command that could not check exits with 2');
+}
+
+/** Issue #155: names shared through a company package, and a check of a library before upgrading it. */
+async function verifySharedNames() {
+  await installTeamLibrary(root);
+  const gates = join(root, 'node_modules/@acme/gates');
+  await mkdir(gates, { recursive: true });
+  await writeFile(join(gates, 'package.json'), JSON.stringify({ name: '@acme/gates', version: '1.0.0', type: 'module', exports: './index.js' }));
+  await writeFile(join(gates, 'index.js'), "export const environments = ['E0', 'E1', 'E2', 'E3'];\nexport const groups = { LATE: ['E2', 'E3'] };\n");
+  await mkdir(join(root, 'shared'));
+  await writeFile(join(root, 'shared/build-gates.config.js'),
+    "import { defineConfig } from 'build-gates/config';\nimport { environments, groups } from '@acme/gates';\n\nexport default defineConfig({ environments, groups });\n");
+  await writeFile(join(root, 'shared/other.config.js'), "export default { environments: ['staging', 'production'] };\n");
+  const library = 'node_modules/@acme/ui';
+  assert.match(cli(['validate', '--all-targets', '--config', 'shared/build-gates.config.js', library]),
+    /The 1 module that uses build-gates\/compile-time compiles for E0, E1, E2, E3\./);
+  cli(['validate', '--all-targets', '--config', 'shared/other.config.js', library], { fails: /\[BG102\][^]*"E3"/ });
+  await rm(join(root, 'shared'), { recursive: true });
+  await rm(join(root, 'node_modules/@acme'), { recursive: true });
+  await rm(join(root, 'node_modules/.pnpm'), { recursive: true });
+  console.log('cli: a config took its names from an installed package, and validate checked an installed library against them');
 }
 
 async function verifyTest() {
@@ -865,6 +886,7 @@ try {
   await prepare();
   await verifyValidate();
   await verifyFormats();
+  await verifySharedNames();
   await verifyOldNode();
   await verifyTest();
   await verifyReport();

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import {
   allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, prepareConsumer, resolutionError,
-  runIn, removeRoot,
+  runIn, removeRoot, installTeamLibrary,
 } from '../support.mjs';
 import { spec, toolSpec } from '../hosts.mjs';
 
@@ -67,13 +67,14 @@ async function prepare() {
 }
 
 /** A Jest config for one profile, as JSON on the command line. */
-function jestConfig({ downstream, esm, gates = true, testMatch = ['<rootDir>/src/**/*.test.ts'], options }) {
+function jestConfig({ downstream, esm, gates = true, transformIgnorePatterns, testMatch = ['<rootDir>/src/**/*.test.ts'], options }) {
   const { transformer, transformerOptions: given } = downstreams[downstream];
   const transformerOptions = options ?? (typeof given === 'function' ? given(esm) : given);
   return JSON.stringify({
     rootDir: root,
     testEnvironment: 'node',
     testMatch,
+    ...(transformIgnorePatterns && { transformIgnorePatterns }),
     cacheDirectory: join(root, '.jest-cache'),
     extensionsToTreatAsEsm: esm ? ['.ts'] : [],
     transform: {
@@ -89,6 +90,28 @@ function jestRun(profile, { target, fails, env = {}, ...options } = {}) {
     ...(profile.esm ? ['--experimental-vm-modules'] : []),
     jest, '--ci', '--config', jestConfig({ ...profile, ...options }),
   ], { env: { ...(target === undefined ? {} : { BUILD_GATES_TARGET: target }), ...env }, fails }).output;
+}
+
+/** Issue #155: the pattern the guide gives for an installed library, in pnpm's layout. */
+async function verifyPackages() {
+  await installTeamLibrary(root);
+  // Jest runs a "type": "module" package as an ES module only in its ESM mode.
+  const manifest = join(root, 'node_modules/@acme/ui/package.json');
+  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('"type":"module",', ''));
+  await writeFile(join(root, 'packages.test.ts'), "import { ui } from '@acme/ui';\n\n" +
+    "test('the library is compiled', () => {\n" +
+    "  expect(ui()).toBe(process.env.BUILD_GATES_TARGET === 'E3' ? 'ui for E3' : 'ui for another target');\n});\n");
+  const testMatch = ['<rootDir>/packages.test.ts'];
+  for (const downstream of ['babel', 'swc']) {
+    const profile = { downstream, esm: false, testMatch };
+    for (const target of ['E2', 'E3']) {
+      assert.match(jestRun(profile, { target, testMatch, transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm|@acme/ui)/)'] }),
+        /Tests:\s+1 passed, 1 total/);
+    }
+    jestRun(profile, { target: 'E3', testMatch, fails: /Test Suites:\s+1 failed/ });
+    // The same run with Build Gates removed.
+    jestRun(profile, { target: 'E3', testMatch, transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm|@acme/ui)/)'], gates: false, fails: resolutionError });
+  }
 }
 
 async function verifyCustom() {
@@ -182,6 +205,8 @@ try {
   }
   await verifyTypeChecked();
   console.log('jest: a test file that calls env() passed through ts-jest with isolatedModules, and failed to load without it');
+  await verifyPackages();
+  console.log('jest: babel-jest and @swc/jest compiled an installed library that transformIgnorePatterns lets through');
   await verifyCustom();
   console.log('jest: a plain-object transformer that reads transformerConfig passed E2 and E3; a stray BUILD_GATES_CLI_TARGET warned with BG007');
 } finally {
