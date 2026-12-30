@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, outputOrder, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
   serializeManifest, targetStamp, transform, unsupportedFileReason,
 } from '#core';
 
@@ -64,7 +64,9 @@ export function buildGates(options = {}) {
 
       // Every build and rebuild reads the current config. Errors here fail the
       // build before esbuild writes any output.
+      let began;
       build.onStart(async () => {
+        began = outputOrder();
         if (duplicate) return { errors: toMessages(duplicate) };
         if (build.initialOptions.bundle !== true) {
           return { errors: toMessages(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
@@ -163,7 +165,7 @@ export function buildGates(options = {}) {
         // parallel builds each see what the ones before them recorded.
         const compiledNames = compiledFiles.size > 0 ? outputs.filter(output => !isCopy(output)).map(nameOf) : [];
         // Every other output, assets included, replaces an earlier one of its name.
-        const own = { compiled: compiledNames, other: allOutputs.map(nameOf).filter(name => !compiledNames.includes(name)) };
+        const own = { began, compiled: compiledNames, other: allOutputs.map(nameOf).filter(name => !compiledNames.includes(name)) };
         const generate = options => serializeManifest(createManifest(resolution, {
           ...manifest, ...combineOutputs(path, resolution, { ...own, ...options }), cwd: context.cwd,
         }));

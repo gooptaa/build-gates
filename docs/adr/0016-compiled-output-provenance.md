@@ -214,6 +214,12 @@ for its own target.
   record of those files before. Rejected: only a warning, which leaves the next
   build passing, and failing the build, which would break projects that build
   each target into one directory with hashed names.
+- **Two targets, one file name, at the same time.** Builds for two targets that
+  write the same name while they overlap finish in any order, so nothing tells
+  which one is on disk, except its contents when a caller wrote what esbuild
+  gave it. Otherwise the manifest lists the file for both, and a build for
+  either target that bundles it fails. One build after the other is not an
+  overlap: the later one has the name.
 - **Callers that write the files (#165).** With esbuild's `write: false`, the
   caller writes the manifest, and tsup does so for each format at the same time,
   to one path. Each manifest is generated when the caller reads it, with the
@@ -221,8 +227,7 @@ for its own target.
   formats, about one tsup build in ten left a manifest that a shorter one had
   been written over. Nothing tells the plugin when its caller is done, so it
   rewrites such a manifest when the process exits, from the files that changed
-  since their build. When builds for two targets gave one file name, the contents
-  tell which build it is from, or, if the caller changed them, its manifest. It never creates one, so a build only for its result, as in
+  since their build. It never creates one, so a build only for its result, as in
   a test, changes nothing. Until the exit, the file on disk can be incomplete,
   and a process that is killed leaves it so. Rejected: a manifest per build under
   its own name, which every reader of `build-gates.json` would have to find.

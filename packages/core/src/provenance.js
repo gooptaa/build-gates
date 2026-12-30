@@ -108,7 +108,14 @@ export function createProvenanceCheck(resolution) {
       if (existsSync(file)) {
         try {
           const records = manifestRecords(JSON.parse(readFileSync(file, 'utf8')));
-          manifest = new Map(records.flatMap(record => record.outputs.map(output => [output, { file, ...record }])));
+          manifest = new Map();
+          for (const record of records) {
+            for (const output of record.outputs) {
+              // Recorded for two targets when builds for both wrote it at the
+              // same time: the one that is not this build's makes it fail.
+              if (!manifest.has(output) || record.stamp !== own) manifest.set(output, { file, ...record });
+            }
+          }
         } catch {
           // Not a manifest Build Gates wrote.
         }

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
 import {
-  combineOutputs, createManifest, resolveBuildGates, serializeManifest, settleOutputs, settlePromised, targetStamp,
+  combineOutputs, createManifest, createProvenanceCheck, outputOrder, resolveBuildGates, serializeManifest, settleOutputs, settlePromised, targetStamp,
 } from '../src/index.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-gates-outputs-')));
@@ -26,6 +26,7 @@ function write(file, resolution, stamped, names) {
 /** A build up to its manifest's contents; `finish` writes its files, as a host does after generating them all. */
 function generate(file, resolution, names, { compiled = true, fs } = {}) {
   const other = compiled ? [] : names;
+  const began = outputOrder();
   const source = serializeManifest(createManifest(resolution,
     combineOutputs(file, resolution, { compiled: compiled ? names : [], other, fs })));
   return {
@@ -35,7 +36,7 @@ function generate(file, resolution, names, { compiled = true, fs } = {}) {
       for (const name of names) writeFileSync(join(dirname(file), name), '');
       writeFileSync(file, text);
     },
-    settle: () => settleOutputs(file, source, { compiled: compiled ? names : [], other, fs }),
+    settle: () => settleOutputs(file, source, { compiled: compiled ? names : [], other, began, fs }),
     finish() { this.write(); this.settle(); },
   };
 }
@@ -229,8 +230,11 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.js', 'more.js'], []]);
   });
 
-  test('two targets that promise one name: what the caller wrote last decides, not the build order (#170)', () => {
-    // Unchanged, the contents tell; changed, the manifest beside them does.
+  /** For each target, whether a build for it can bundle `name` from beside this manifest. */
+  const accepts = (file, name) => [E3, E0].map(resolution =>
+    createProvenanceCheck(resolution)(join(dirname(file), name), 'plain;') === 'own');
+
+  test('two targets that promise one name: the contents decide, and when they cannot, neither accepts it (#170)', () => {
     for (const change of ['', '// changed by the caller']) {
       for (const lastWritten of [0, 1]) {
         const file = newManifest();
@@ -240,18 +244,56 @@ describe('outputs of builds that share a manifest (#129)', () => {
           const promise = { build: {}, manifest: createManifest(resolution), contents: new Map([['lib.js', contents]]) };
           const generate = () => serializeManifest(createManifest(resolution, combineOutputs(file, resolution, { compiled: ['lib.js'], promise })));
           generate();
-          return { resolution, contents, generate };
+          return { contents, generate };
         });
         for (const index of [1 - lastWritten, lastWritten]) {
           writeFileSync(join(dirname(file), 'lib.js'), builds[index].contents + change);
           writeFileSync(file, builds[index].generate());
         }
         settlePromised();
-        const manifest = JSON.parse(readFileSync(file, 'utf8'));
-        assert.deepEqual([manifest.target, manifest.outputs, manifest.others],
-          [builds[lastWritten].resolution.target, ['lib.js'], undefined]);
+        assert.deepEqual(accepts(file, 'lib.js'), change ? [false, false] : [lastWritten === 0, lastWritten === 1]);
       }
     }
+  });
+
+  test('overlapping builds for two targets that write one name: neither target accepts it, whichever settles last (#170)', () => {
+    for (const order of [[0, 1], [1, 0]]) {
+      const file = newManifest();
+      const builds = [generate(file, E3, ['lib.js']), generate(file, E0, ['lib.js'])];
+      for (const index of order) builds[index].write();
+      for (const index of [...order].reverse()) builds[index].settle();
+      assert.deepEqual(accepts(file, 'lib.js'), [false, false]);
+      // One after the other is not an overlap.
+      build(file, E3, ['lib.js']);
+      assert.deepEqual(accepts(file, 'lib.js'), [true, false]);
+      build(file, E0, ['lib.js']);
+      assert.deepEqual(accepts(file, 'lib.js'), [false, true]);
+    }
+  });
+
+  test('one build after another that promise one name: the later one has it (#170)', () => {
+    const file = newManifest();
+    mkdirSync(dirname(file), { recursive: true });
+    for (const resolution of [E3, E0, E3]) {
+      const promise = { build: {}, manifest: createManifest(resolution) };
+      writeFileSync(file, serializeManifest(createManifest(resolution, combineOutputs(file, resolution, { compiled: ['lib.js'], promise }))));
+      writeFileSync(join(dirname(file), 'lib.js'), `${directories++} ${resolution.target} changed by the caller`);
+      settlePromised();
+      assert.deepEqual(accepts(file, 'lib.js'), [resolution === E3, resolution === E0]);
+    }
+  });
+
+  test('another process that replaced a promised output has the last word (#170)', () => {
+    const file = newManifest();
+    mkdirSync(dirname(file), { recursive: true });
+    const promise = { build: {}, manifest: createManifest(E3), contents: new Map([['lib.js', Buffer.from('code for E3')]]) };
+    const source = serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: ['lib.js'], promise })));
+    writeFileSync(join(dirname(file), 'lib.js'), 'code for E3');
+    writeFileSync(file, source);
+    writeFileSync(join(dirname(file), 'lib.js'), 'code for E0');
+    writeFileSync(file, serializeManifest(createManifest(E0, { stamp: targetStamp(E0), outputs: ['lib.js'] })));
+    settlePromised();
+    assert.deepEqual(accepts(file, 'lib.js'), [false, true]);
   });
 
   test('the end of the process repairs manifests that callers wrote over each other', () => {

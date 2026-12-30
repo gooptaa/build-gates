@@ -5,7 +5,7 @@ import { dirname, isAbsolute, posix, resolve } from 'node:path';
 
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, codes, combineOutputs, createManifest, createProvenanceCheck,
-  mentionsSpecifier, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
+  mentionsSpecifier, outputOrder, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
   unsupportedFileReason,
 } from '#core';
 
@@ -376,6 +376,7 @@ export function createPlugin(options, { name, host, nested }) {
         // Every other file replaces an earlier output of its name, a worker's
         // included, which Vite adds as an asset.
         const own = {
+          began: outputOrder(),
           compiled: recorded.map(relativeName),
           other: Object.keys(bundle).filter(name => !recorded.includes(name)).map(relativeName),
         };

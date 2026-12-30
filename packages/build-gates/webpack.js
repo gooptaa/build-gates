@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   BuildGatesError, codes, combineOutputs, configDigest, coreVersion, createManifest, createProvenanceCheck, loadConfig,
-  locateConfig, parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, settleOutputs, targetStamp,
+  locateConfig, outputOrder, parseManifestOption, resolveBuildGatesFresh, selectTarget, serializeManifest, settleOutputs, targetStamp,
   validateConfig,
 } from '#core';
 
@@ -285,7 +285,7 @@ export class BuildGatesPlugin {
         const compiled = compiledAny ? outputs : [];
         // Every other file, assets included, replaces an earlier output of its name.
         const other = compilation.getAssets().map(({ name }) => posix.relative(base, name)).filter(name => !compiled.includes(name));
-        const own = { compiled, other };
+        const own = { compiled, other, began: outputOrder() };
         const stamped = combineOutputs(manifestFile(compilation), state.resolution, {
           ...own, fs: compiler.outputFileSystem,
         });
