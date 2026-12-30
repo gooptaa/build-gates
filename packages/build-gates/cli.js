@@ -18,6 +18,7 @@ import {
 
 import { checkRunnerInputs } from './runner-inputs.js';
 import { checkWorkspaceLibraries } from './workspace-libraries.js';
+import { decompressZstd } from './zstd.js';
 
 const pkg = createRequire(import.meta.url)('./package.json');
 
@@ -39,7 +40,7 @@ Commands:
                          --forbid <text> also fails on that text, such as a
                          string only another target's code contains, in every
                          file under the paths, including dot directories,
-                         node_modules, and .gz and .br files. It also fails when
+                         node_modules, and .gz, .br and .zst files. It also fails when
                          the output was compiled for more than one target or
                          config, by the stamps in its comments and
                          build-gates.json files; with --target, when any stamp
@@ -605,7 +606,7 @@ function positions(source, text) {
 }
 
 /**
- * Where `needle` occurs in a file's bytes, decompressing .gz and .br files:
+ * Where `needle` occurs in a file's bytes, decompressing .gz, .br and .zst files:
  * line and column in a text file, a byte offset in a binary one. Undefined if
  * a compressed file cannot be decompressed.
  */
@@ -614,6 +615,7 @@ function bytePositions(file, bytes, needle) {
   try {
     if (file.endsWith('.gz')) data = gunzipSync(bytes);
     else if (file.endsWith('.br')) data = brotliDecompressSync(bytes);
+    else if (file.endsWith('.zst')) data = decompressZstd(bytes);
   } catch {
     return undefined;
   }

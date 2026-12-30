@@ -9,6 +9,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `scan --forbid` decompresses `.zst` files, and fails on one that is
+  truncated or not Zstandard. It searched their compressed bytes and reported
+  that they did not contain the text (#132).
+- `doctor` reads extglobs such as `+(a|b)`, character classes and nested braces
+  in Nx inputs, instead of warning that they don't cover the config. It says it
+  cannot tell for an input with `!(…)` (#131).
+
 ## 0.1.0-beta.2
 
 The third beta: fixes from a stress test of the beta, detection of libraries

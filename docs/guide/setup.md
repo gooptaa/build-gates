@@ -386,7 +386,7 @@ whatever its type, so it finds text in a message catalog, a stylesheet, an
 SVG, or an RSC payload that a gated feature adds. That includes dot
 directories such as `.next` and `node_modules` directories inside the output,
 such as a server bundle's, but not `.git`, and it does not follow symbolic
-links. It decompresses `.gz` and `.br` files, and fails on one it cannot
+links. It decompresses `.gz`, `.br` and `.zst` files, and fails on one it cannot
 decompress. In a binary file it reports the byte offset.
 
 ## Recording the target in the output
