@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { hosts, spec, toolSpec } from '../hosts.mjs';
@@ -255,6 +255,16 @@ async function verifyTest() {
     "process.exit(process.env.BUILD_GATES_TARGET === 'E1' ? 3 : 0)"], { fails: /Failed for 1 of 4 targets/ });
   assert.match(output, /E0: passed\n {2}E1: failed \(exit code 3\)\n {2}E2: passed\n {2}E3: passed/);
   cli(['test', '--target', 'E3', '--', 'build-gates-no-such-command'], { fails: /build-gates-no-such-command was not found/ });
+
+  // A package's bin by its name, as under npx: on Windows it is a .cmd file.
+  // Its arguments arrive as written: the CLI under test repeats them.
+  const pathName = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH');
+  const bins = { [pathName]: `${join(root, 'node_modules', '.bin')}${delimiter}${process.env[pathName]}` };
+  output = run([bin, 'test', '--target', 'E3', '--', 'build-gates', 'validate', 'src'], { env: bins }).output;
+  assert.match(output, /Targets: E3\.[\s\S]*E3: passed/);
+  const odd = 'a "b" & echo %PATH% ^ | (c) !d! \\';
+  output = run([bin, 'test', '--target', 'E3', '--', 'build-gates', odd], { env: bins, fails: /E3: failed \(exit code 2\)/ }).printed;
+  assert.ok(output.includes(`Unknown command: ${odd}.`), output);
 
   // Targets are validated before anything runs.
   const marker = [process.execPath, '-e', "console.log('RAN')"];

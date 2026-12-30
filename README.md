@@ -117,7 +117,8 @@ it only warns. See [errors](docs/guide/errors.md).
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
-On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x.
+On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x, on
+Linux, macOS and Windows.
 CI tests the oldest and newest of each range; see the
 [compatibility record](docs/compatibility.md#supported-versions).
 

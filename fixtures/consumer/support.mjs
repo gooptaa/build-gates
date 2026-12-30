@@ -215,7 +215,7 @@ export async function createRoot(name) {
  */
 export async function removeRoot(root) {
   try {
-    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    await rm(root, { recursive: true, force: true });
   } catch (error) {
     if (process.platform !== 'win32' || !['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(error.code)) throw error;
   }
@@ -244,7 +244,7 @@ export function runIn(root, baseEnv) {
     } else {
       assert.equal(result.status, 0, output);
     }
-    return { output, stdout: result.stdout.trim(), status: result.status };
+    return { output, printed, stdout: result.stdout.trim(), status: result.status };
   };
 }
 

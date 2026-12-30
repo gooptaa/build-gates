@@ -1,13 +1,15 @@
 // The build-gates command: check that sources compile for each target, run a
 // command once per target, and check a project's setup. None of these replace
 // the adapters: a build that skips its adapter still fails on its own.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+
+import { spawn } from 'cross-spawn';
 
 import {
   BuildGatesError, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
@@ -208,10 +210,20 @@ async function validate(args) {
  * Run a command with the target set; resolves to its exit description, or null
  * on success, and whether it started. With --format json, its stdout goes to
  * stderr, so that stdout holds only the JSON document.
+ *
+ * On Windows, npm and package bins are .cmd files, which Node starts only
+ * through a shell. cross-spawn finds them and quotes the arguments for it.
  */
 function runFor(command, commandArgs, env) {
   return new Promise(done => {
-    const child = spawn(command, commandArgs, { stdio: ['inherit', format === 'json' ? 2 : 'inherit', 'inherit'], env });
+    let child;
+    try {
+      child = spawn(command, commandArgs, { stdio: ['inherit', format === 'json' ? 2 : 'inherit', 'inherit'], env });
+    } catch (error) {
+      // cross-spawn throws for what it can't pass on safely, such as a line break to a .cmd file.
+      done({ started: false, failure: error.message });
+      return;
+    }
     child.on('error', error => done({ started: false, failure: error.code === 'ENOENT' ? `${command} was not found` : error.message }));
     child.on('exit', (code, signal) => done({ started: true, failure: code === 0 ? null : signal ? `killed by ${signal}` : `exit code ${code}` }));
   });

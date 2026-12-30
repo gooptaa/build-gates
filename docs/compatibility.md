@@ -60,7 +60,8 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | | Supported | Tested |
 | --- | --- | --- |
 | Node | `^22.18.0 \|\| ^24.11.0 \|\| ^26.13.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3), 26.13.0 (npm 11.20.0), 26.15.1 (npm 11.21.3) |
-| Webpack | `^5.101.0`, with webpack-cli 7 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
+| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server with Node 24.23.0 and the newest hosts. macOS by hand, not in CI. |
+| Webpack | `^5.101.0`, with webpack-cli 7 or 8 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
 | Vite | `^7.0.0 \|\| ^8.0.0` | 7.0.0, 7.3.8, 8.0.0, 8.4.6 |
@@ -104,7 +105,7 @@ Findings from adding the matrix:
   `--engine-strict`, which would have failed there.
 
 - **webpack-cli 7** requires Webpack 5.101.0 or later, so that is the
-  Webpack floor.
+  Webpack floor. webpack-cli 8 requires 5.112.0.
 - **babel-jest** supports Babel 8 from Jest 30.2.0, so that is the Jest floor.
 - **npm 10.9.0 and 10.9.9**, the npm of Node 22 releases, crash (`Cannot read
   properties of null (reading 'edgesOut')`) installing Vitest 5.0.0 through
@@ -546,8 +547,7 @@ TypeScript 6 resolves `build-gates/compile-time` with `moduleResolution:
 'node10'` too, through the package's file layout rather than its exports.
 
 `doctor` is also checked with Rspack and ESLint configs, in their own
-checks, and runs without failures in the pnpm check's Webpack app. Windows,
-Yarn's bin links, and `doctor` with Rollup, esbuild, and Jest configs are not
+checks, and runs without failures in the pnpm check's Webpack app. Yarn's bin links, and `doctor` with Rollup, esbuild, and Jest configs are not
 tested.
 
 ### TypeScript 7

@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Windows is supported and tested. Three things failed there (#150): the Vite dev
+  server could miss an edit to the Build Gates config and go on serving the code
+  compiled for the old one, `build-gates test` could not start `npm` or a package's
+  command, and some paths in `--format json` had backslashes. `build-gates` now
+  depends on `cross-spawn`.
 - `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
   versioned JSON document on stdout, and `--format github`, annotations on the pull
   request. See [Build Gates in CI](docs/guide/ci.md) (#149).
