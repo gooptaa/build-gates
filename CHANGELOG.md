@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A build finds the `build-gates.json` of a library compiled for another target
+  when the bundled file is beside a `package.json` without a name, such as
+  `{ "type": "module" }` in `dist/esm`. That file ended the search, and the
+  build shipped the library's code without `BG302` (#130).
+
 ## 0.1.0-beta.2
 
 The third beta: fixes from a stress test of the beta, detection of libraries
