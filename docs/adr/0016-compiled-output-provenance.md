@@ -231,6 +231,19 @@ for its own target.
   a test, changes nothing. Until the exit, the file on disk can be incomplete,
   and a process that is killed leaves it so. Rejected: a manifest per build under
   its own name, which every reader of `build-gates.json` would have to find.
+- **Stale promises and memory (#179, #180).** A process that stays alive, such as
+  a watcher, remembers what it built and what its callers are due to write. When
+  something else replaced such a file, an old promise could hide the newer record,
+  and a build for the wrong target passed. A promise is now listed beside what is
+  recorded, not in place of it, until the contents or the end of the process
+  decide, so an undecidable file fails for both targets. Another process's
+  manifest is recognised by its file's version too, since it can have the same
+  text as one written here. A file that another process replaced without compiled
+  code loses its record, unless a caller wrote it here: then it can't be told from
+  a file the caller changed, and it keeps failing with `BG302` until a clean build.
+  Random sequences of builds by one process found no wrong record. With two live
+  processes that keep rewriting the same names, 3 in 15,000 did, so the guide
+  still asks for a directory each.
 - **Vite workers (#127).** Vite builds a worker with the plugins from
   `worker.plugins` and adds its files to the app's bundle, manifest included,
   where the default file name collided with the app's. A worker's plugin now

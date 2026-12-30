@@ -302,7 +302,8 @@ describe('outputs of builds that share a manifest (#129)', () => {
       writeFileSync(join(dirname(file), 'lib.js'), contents + change);
       writeFileSync(file, source());
       settlePromised();
-      assert.deepEqual(accepts(file, 'lib.js'), [true, false], 'after');
+      // Contents that are not what esbuild returned can be from either.
+      assert.deepEqual(accepts(file, 'lib.js'), [!change, false], 'after');
     }
   });
 
@@ -383,6 +384,83 @@ describe('outputs of builds that share a manifest (#129)', () => {
     writeFileSync(file, serializeManifest(createManifest(E0, { stamp: targetStamp(E0), outputs: ['lib.js'] })));
     settlePromised();
     assert.deepEqual(accepts(file, 'lib.js'), [false, true]);
+  });
+
+  /** A build whose caller writes its files, as tsup does. */
+  const byCaller = (file, resolution, name, { compiled = true, text = `code for ${resolution.target}` } = {}) => {
+    const promise = { build: {}, manifest: createManifest(resolution), contents: new Map([[name, Buffer.from(text)]]) };
+    const source = serializeManifest(createManifest(resolution,
+      combineOutputs(file, resolution, { compiled: compiled ? [name] : [], other: compiled ? [] : [name], promise })));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(join(dirname(file), name), text);
+    writeFileSync(file, source);
+  };
+  /** A build in another process, which wrote these names for this target and dropped the rest. */
+  const elsewhere = (file, resolution, records, name, text = `other code for ${resolution.target}`) => {
+    writeFileSync(join(dirname(file), name), text);
+    writeFileSync(file, serializeManifest(createManifest(resolution, records)));
+  };
+
+  test('a promise whose file something else has replaced does not hide the newer record (#179)', () => {
+    // A build here replaced it.
+    let file = newManifest();
+    byCaller(file, E0, 'lib.mjs', { compiled: false, text: 'no gates' });
+    build(file, E3, ['lib.mjs']);
+    byCaller(file, E0, 'lib.cjs');
+    assert.deepEqual([accepts(file, 'lib.mjs'), accepts(file, 'lib.cjs')], [[true, false], [false, true]]);
+
+    // Another process did, and the next build is for either target.
+    for (const next of [E3, E0]) {
+      file = newManifest();
+      byCaller(file, E0, 'lib.mjs');
+      elsewhere(file, E3, { stamp: targetStamp(E3), outputs: ['lib.mjs'] }, 'lib.mjs');
+      byCaller(file, next, 'lib.cjs');
+      assert.equal(accepts(file, 'lib.mjs')[1], false, 'the caller may write it again, but E3 has it now');
+      settlePromised();
+      assert.deepEqual(accepts(file, 'lib.mjs'), [true, false]);
+    }
+  });
+
+  test('a promise joins the record of an earlier build until its caller has written (#179)', () => {
+    const file = newManifest();
+    write(file, E0, { stamp: targetStamp(E0), outputs: ['lib.cjs', 'lib.mjs'] }, ['lib.cjs', 'lib.mjs']);
+    const [esm, cjs] = ['lib.mjs', 'lib.cjs'].map(name => ({ build: {}, manifest: createManifest(E3), contents: new Map([[name, Buffer.from('new')]]) }));
+    combineOutputs(file, E3, { compiled: ['lib.mjs'], promise: esm });
+    const source = serializeManifest(createManifest(E3, combineOutputs(file, E3, { compiled: ['lib.cjs'], promise: cjs })));
+    assert.deepEqual([accepts(file, 'lib.mjs'), JSON.parse(source).outputs], [[false, true], ['lib.cjs', 'lib.mjs']]);
+    // The caller may never write lib.mjs: until it does, either target's build fails.
+    writeFileSync(file, source);
+    assert.deepEqual(accepts(file, 'lib.mjs'), [false, false]);
+    for (const name of ['lib.mjs', 'lib.cjs']) writeFileSync(join(dirname(file), name), 'new, changed by the caller');
+    settlePromised();
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['lib.cjs', 'lib.mjs'], []]);
+  });
+
+  test('another process that writes the same manifest again after it replaced a file is noticed (#179)', () => {
+    // The manifest is the same text as one that a build here wrote, or left to its caller.
+    for (const first of [build, (file, resolution, [name]) => byCaller(file, resolution, name)]) {
+      const file = newManifest();
+      first(file, E3, ['lib.js']);
+      const text = readFileSync(file, 'utf8');
+      byCaller(file, E3, 'lib.js', { compiled: false, text: 'no gates' });
+      writeFileSync(join(dirname(file), 'lib.js'), 'other code for E3');
+      rmSync(file);
+      writeFileSync(file, text);
+      byCaller(file, E0, 'more.js');
+      assert.equal(accepts(file, 'lib.js')[1], false);
+    }
+  });
+
+  test('a file that another process replaced without compiled code loses its record here (#180)', () => {
+    const file = newManifest();
+    build(file, E3, ['lib.mjs', 'kept.mjs']);
+    elsewhere(file, E3, { stamp: targetStamp(E3), outputs: ['kept.mjs'] }, 'lib.mjs', 'no gates');
+    build(file, E3, ['second.mjs']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['kept.mjs', 'second.mjs'], []]);
+    // One that it doesn't list and left alone keeps it: it may not have seen it.
+    elsewhere(file, E3, { stamp: targetStamp(E3), outputs: ['third.mjs'] }, 'third.mjs');
+    build(file, E3, ['fourth.mjs']);
+    assert.deepEqual(readOutputs(file), ['fourth.mjs', 'kept.mjs', 'second.mjs', 'third.mjs']);
   });
 
   test('the end of the process repairs manifests that callers wrote over each other', () => {
