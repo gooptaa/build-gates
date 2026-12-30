@@ -42,6 +42,11 @@ describe('component files', () => {
     assert.ok(!uses('A.svelte', `<pre>${use}</pre>`));
     assert.ok(!uses('A.mdx', `# Docs\n\n\`\`\`js\n${use}\n\`\`\`\n\nText.`));
     assert.ok(!uses('A.astro', '---\nconst a = 1;\n---\n<p/>'));
+    // The host erases an import that only types use.
+    for (const statement of ["import type { env } from 'build-gates/compile-time';", "import { type env } from 'build-gates/compile-time';", "export type { env } from 'build-gates/compile-time';"]) {
+      assert.ok(!uses('A.vue', `<script setup lang="ts">\n${statement}\ntype Gate = typeof env;\n</script>`), statement);
+      assert.ok(uses('A.vue', `<script setup lang="ts">\n${statement}\n${use}\n</script>`), statement);
+    }
   });
 
   test('explains only an extension the compiler does not support', () => {

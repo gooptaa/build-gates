@@ -47,9 +47,10 @@ function scriptsOf(source, extension) {
   return inlineScripts(source, { components: true });
 }
 
-/** Whether a component file imports the compile-time module, which fails its build. */
+/** Whether a component file imports the compile-time module at run time, which fails its build. */
 export function componentReferencesCompileTime(source, filename) {
-  return scriptsOf(source, extname(filename).toLowerCase()).some(script => referencesCompileTime(script, 'component.ts'));
+  return scriptsOf(source, extname(filename).toLowerCase()).some(
+    script => referencesCompileTime(script, 'component.ts', { runtimeOnly: true }));
 }
 
 /** Why a file's compile-time import cannot be compiled, when its extension is the reason, else undefined. */
