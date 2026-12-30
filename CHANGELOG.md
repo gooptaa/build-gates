@@ -9,6 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `scan --forbid` decompresses `.zst` files, and fails on one that is
+  truncated or not Zstandard. It searched their compressed bytes and reported
+  that they did not contain the text (#132).
+- `doctor` reads extglobs such as `+(a|b)`, character classes and nested braces
+  in Nx inputs, instead of warning that they don't cover the config. It says it
+  cannot tell for an input with `!(…)` (#131).
 - With Webpack and Rspack, a library in `node_modules` that was compiled again
   for the build's target no longer ships its old code from the build cache or
   in a watch session. Both hosts reuse a package's modules while its version

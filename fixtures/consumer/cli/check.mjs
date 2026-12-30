@@ -184,14 +184,14 @@ async function verifyScan() {
   cli(['scan', '--forbid', '', 'out/gated'], { fails: usageError });
 
   // --forbid reads every file (#64): the text in each of these is found,
-  // beside a clean main.js. A file .gz or .br is decompressed first; one that
+  // beside a clean main.js. A file .gz, .br or .zst is decompressed first; one that
   // cannot be is a failure, since it was not read. .git is skipped.
   const forbidRoot = join(root, 'out/forbid');
   const plant = async (path, contents) => {
     await mkdir(join(forbidRoot, path, '..'), { recursive: true });
     await writeFile(join(forbidRoot, path), contents);
   };
-  const { gzipSync, brotliCompressSync } = await import('node:zlib');
+  const { gzipSync, brotliCompressSync, zstdCompressSync } = await import('node:zlib');
   await plant('main.js', 'console.log("classic checkout");\n');
   const planted = {
     'i18n/en.json': '{ "title": "new checkout" }',
@@ -207,15 +207,20 @@ async function verifyScan() {
   for (const [path, text] of Object.entries(planted)) await plant(path, text);
   await plant('bundle.js.gz', gzipSync('console.log("new checkout");'));
   await plant('bundle.css.br', brotliCompressSync('a::after { content: "new checkout" }'));
+  // Two frames, as `zstd` writes for appended files, with a skippable frame between them (#132).
+  const skippable = Buffer.from([0x50, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 1, 2, 3]);
+  const zst = Buffer.concat([zstdCompressSync('// first\n'.repeat(50000)), skippable, zstdCompressSync('"new checkout"')]);
+  await plant('chunk.js.zst', zst);
   await plant('image.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from('new checkout')]));
   await plant('.git/objects/text', 'new checkout');
-  output = cli(['scan', '--forbid', 'new checkout', 'out/forbid'], { fails: /12 problems in 13 files under out\/forbid\./ });
+  output = cli(['scan', '--forbid', 'new checkout', 'out/forbid'], { fails: /13 problems in 14 files under out\/forbid\./ });
   for (const path of Object.keys(planted)) {
     assert.match(output, new RegExp(`out/forbid/${path.replaceAll('.', '\\.')}:\\d+:\\d+: contains forbidden text "new checkout"`), path);
   }
   assert.match(output, /out\/forbid\/notes\.txt:2:1: /);
   assert.match(output, /out\/forbid\/bundle\.js\.gz:1:14: /);
   assert.match(output, /out\/forbid\/bundle\.css\.br:\d+:\d+: /);
+  assert.match(output, /out\/forbid\/chunk\.js\.zst:50001:2: /);
   assert.match(output, /out\/forbid\/image\.bin:byte 4: /);
   assert.doesNotMatch(output, /\.git|main\.js/);
   // A standalone directory with nothing but node_modules is scanned, not "nothing to scan".
@@ -229,7 +234,13 @@ async function verifyScan() {
   assert.match(cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken'], { fails: /could not decompress 1 file/ }),
     /out\/forbid\/broken\/app\.js\.gz/);
   cli(['scan', '--forbid', 'new checkout', 'out/forbid/broken/app.js.gz'], { fails: /could not decompress 1 file/ });
-  console.log('cli scan: --forbid found the text in JSON, CSS, SVG, RSC, text, manifest and JSX files, in .gz and .br files, in a binary file, under .next and node_modules; it skipped .git, and failed on a file it could not decompress');
+  // Node 22.18 reads what it has of these without an error, so the scan checks that a .zst file is complete.
+  const cut = { truncated: zst.subarray(0, -4), empty: Buffer.alloc(0), trailing: Buffer.concat([zst, Buffer.from('new checkout')]), other: Buffer.from('not zstd') };
+  for (const [name, bytes] of Object.entries(cut)) {
+    await plant(`broken-zst/${name}/app.js.zst`, bytes);
+    cli(['scan', '--forbid', 'new checkout', `out/forbid/broken-zst/${name}`], { fails: /could not decompress 1 file/ });
+  }
+  console.log('cli scan: --forbid found the text in JSON, CSS, SVG, RSC, text, manifest and JSX files, in .gz, .br and .zst files, in a binary file, under .next and node_modules; it skipped .git, and failed on a file it could not decompress');
 
   // Marking the specifier external lets a build without the plugin succeed;
   // scan finds the import it leaves.
@@ -542,6 +553,20 @@ async function verifyRunnerInputs() {
   const configWarning = /^warn\s+nx inputs\s+build: no input covers apps\/e\/build-gates\.config\.js, the config/m;
   await projectE(['!{projectRoot}/build-gates.config.js', '{projectRoot}/**/*', { env: 'BUILD_GATES_TARGET' }]);
   assert.match(doctorIn(join(nx, 'apps/e')), configWarning);
+  // Globs as Nx expands them (#131), each compared with the tasks Nx 24.1.1
+  // runs again after a config edit. Nx reads !(…) unlike a shell, so doctor
+  // says it cannot tell, and never that such an input covers the file.
+  for (const [glob, covers] of [['+(build-gates|other).config.js', true], ['[bo]*.config.js', true], ['[!x]*.config.js', true],
+    ['*.config.[jt]s', true], ['*.{config,{a,b}}.js', true], ['@(x|y).config.js', false], ['[!b]*.config.js', false], ['[c-z]*.config.js', false]]) {
+    await projectE([`{projectRoot}/${glob}`, { env: 'BUILD_GATES_TARGET' }]);
+    (covers ? assert.doesNotMatch : assert.match)(doctorIn(join(nx, 'apps/e')), configWarning, glob);
+    await projectE(['{projectRoot}/**/*', `!{projectRoot}/${glob}`, { env: 'BUILD_GATES_TARGET' }]);
+    (covers ? assert.match : assert.doesNotMatch)(doctorIn(join(nx, 'apps/e')), configWarning, `!${glob}`);
+  }
+  for (const inputs of [['{projectRoot}/!(build-gates).config.js'], ['{projectRoot}/**/*', '!{projectRoot}/!(build-gates).config.js']]) {
+    await projectE([...inputs, { env: 'BUILD_GATES_TARGET' }]);
+    assert.match(doctorIn(join(nx, 'apps/e')), /^warn\s+nx inputs\s+build: doctor cannot tell whether an input with !\(…\) covers apps\/e\/build-gates\.config\.js/m);
+  }
   await projectE([{ fileset: '{projectRoot}/**/*', dependencies: true }, { env: 'BUILD_GATES_TARGET' }]);
   assert.match(doctorIn(join(nx, 'apps/e')), configWarning);
   await write(join(nx, 'apps/e/project.json'), {
