@@ -700,7 +700,7 @@ group, and a group named like an environment are type errors.
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)
-with Webpack, Rollup, esbuild, and a Vite SSR build, for E2 and E3 minified
+with Webpack, Rspack, Rollup, esbuild, and a Vite SSR build, for E2 and E3 minified
 and E2 unminified, runs each output, and asserts its output and which marker
 strings remain. The entry uses a pure module, a module with a top-level side
 effect, and a lazily imported module only behind `env('E3')`.
@@ -709,9 +709,9 @@ effect, and a lazily imported module only behind `env('E3')`.
 | --- | --- |
 | Every build | The side-effect module's top-level code runs, for both targets. |
 | Minified E2 | Every host removes the unselected branch, the unused pure module, the unused function of the side-effect module, and the module behind the false-branch `import()`. One output file. |
-| E3 | Every host keeps all three modules. Webpack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
-| Unminified E2 | Webpack keeps the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
-| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
+| E3 | Every host keeps all three modules. Webpack, Rspack, Rollup, and Vite emit the lazy module as a second file; esbuild, without `splitting`, inlines it. |
+| Unminified E2 | Webpack and Rspack keep the unused function of the side-effect module, and esbuild keeps the unselected side of `false ? a : b`. Otherwise as minified. |
+| Minified E2 with source maps | The code has no E3 branch, but every host's map has its text, in the original source. With Webpack's and Rspack's `nosources-source-map`, Rollup's and Vite's `sourcemapExcludeSources`, or esbuild's `sourcesContent: false`, the map has no E3 branch either, except with Vite 8.0.0, which rejects the option and keeps the sources (Rolldown added it in 1.0.0-rc.11, used from Vite 8.0.2). |
 
 The removal cases (issue #28) build [one module per way of writing gated
 code](../fixtures/consumer/optimizer/cases), 23 in all, with every host, for
