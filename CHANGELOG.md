@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- TypeScript can check and complete the names in `env()`: register your config
+  in the new `Register` interface of `build-gates/compile-time`. Without a
+  registration, `env()` takes any string, as before (#145).
 - `validate` and `doctor` fail on a `.vue`, `.svelte`, `.astro` or `.mdx` file
   that uses `env()`, as a build does. They said that nothing used it. The errors
   now say that Build Gates doesn't compile those files, and what to do (#142).

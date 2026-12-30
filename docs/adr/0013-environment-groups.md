@@ -66,6 +66,18 @@ rules expand each group to its environments before comparing, so
 that is not one of them is a type error in an editor. The runtime check
 remains the authority.
 
+*Added for issue #145.* `env()` accepts any string until a project adds its
+config to the `Register` interface of `build-gates/compile-time`; then it accepts
+only that config's environments and groups. A project without a registration,
+and one whose names are not literals, sees no change. Every property of
+`Register` counts, whatever its name, and `env()` accepts the union: TypeScript
+allows one type per property in a program, so one fixed property would stop a
+program that covers two apps, or a library compiled into both. The union can
+accept a name that one of the apps doesn't have, which that app's build rejects
+with `BG102`. Rejected: generating a declaration file from the config, which can
+be out of date, and typing `env()` without a registration, as the declaration
+cannot find the project's config.
+
 **CLI.** `validate --all-targets` and `test` run each environment, never a
 group. `doctor` lists the groups with the environments.
 

@@ -208,8 +208,9 @@ differently.
 
 TypeScript checks your source before Build Gates runs, so code behind
 `env('E3')` must type-check in an E2 build too, and modules used only by E3 are
-still part of the TypeScript program. `env()` is declared as
-`(name: string, ...names: string[]) => boolean`. Resolve `build-gates/compile-time` with
+still part of the TypeScript program. `env()` takes one or more strings and
+returns a `boolean`; [register your config](setup.md#check-names-while-you-type)
+to accept only its names. Resolve `build-gates/compile-time` with
 `moduleResolution` set to `bundler`, `node16`, or `nodenext`;
 `build-gates doctor` checks this.
 

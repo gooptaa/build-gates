@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { verifyConfigTypes } from '../config-types.mjs';
+import { verifyEnvTypes } from '../env-types.mjs';
 import { cleanEnv, createRoot, prepareConsumer, runIn } from '../support.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -56,6 +57,7 @@ async function verifyTypes() {
   await rm(join(root, 'no-name.ts'));
   console.log(`typescript ${version}: env() and the config type-check under bundler, node16 and nodenext; env() without a name fails with TS2555`);
   console.log(`typescript ${version}: ${await verifyConfigTypes(root, tsc)}`);
+  console.log(`typescript ${version}: ${await verifyEnvTypes(root, tsc)}`);
 }
 
 function doctor(cwd = root, options) {
