@@ -50,9 +50,9 @@ no runtime module.
 | Webpack | `build-gates/webpack` | 5.101 and later 5.x |
 | Rspack | `build-gates/webpack` | 2.2 and later 2.x |
 | Rollup | `build-gates/rollup` | 4.x and 5.x |
-| Vite and Vitest | `build-gates/vite` | Vite 8.x, Vitest 5.1.2 and later 5.x |
+| Vite and Vitest | `build-gates/vite` | Vite 7.x and 8.x, Vitest 5.1.2 and later 5.x |
 | esbuild | `build-gates/esbuild` | 0.28.x |
-| Jest | `build-gates/jest` | 30.2 and later 30.x |
+| Jest | `build-gates/jest` | 29.x and 30.2 and later 30.x |
 | ESLint (optional) | `build-gates/eslint` | 9.x and 10.x, flat config |
 
 Node `^22.18.0 || ^24.11.0 || ^26.13.0`. The package also installs a

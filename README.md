@@ -111,10 +111,10 @@ it only warns. See [errors](docs/guide/errors.md).
 | Webpack | 5.101 and later 5.x | [examples/webpack](examples/webpack/README.md) |
 | Rspack | 2.2 and later 2.x, through the Webpack plugin | [examples/rspack](examples/rspack/README.md) |
 | Rollup | 4.x and 5.x | [examples/rollup](examples/rollup/README.md) |
-| Vite | 8.x | [examples/vite](examples/vite/README.md) |
+| Vite | 7.x and 8.x | [examples/vite](examples/vite/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
 | esbuild | 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
-| Jest | 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
+| Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
 On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x.

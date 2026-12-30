@@ -11,6 +11,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 - `build-gates/jest` works with `transformer: 'ts-jest'`, which failed with "has no
   process or processAsync method". It needs `isolatedModules: true` (#166).
+- Vite 7 and Jest 29 are supported. npm refused to install `build-gates` next to
+  them. Jest 29 needs Babel 7 with `babel-jest` (#153).
 - TypeScript can check and complete the names in `env()`: register your config
   in the new `Register` interface of `build-gates/compile-time`. Without a
   registration, `env()` takes any string, as before (#145).
