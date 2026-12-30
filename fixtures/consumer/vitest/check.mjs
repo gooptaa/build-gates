@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   allNames, cleanEnv, configSource, createRoot, groupConfig, groupedCheckout, groupsModule, importingGroupConfig,
-  prepareConsumer, resolutionError, runIn,
+  prepareConsumer, resolutionError, runIn, installTeamLibrary,
 } from '../support.mjs';
 import { spec } from '../hosts.mjs';
 
@@ -96,6 +96,20 @@ async function verifyRuns() {
  * not return the earlier result. The test expects the new checkout for E3,
  * so it fails once the group no longer includes E3.
  */
+/** Issue #155: Vitest leaves node_modules to Node, except the packages the plugin compiles. */
+async function verifyPackages() {
+  await installTeamLibrary(root);
+  await mkdir(join(root, 'packages'));
+  await writeFile(join(root, 'packages/ui.test.js'), "import { ui } from '@acme/ui';\nimport { expect, test } from 'vitest';\n\n" +
+    "test('the library is compiled', () => {\n" +
+    "  expect(ui()).toBe(process.env.BUILD_GATES_TARGET === 'E3' ? 'ui for E3' : 'ui for another target');\n});\n");
+  await writeFile(join(root, 'vite.packages.config.js'),
+    "import { buildGates } from 'build-gates/vite';\nexport default { plugins: [buildGates({ packages: ['@acme/ui'] })] };\n");
+  for (const target of ['E2', 'E3']) assert.match(vitestRun({ target, config: 'vite.packages.config.js', dir: 'packages' }), passed);
+  vitestRun({ target: 'E3', dir: 'packages', fails: resolutionError });
+  console.log('vitest run: an installed library named in packages was compiled for each target; without it, the run failed');
+}
+
 async function verifyGroups() {
   const source = await readFile(sourceFile, 'utf8');
   await writeFile(sourceFile, groupedCheckout(source));
@@ -222,6 +236,7 @@ try {
   await prepare();
   await verifyRequiredApis();
   await verifyRuns();
+  await verifyPackages();
   await verifyGroups();
   await verifyWatch();
 } finally {

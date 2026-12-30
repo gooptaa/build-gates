@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The bundler plugins take `packages`, the installed packages to compile, such as
+  `packages: ['@acme/ui']`. The `exclude` pattern the guide gave for that did not work
+  with pnpm. See [Sharing gated libraries](docs/guide/libraries.md) (#155).
 - `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
   versioned JSON document on stdout, and `--format github`, annotations on the pull
   request. See [Build Gates in CI](docs/guide/ci.md) (#149).

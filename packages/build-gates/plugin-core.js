@@ -9,8 +9,43 @@ import {
   unsupportedFileReason,
 } from '#core';
 
-const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'manifest']);
+const optionKeys = new Set(['target', 'config', 'include', 'exclude', 'packages', 'manifest']);
 const defaults = { include: /\.[cm]?[jt]sx?$/, exclude: /[\\/]node_modules[\\/]/ };
+
+/** The installed package a file belongs to, by its path; undefined outside node_modules. */
+function packageOf(file) {
+  // The last node_modules in the path: pnpm keeps packages in a node_modules
+  // of their own inside node_modules/.pnpm, and packages nest.
+  const parts = file.split(/[\\/]/);
+  const at = parts.lastIndexOf('node_modules');
+  if (at < 0 || at === parts.length - 1) return undefined;
+  return parts[at + 1].startsWith('@') ? `${parts[at + 1]}/${parts[at + 2]}` : parts[at + 1];
+}
+
+/**
+ * The files to skip by default: those in node_modules, except in the packages
+ * that the `packages` option names (issue #155).
+ */
+export function excludePackages({ packages, exclude }) {
+  if (packages === undefined) return exclude ?? defaults.exclude;
+  if (!Array.isArray(packages) || !packages.every(name => typeof name === 'string' && /^(@[^@\\/\s*]+\/)?[^@.\\/\s*][^\\/\s*]*$/.test(name))) {
+    throw new TypeError("Build Gates option packages must be an array of package names, such as ['@acme/ui'].");
+  }
+  if (exclude !== undefined) {
+    throw new TypeError('Build Gates option packages cannot be combined with exclude, which already decides what to skip.');
+  }
+  const names = new Set(packages);
+  return file => {
+    const name = packageOf(file);
+    return name !== undefined && !names.has(name);
+  };
+}
+
+/** What to do about a compile-time import in an installed package. */
+export function packageReason(importer) {
+  const name = importer && packageOf(importer.split('?', 1)[0]);
+  return name && `It is in the installed package ${name}: to compile it in this build, add ${JSON.stringify(name)} to the packages option.`;
+}
 
 /** A content hash of one file, or 'missing'. */
 function hashFile(file) {
@@ -171,7 +206,7 @@ export function parseOptions(options) {
     target: options.target,
     config: options.config,
     include: toMatcher(options.include ?? defaults.include, 'include'),
-    exclude: toMatcher(options.exclude ?? defaults.exclude, 'exclude'),
+    exclude: toMatcher(excludePackages(options), 'exclude'),
     manifest: parseManifestOption(options.manifest),
   };
 }
@@ -281,7 +316,7 @@ export function createPlugin(options, { name, host, nested }) {
       if (resolveOptions?.scan) return { id: source, external: true };
       this.error(new BuildGatesError(codes.CONFLICTING_INTEGRATION,
         `${COMPILE_TIME_SPECIFIER} reached module resolution, so the importing module was not ` +
-        `compiled by Build Gates. ${unsupportedFileReason(importer) ?? 'Check the include and exclude options and plugin order.'}`,
+        `compiled by Build Gates. ${unsupportedFileReason(importer) ?? packageReason(importer) ?? 'Check the include and exclude options and plugin order.'}`,
         { file: importer }));
     },
 

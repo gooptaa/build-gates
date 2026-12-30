@@ -16,7 +16,7 @@ import webpack from 'webpack';
 
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, prepareConsumer,
-  resolutionError, runIn, verifyMapping,
+  resolutionError, runIn, verifyMapping, installTeamLibrary,
 } from '../support.mjs';
 import { importHost, isOverridden, spec } from '../hosts.mjs';
 
@@ -57,6 +57,8 @@ async function prepare() {
   // The vite host passes the manifest option in CONTRACT_MANIFEST.
   await writeFile(join(root, 'vite.manifest.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
     'export default { plugins: [buildGates({ manifest: JSON.parse(process.env.CONTRACT_MANIFEST) })] };\n');
+  await writeFile(join(root, 'vite.packages.config.js'), "import { buildGates } from 'build-gates/vite';\n" +
+    'export default { plugins: [buildGates({ packages: JSON.parse(process.env.CONTRACT_PACKAGES) })] };\n');
   const consumer = createRequire(join(root, 'package.json'));
   const load = async name => import(pathToFileURL(consumer.resolve(name)).href);
   plugins = {
@@ -87,7 +89,7 @@ const emitAssetPlugin = name => ({
 });
 
 const hosts = {
-  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset }) {
+  async webpack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset, compile }) {
     const compiler = webpack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
       output: { path: outDir, filename: fileName }, devtool: 'source-map',
@@ -103,7 +105,7 @@ const hosts = {
           ...stripRules(strip),
         ],
       },
-      plugins: [...(adapter ? [new plugins.webpack({ target, manifest })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
+      plugins: [...(adapter ? [new plugins.webpack({ target, manifest, ...(compile && { packages: compile }) })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
@@ -114,7 +116,7 @@ const hosts = {
 
   // Rspack runs the Webpack plugin. Its built-in SWC loader compiles
   // TypeScript and JSX, as an Rspack project usually does.
-  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset }) {
+  async rspack({ entry, target, adapter, outDir, readable, manifest, strip, fileName = 'main.cjs', asset, compile }) {
     const swc = parser => ({ loader: 'builtin:swc-loader', options: { jsc: { parser } } });
     const compiler = rspack({
       mode: 'production', target: 'node', context: root, entry: `./${entry}`,
@@ -128,7 +130,7 @@ const hosts = {
           ...stripRules(strip),
         ],
       },
-      plugins: [...(adapter ? [new plugins.webpack({ target, manifest })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
+      plugins: [...(adapter ? [new plugins.webpack({ target, manifest, ...(compile && { packages: compile }) })] : []), ...(asset ? [emitAssetPlugin(asset)] : [])],
     });
     const stats = await new Promise((resolve, reject) =>
       compiler.run((error, result) => (error ? reject(error) : resolve(result))));
@@ -137,12 +139,12 @@ const hosts = {
     return join(outDir, fileName);
   },
 
-  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments, fileName = 'main.js', asset }) {
+  async rollup({ entry, target, adapter, outDir, manifest, packages, strip: stripComments, fileName = 'main.js', asset, compile }) {
     const file = join(outDir, fileName);
     const bundle = await rollup({
       input: join(root, entry),
       plugins: [
-        ...(adapter ? [plugins.rollup.buildGates({ target, manifest })] : []),
+        ...(adapter ? [plugins.rollup.buildGates({ target, manifest, packages: compile })] : []),
         // Only the provenance cases import an installed package.
         ...(packages ? [nodeResolve()] : []),
         ...(stripComments ? [{ name: 'strip', transform: strip }] : []),
@@ -161,7 +163,7 @@ const hosts = {
     return file;
   },
 
-  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js', asset }) {
+  async esbuild({ entry, target, adapter, outDir, readable, manifest, fileName = 'main.js', asset, compile }) {
     const file = join(outDir, fileName);
     await esbuild.build({
       absWorkingDir: root, entryPoints: [asset ? 'lib/src/uses-asset.js' : entry], outfile: file, bundle: true, platform: 'node',
@@ -170,7 +172,7 @@ const hosts = {
       ...(asset ? { assetNames: '[name]' } : {}),
       plugins: [
         ...(asset ? [{ name: 'asset', setup: build => build.onLoad({ filter: /[\\/]asset[\\/]/ }, () => ({ contents: 'plain;', loader: 'file' })) }] : []),
-        ...(adapter ? [plugins.esbuild({ target, manifest })] : []),
+        ...(adapter ? [plugins.esbuild({ target, manifest, packages: compile })] : []),
       ],
     });
     return file;
@@ -178,20 +180,23 @@ const hosts = {
 
   // A Vite SSR build, which runs in Node. Vite reads the target from the
   // environment.
-  async vite({ entry, target, adapter, outDir, manifest, strip, fileName = 'main.js', emptyOutDir = true }) {
+  async vite({ entry, target, adapter, outDir, manifest, strip, fileName = 'main.js', emptyOutDir = true, compile }) {
     if (target === undefined) delete process.env.BUILD_GATES_TARGET;
     else process.env.BUILD_GATES_TARGET = target;
     if (strip) process.env.CONTRACT_STRIP = '1';
     process.env.CONTRACT_MANIFEST = JSON.stringify(manifest ?? null);
+    process.env.CONTRACT_PACKAGES = JSON.stringify(compile ?? null);
     try {
       await viteBuild({
         root, logLevel: 'silent',
         configFile: join(root, !adapter ? 'vite.no-plugin.config.js'
+          : compile ? 'vite.packages.config.js'
           : manifest !== undefined ? 'vite.manifest.config.js' : 'vite.config.js'),
         // Bundle the installed library of the provenance cases: an SSR build
         // leaves node_modules packages external, and no build checks code it
         // does not bundle.
-        ssr: { noExternal: ['@acme/lib'] },
+        // For the packages option, the plugin does this.
+        ssr: { noExternal: compile ? [] : ['@acme/lib', '@acme/ui', 'inner'] },
         build: {
           ssr: entry, outDir, emptyOutDir, sourcemap: true,
           rollupOptions: { output: { entryFileNames: fileName } },
@@ -200,6 +205,7 @@ const hosts = {
     } finally {
       delete process.env.BUILD_GATES_TARGET;
       delete process.env.CONTRACT_MANIFEST;
+      delete process.env.CONTRACT_PACKAGES;
       delete process.env.CONTRACT_STRIP;
     }
     return join(outDir, fileName);
@@ -392,6 +398,32 @@ async function prepareLibrary() {
   }
 }
 
+/** Issue #155: a library installed with its env() calls in place, and the option that compiles it. */
+async function verifyPackages(host) {
+  const build = (entry, target, compile) => {
+    const outDir = join(root, 'out', `${outputs++}`);
+    return hosts[host]({ entry, target, adapter: true, packages: true, outDir, compile }).then(
+      file => ({ stdout: run([file]).stdout }), async error => {
+        assert.deepEqual(await emitted(outDir), [], `${host}: a failed build wrote output`);
+        return { error: String(error?.message ?? error) };
+      });
+  };
+  for (const target of ['E2', 'E3']) {
+    const { stdout, error } = await build('src/uses-ui.js', target, ['@acme/ui']);
+    assert.equal(stdout, `ui for ${target === 'E3' ? 'E3' : 'another target'}`, `${host}: ${error}`);
+  }
+  assert.equal((await build('src/uses-ui-nested.js', 'E3', ['@acme/ui', 'inner'])).stdout, 'inner for E3');
+  // Neither the library, unless named, nor what it depends on.
+  const unnamed = (await build('src/uses-ui.js', 'E3')).error;
+  const nested = (await build('src/uses-ui-nested.js', 'E3', ['@acme/ui'])).error;
+  for (const [error, name] of [[unnamed, '@acme/ui'], [nested, 'inner']]) {
+    assert.match(error ?? 'built', ['webpack', 'rspack'].includes(host) ? resolutionError
+      : new RegExp(`\\[BG301\\][^]*installed package ${name}: [^]*add "${name}" to the packages option`), host);
+  }
+  assert.match((await build('src/uses-ui.js', 'E3', ['@acme/*'])).error, /packages must be an array of package names/);
+  console.log(`contract: ${host} compiled an installed library named in packages, in pnpm's layout, and failed without it`);
+}
+
 async function verifyProvenance(host) {
   const build = (entry, target) => hosts[host]({
     entry, target, adapter: true, readable: true, packages: true, outDir: join(root, 'out', `${outputs++}`),
@@ -523,7 +555,11 @@ try {
     console.log(`contract: ${profile.name} passed every case`);
   }
   await prepareLibrary();
+  await installTeamLibrary(root);
+  await writeFile(join(root, 'src/uses-ui.js'), "import { ui } from '@acme/ui';\nconsole.log(ui());\n");
+  await writeFile(join(root, 'src/uses-ui-nested.js'), "import { inner } from '@acme/ui/nested';\nconsole.log(inner());\n");
   for (const host of Object.keys(hosts).filter(name => !only || only.startsWith(name))) {
+    await verifyPackages(host);
     await verifyProvenance(host);
     console.log(`contract: ${host} failed with BG302 on a library compiled for another target, beside its manifest, by its stamp comment, by its manifest alone, and installed; it accepted the library for its own target, a rebundle kept the stamp, and two builds into one directory recorded both outputs, for one target or two`);
   }
