@@ -236,6 +236,8 @@ export function createPlugin(options, { name, host, nested }) {
       for (const message of state.resolution.warnings) this.warn(message);
       provenances.set(scopeOf(this), {
         check: createProvenanceCheck(state.resolution), cacheKey: cacheKeyOf(state.resolution), compiledAny: false,
+        // This build's own outputs, by the manifest written for them.
+        manifests: new Map(),
       });
     },
 
@@ -347,17 +349,20 @@ export function createPlugin(options, { name, host, nested }) {
         if (Object.hasOwn(bundle, manifest.fileName)) this.error(manifestCollision(manifest.fileName));
         const base = posix.dirname(manifest.fileName);
         const relativeName = name => posix.relative(base, name);
-        const compiled = recorded.map(relativeName);
+        // Every other file replaces an earlier output of its name, a worker's
+        // included, which Vite adds as an asset.
+        const own = {
+          compiled: recorded.map(relativeName),
+          other: Object.keys(bundle).filter(name => !recorded.includes(name)).map(relativeName),
+        };
         // Another output or build that writes to this directory may have
         // recorded its outputs in the same manifest: keep them (issue #129).
         const file = isWrite ? manifestFile(outputOptions) : undefined;
-        const stamped = file
-          ? combineOutputs(file, resolution, { compiled, other: outputs.filter(name => !recorded.includes(name)).map(relativeName) })
-          : compiled.length > 0 ? { stamp, outputs: compiled } : {};
-        this.emitFile({
-          type: 'asset', fileName: manifest.fileName,
-          source: serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd })),
-        });
+        const stamped = file ? combineOutputs(file, resolution, own)
+          : recorded.length > 0 ? { stamp, outputs: own.compiled } : {};
+        const source = serializeManifest(createManifest(resolution, { ...manifest, ...stamped, cwd: context.cwd }));
+        if (file) provenances.get(scopeOf(this))?.manifests.set(`${file}\0${source}`, own);
+        this.emitFile({ type: 'asset', fileName: manifest.fileName, source });
       },
     },
 
@@ -368,15 +373,8 @@ export function createPlugin(options, { name, host, nested }) {
       const source = manifest && bundle[manifest.fileName]?.source;
       if (!file || source === undefined) return;
       const text = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
-      const listed = JSON.parse(text).outputs ?? [];
-      const base = posix.dirname(manifest.fileName);
-      const nameOf = output => posix.relative(base, output.fileName);
-      settleOutputs(file, text, {
-        // A worker's outputs are assets of the app's bundle.
-        compiled: Object.values(bundle).map(nameOf).filter(name => listed.includes(name)),
-        other: Object.values(bundle).filter(output => output.type === 'chunk').map(nameOf)
-          .filter(name => !listed.includes(name)),
-      });
+      const own = provenances.get(scopeOf(this))?.manifests.get(`${file}\0${text}`);
+      settleOutputs(file, text, own ?? { compiled: [] });
     },
   };
 

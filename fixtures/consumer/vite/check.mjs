@@ -500,7 +500,10 @@ async function verifyWorkers() {
   const inProcess = (manifest, options = {}) => viteBuild({
     root: dir, configFile: false, logLevel: 'silent',
     plugins: [buildGates({ target: 'E3', manifest }), ...(options.plugins ?? [])],
-    worker: { plugins: () => [buildGates({ target: 'E3' })] },
+    worker: {
+      plugins: () => [buildGates({ target: 'E3' })],
+      ...(options.entryFileNames ? { rollupOptions: { output: { entryFileNames: options.entryFileNames } } } : {}),
+    },
     build: { outDir, emptyOutDir: true, ...options.build },
   });
   const watcher = await inProcess(false, { build: { watch: {} } });
@@ -514,6 +517,16 @@ async function verifyWorkers() {
   await watcher.close();
   await inProcess(true);
   assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a closed watch session');
+  // A worker compiled again without the API is no longer listed.
+  const stable = { build: { emptyOutDir: false }, entryFileNames: 'assets/[name]-00000000.js' };
+  const worker = await readFile(join(dir, 'src/one.js'), 'utf8');
+  await rm(outDir, { recursive: true });
+  await inProcess(true, stable);
+  assert.deepEqual((await record(outDir)).names, ['one', 'two']);
+  await writeFile(join(dir, 'src/one.js'), "self.postMessage('plain');\n");
+  await inProcess(true, stable);
+  await writeFile(join(dir, 'src/one.js'), worker);
+  assert.deepEqual((await record(outDir)).names, ['two'], 'a worker replaced by one without the API');
   await assert.rejects(inProcess(false, { plugins: [{ name: 'fail', renderChunk() { throw new Error('planned'); } }] }), /planned/);
   await inProcess(true);
   assert.deepEqual((await record(outDir)).names, ['one', 'two'], 'a build after a failed one');
