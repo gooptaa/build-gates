@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { spec } from '../hosts.mjs';
+import { verifyStaleLibrary } from '../stale-library.mjs';
 import {
   allNames, assertMissing, cleanEnv, configSource, createRoot, expectedOutput, groupConfig, groupedCheckout,
   groupsModule, importingGroupConfig,
@@ -439,6 +440,10 @@ try {
   await verifyManifest();
   await verifySourceMap();
   await verifyPersistentCache();
+  await verifyStaleLibrary({
+    host: 'rspack', root, bundler: createRequire(join(root, 'package.json'))('@rspack/core').rspack,
+    cache: directory => ({ type: 'persistent', storage: { type: 'filesystem', directory } }),
+  });
   await verifyCliMatrix();
   await verifyWatch();
   await verifyDoctor();

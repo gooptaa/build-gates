@@ -11,9 +11,12 @@ import {
 export const STATE = Symbol.for('build-gates.webpack.state');
 /** The stamp the loader appends to each compiled module, when the build writes a manifest (ADR 0016). */
 export const STAMP = Symbol.for('build-gates.webpack.stamp');
+/** The provenance check for the current compilation, for the library loader. */
+const LIBRARIES = Symbol.for('build-gates.webpack.libraries');
 const APPLIED = Symbol.for('build-gates.webpack.applied');
 const NAME = 'BuildGatesPlugin';
 const loader = fileURLToPath(new URL('./webpack-loader.js', import.meta.url));
+const libraryLoader = fileURLToPath(new URL('./webpack-library-loader.js', import.meta.url));
 const optionKeys = new Set(['target', 'config', 'test', 'include', 'exclude', 'manifest']);
 
 // Rspack wraps a loader's error in a ModuleBuildError that keeps only its
@@ -165,6 +168,12 @@ export class BuildGatesPlugin {
     const rule = { enforce: 'pre', test, include, exclude, loader };
     for (const key of Object.keys(rule)) if (rule[key] === undefined) delete rule[key];
     compiler.options.module.rules.push(rule);
+    // A library's manifest can change between builds, so read them once per
+    // compilation, before its modules are built.
+    let libraries;
+    compiler.options.module.rules.push({
+      enforce: 'pre', test: file => libraries?.recordedStamp(file) !== undefined, loader: libraryLoader,
+    });
 
     // { resolution, configFile, files } after a successful resolution,
     // otherwise { error, configFile, files } with the last known config file.
@@ -210,6 +219,7 @@ export class BuildGatesPlugin {
       compiler.webpack.NormalModule.getCompilationHooks(compilation).loader
         .tap(NAME, context => {
           context[STATE] = state;
+          context[LIBRARIES] = libraries;
           context[STAMP] = manifest && state.resolution ? targetStamp(state.resolution) : undefined;
         });
     });
@@ -217,6 +227,7 @@ export class BuildGatesPlugin {
     // Fail the compilation itself on a resolution error, even when no module
     // uses Build Gates, and watch the config so fixing it rebuilds.
     compiler.hooks.thisCompilation.tap(NAME, compilation => {
+      libraries = state.resolution ? createProvenanceCheck(state.resolution) : undefined;
       for (const file of state.files) compilation.fileDependencies.add(file);
       if (state.error) compilation.errors.push(state.error);
       // A target source that named another target (BG007) is a warning.
@@ -229,7 +240,7 @@ export class BuildGatesPlugin {
       let compiledAny = false;
       compilation.hooks.finishModules.tap(NAME, modules => {
         if (!state.resolution) return;
-        const check = createProvenanceCheck(state.resolution);
+        const check = libraries;
         const own = targetStamp(state.resolution);
         for (const module of modules) {
           // Compiled by this build, whatever later loaders did to the comment.
@@ -238,7 +249,9 @@ export class BuildGatesPlugin {
           if (!file || !isAbsolute(file)) continue;
           const code = module.originalSource?.()?.source?.();
           if (typeof code !== 'string') continue;
-          const result = check(file, code);
+          const result = check.outdated(file, code, {
+            readStamp: module.buildInfo?.buildGatesLibraryStamp, unchanged: module.loaders?.length === 0,
+          }) ?? check(file, code);
           if (result === 'own') compiledAny = true;
           else if (result) compilation.errors.push(result);
         }

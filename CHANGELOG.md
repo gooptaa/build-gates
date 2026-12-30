@@ -9,6 +9,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- With Webpack and Rspack, a library in `node_modules` that was compiled again
+  for the build's target no longer ships its old code from the build cache or
+  in a watch session. Both hosts reuse a package's modules while its version
+  is the same, and the check compared them with the new `build-gates.json`.
+  The build fails with `BG302` and says to delete the cache (#133).
 - A build finds the `build-gates.json` of a library compiled for another target
   when the bundled file is beside a `package.json` without a name, such as
   `{ "type": "module" }` in `dist/esm`. That file ended the search, and the

@@ -183,6 +183,22 @@ describe('provenance (ADR 0016)', () => {
       assert.equal(createProvenanceCheck(resolution)(join(nested, 'main.js'), 'export {};')?.code, code, contents);
     }
 
+    // A host restored the module from its cache, and the library has been
+    // compiled again since (#133).
+    writeFileSync(manifestFile, serializeManifest(createManifest(resolution, { stamp, outputs: ['main.js'] })));
+    writeFileSync(file, 'export const now = 1;');
+    const restored = createProvenanceCheck(resolution);
+    assert.equal(restored.recordedStamp(file), stamp);
+    assert.equal(restored.recordedStamp(join(lib, 'dist', 'other.js')), undefined);
+    for (const [module, code] of [
+      [{ readStamp: targetStamp(other), unchanged: false }, 'BG302'],
+      [{ readStamp: stamp, unchanged: true }, undefined],
+      // Read before the library had a manifest.
+      [{ unchanged: true }, 'BG302'],
+      [{ unchanged: false }, undefined],
+    ]) assert.equal(restored.outdated(file, 'export const before = 1;', module)?.code, code, JSON.stringify(module));
+    assert.equal(restored.outdated(file, 'export const now = 1;', { unchanged: true }), undefined);
+
     // The same target under another config.
     writeFileSync(manifestFile, serializeManifest(createManifest(resolution, { stamp: 'bg1:0000000000000000', outputs: ['main.js'] })));
     const sameTarget = createProvenanceCheck({ ...resolution, configDigest: 'sha256:other' })(file, 'export {};');
