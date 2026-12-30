@@ -12,6 +12,11 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - The bundler plugins take `packages`, the installed packages to compile, such as
   `packages: ['@acme/ui']`. The `exclude` pattern the guide gave for that did not work
   with pnpm. See [Sharing gated libraries](docs/guide/libraries.md) (#155).
+- A watcher whose files are written by its caller, as with tsup, no longer hides
+  that something else has since built one of them for another target. An app could
+  bundle that file until the watcher ended (#179).
+- A file that another process replaced with one without gates no longer fails with
+  `BG302` after this process builds again, unless its caller writes the files (#180).
 - `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format json`, one
   versioned JSON document on stdout, and `--format github`, annotations on the pull
   request. See [Build Gates in CI](docs/guide/ci.md) (#149).
