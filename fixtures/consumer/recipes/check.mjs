@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { spec } from '../hosts.mjs';
-import { cleanEnv, createRoot, prepareConsumer, resolutionError, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, prepareConsumer, removeRoot, resolutionError, runIn } from '../support.mjs';
 
 const root = await createRoot('recipes');
 const run = runIn(root, cleanEnv());
@@ -129,5 +129,5 @@ try {
   await verifyKept();
   await verifyTests();
 } finally {
-  await rm(root, { recursive: true, force: true });
+  await removeRoot(root);
 }
