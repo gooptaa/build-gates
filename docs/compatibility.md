@@ -772,6 +772,13 @@ keys, the watched config and the check for code compiled for another target all 
 | `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
 | Each of the Vue and Svelte builds above without the plugin | The build fails. |
 
+## Missing plugin messages
+
+`npm run test:missing` runs Webpack, Rspack, Rollup, Vite (a browser and a server
+build), Vitest, esbuild, Jest and Node.js on an app without the plugin. Every one
+fails, on the newest and the oldest hosts, with the message that the
+[errors guide](guide/errors.md#missing-integration) quotes (#146).
+
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)

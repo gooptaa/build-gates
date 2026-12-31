@@ -20,6 +20,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).
+- The errors guide says what each tool prints when the plugin is missing, in the tool's
+  exact words, and what to check. See [missing
+  integration](docs/guide/errors.md#missing-integration) (#146).
 - Windows is supported and tested. Three things failed there (#150): the Vite dev
   server could miss an edit to the Build Gates config and go on serving the code
   compiled for the old one, `build-gates test` could not start `npm` or a package's
