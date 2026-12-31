@@ -160,10 +160,11 @@ try {
     for (const target of ['qa', 'prod']) {
       run([join(root, 'node_modules/vitest/vitest.mjs'), 'run'], { env: { BUILD_GATES_TARGET: target } });
     }
+    run([join(root, 'node_modules/vitest/vitest.mjs'), 'run'], { env: { BUILD_GATES_TARGET: 'qa', NO_PLUGIN: '1' }, fails: resolutionError });
     // Last: it changes the files.
     run(['dev.mjs'], { env: { BUILD_GATES_TARGET: 'qa' } });
     console.log(`components: Vue ${versions.vue} and Svelte ${versions.svelte}: env() in scripts, templates and styles shipped one side, in browser and ` +
-      'server builds and whatever the plugin order; the dev server and Vitest followed; v-show, and an imported boolean in a Vue template, shipped both; without the plugin every build failed');
+      'server builds and whatever the plugin order; the dev server and Vitest followed; v-show, and an imported boolean in a Vue template, shipped both; without the plugin every build and Vitest failed');
   } else {
     console.log(`components: skipped with the ${hostSetName} hosts; it runs with the newest`);
   }
