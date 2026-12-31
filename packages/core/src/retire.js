@@ -81,6 +81,7 @@ export function retire(source, { filename, resolution, names, value }) {
   const { ast, scripts } = parseSource(source, filename);
   // A component's template expressions are statements only in the text that was parsed.
   const inScript = node => !scripts || scripts.some(({ start, end }) => start <= node.start && node.end <= end);
+  const commentsByEnd = new Map(ast.comments.map(({ start, end }) => [end, start]));
   const left = [];
   const words = new Map();
   const countWords = () => {
@@ -181,7 +182,14 @@ export function retire(source, { filename, resolution, names, value }) {
 
   /** Whether text can follow what is before `at` without joining the statement there. */
   function separate(at, text) {
-    const before = source.slice(0, at).replace(/(?:\s|\/\/[^\n]*(?=\n)|\/\*[\s\S]*?\*\/)+$/, '').at(-1);
+    let end = at;
+    for (;;) {
+      end = source.slice(0, end).trimEnd().length;
+      const comment = commentsByEnd.get(end);
+      if (comment === undefined) break;
+      end = comment;
+    }
+    const before = end > 0 ? source[end - 1] : undefined;
     return before === undefined || ';{}'.includes(before) || !/^[[(`+\-/<]/.test(text);
   }
 
