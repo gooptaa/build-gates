@@ -754,8 +754,9 @@ versions are in `fixtures/consumer/tools/package.json`.
 ## Next.js
 
 `npm run test:next` builds an app with the config in the
-[setup guide](guide/nextjs.md) and Next.js 16.5.3 (#152). It runs on Linux and
-macOS, with the newest hosts.
+[setup guide](guide/nextjs.md) and Next.js 16.5.3 (#152). It runs on Linux, macOS
+and Windows, with the newest hosts. On Windows, Next.js loses the message of a build
+without the plugin, which fails all the same (#211).
 
 | Case | Result |
 | --- | --- |
