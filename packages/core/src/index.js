@@ -19,7 +19,7 @@ export { componentExtensions, componentReferencesCompileTime, unsupportedFileRea
 export { inlineScripts } from './html.js';
 export { supportedNode, unsupportedNodeHint } from './node-version.js';
 export { beginOutputs, combineOutputs, settleOutputs, settlePromised } from './outputs.js';
-export { createProvenanceCheck, manifestRecords, stampComment, stampsIn, targetStamp } from './provenance.js';
+export { createProvenanceCheck, manifestRecords, stampComment, stampsIn, targetStamp, mentionsStamp } from './provenance.js';
 export {
   COMPILE_TIME_SPECIFIER, mentionsSpecifier, referencesCompileTime, supportedExtensions, transform,
 } from './compile.js';

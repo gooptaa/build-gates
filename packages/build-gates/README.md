@@ -9,6 +9,9 @@ build fails instead of quietly shipping code that decides at run time.
 > **Beta.** The API may change before 1.0.0. Install it with
 > `npm install --save-dev build-gates@beta`.
 
+`npx build-gates init` writes the config and prints what to add for each of your tools.
+The result, with Webpack:
+
 ```js
 // build-gates.config.js
 import { defineConfig } from 'build-gates/config';

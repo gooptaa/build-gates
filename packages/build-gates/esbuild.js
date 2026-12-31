@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import {
-  BuildGatesError, COMPILE_TIME_SPECIFIER, beginOutputs, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier,
+  BuildGatesError, COMPILE_TIME_SPECIFIER, beginOutputs, codes, combineOutputs, settleOutputs, createManifest, createProvenanceCheck, mentionsSpecifier, mentionsStamp,
   serializeManifest, targetStamp, transform, unsupportedFileReason,
 } from '#core';
 
@@ -49,6 +49,9 @@ export function buildGates(options = {}) {
   // Whether this build compiled a module, for the manifest's stamp (ADR 0016).
   /** The files this build compiled, or that another build compiled for the same target: absolute paths. */
   const compiledFiles = new Set();
+  // The files this build has read that hold no stamp, so that the check at the end
+  // doesn't read them again (issue #159).
+  const unstamped = new Set();
 
   return {
     name: 'build-gates',
@@ -78,6 +81,7 @@ export function buildGates(options = {}) {
             'the manifest option needs an outdir or outfile to write the manifest next to.')) };
         }
         compiledFiles.clear();
+        unstamped.clear();
         await refresh();
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error) };
@@ -115,9 +119,9 @@ export function buildGates(options = {}) {
         for (const input of inputs) {
           if (/^[\w-]+:/.test(input) && !isAbsolute(input)) continue;
           const file = resolve(context.cwd, input);
-          let code;
+          let code = '';
           try {
-            code = await readFile(file, 'utf8');
+            if (!unstamped.has(file)) code = await readFile(file, 'utf8');
           } catch {
             continue;
           }
@@ -229,9 +233,26 @@ export function buildGates(options = {}) {
             + 'and place buildGates() before plugins that load the same files.'}`, { file: importer })),
       }));
 
+      // esbuild calls onLoad for every module on each rebuild, and leaves
+      // caching to the plugin. Keep what each module compiled to, for the
+      // same source, target and config (issue #159).
+      const cached = new Map();
+      function compile(source, path, resolution) {
+        const key = `${resolution.cacheKey}${manifest ? ':stamped' : ''}`;
+        const known = cached.get(path);
+        if (known?.source === source && known.key === key) return known.contents;
+        const result = transform(source, {
+          filename: path, resolution, stamp: manifest ? targetStamp(resolution) : undefined,
+        });
+        const contents = result && result.code + (result.map ? inlineMap(result.map) : '');
+        cached.set(path, { source, key, contents });
+        return contents;
+      }
+
       build.onLoad({ filter: sourceFilter, namespace: 'file' }, async ({ path }) => {
         if (!include(path) || exclude(path)) return undefined;
         const source = await readFile(path, 'utf8');
+        if (!mentionsStamp(source)) unstamped.add(path);
         // Leave every other file to esbuild and later plugins.
         if (!mentionsSpecifier(source)) return undefined;
 
@@ -239,15 +260,13 @@ export function buildGates(options = {}) {
         const { error, resolution } = getState();
         if (error) return { errors: toMessages(error), watchFiles: watchFiles() };
         try {
-          const result = transform(source, {
-            filename: path, resolution, stamp: manifest ? targetStamp(resolution) : undefined,
-          });
+          const contents = compile(source, path, resolution);
           // null: a module that only mentions the specifier and that Build
           // Gates cannot parse is esbuild's to load (#70).
-          if (!result) return undefined;
+          if (contents === null) return undefined;
           compiledFiles.add(path);
           return {
-            contents: result.code + (result.map ? inlineMap(result.map) : ''),
+            contents,
             loader: loaders[extname(path).toLowerCase()],
             watchFiles: watchFiles(),
           };

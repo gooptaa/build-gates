@@ -432,6 +432,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 | The example, with the `eslint` command | No problems. Cases with problems exit non-zero. |
 | Compiler diagnostics, JavaScript and TypeScript | `BG101` and `BG102` at the compiler's line and column, with its message, through an aliased import. |
 | Nested gates | Always-false calls under `if`, `else`, `?:`, `&&`, `\|\|`, `!`, and TypeScript `as`; always-true calls, including one naming every environment. Calls inside code no target reaches are not reported again. Conditions with non-gate parts narrow nothing. |
+| `no-indirect-gate` | Off in the recommended config. Reports 12 ways to pass the value on, including those that the [removal cases](guide/semantics.md#how-gated-code-is-written) show kept, and none of 10 conditions (#168). |
 | Config | The `build-gates.config` setting selects another config. A missing config is one `BG004` on the import, and the nesting rules report nothing. |
 | A file that only mentions the specifier | No problems. |
 
@@ -552,7 +553,9 @@ and runs the installed `node_modules/.bin/build-gates` link
 
 | Command | Result |
 | --- | --- |
+| `init` | `npm run test:init` follows what it prints to the letter, on the newest and the oldest hosts: Webpack, Rspack, Rollup, Vite, Vitest, Jest and esbuild each build two environments, and fail once the plugin is removed. `doctor` accepts the Nx and Turborepo inputs. In a CommonJS package, the config is `.mjs` and an existing config that uses `module.exports` gets `require()`. It never changes an existing config, and without a terminal or `--environments` it exits with 2 (#147). |
 | `validate` | `--all-targets`, `--target`, and `BUILD_GATES_TARGET` pass, and `--target` outranks the variable. No target fails with `BG001`; `E9` and `e3` with `BG002`. A module that only names the specifier in a comment, and a module under `node_modules`, are not checked. A TypeScript module with `env('E9')` fails with `BG102` at its file and line, once for all targets; a path that leaves it out passes. |
+| `list` | Shows each `env()` call with its line, names and environments, in order, for a TypeScript module, an alias and a group. A local function with the same name isn't a call. `--target` and `--name` filter, and `BUILD_GATES_TARGET` doesn't. An unknown name exits with 2. A module that doesn't compile fails, and the text says that its calls are missing (#148). |
 | `test` | `--all-targets -- vitest run` runs and passes once per target. It still does with a Vite config that sets `buildGates({ target: 'E0' })`: the CLI target outranks it in Vitest. A command that fails for E1 fails the run, after every target ran, and the summary names it. A missing command fails. `BG001` and `BG002` stop the run before the command starts. With `--config`, Vitest uses that config, and fails with `BG102` on an environment it lacks. |
 | `doctor` | Reports the config, the target and its source, Vite in its tested range, `vite.config.js` using `build-gates/vite`, TypeScript resolving `build-gates/compile-time` with `moduleResolution: 'bundler'`, and the module that compiles. No target and a Vite config without the adapter are warnings. `moduleResolution: 'classic'`, an unknown target, and a missing config fail. In an Nx workspace with named inputs, target defaults, a negated pattern and a project in `package.json`, and in a Turborepo workspace with `globalDependencies`, an env wildcard and a package `turbo.json` that extends the root's with `$TURBO_EXTENDS$`, it warns only for the imported file a negated pattern leaves out, and names the input to add. Outside a workspace it has no such check (#62). |
 | `report` | Prints the manifest for `--target` or `BUILD_GATES_TARGET`; no target fails with `BG001`, `E9` with `BG002`. `--output` writes the same bytes into a new directory, with `--source-revision`. `--verify` passes for the config, and for the matching target; it fails for another target, another config, a file that is not a manifest, and a missing file. |
@@ -779,6 +782,20 @@ keys, the watched config and the check for code compiled for another target all 
 build), Vitest, esbuild, Jest and Node.js on an app without the plugin. Every one
 fails, on the newest and the oldest hosts, with the message that the
 [errors guide](guide/errors.md#missing-integration) quotes (#146).
+
+## Build time
+
+`npm run test:performance` builds a generated app of 2,000 modules with every
+bundler: 200 use `env()`, and 40 only mention the specifier in a comment. It counts
+the modules that Build Gates parses (#159).
+
+| Case | Result |
+| --- | --- |
+| First build with Webpack, Rspack, Rollup, esbuild and Vite | 240 modules parsed: each that names the specifier, once. |
+| Rebuild with Webpack, Rspack, Rollup and esbuild | After an edit to a module with `env()`, that module only. After an edit to another, none. |
+
+`npm run bench` also measures the time. The [guide](guide/performance.md) has the
+results.
 
 ## Optimizer
 

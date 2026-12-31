@@ -80,6 +80,34 @@ export const unknown = env('E4');
 export const all = env('TEST', 'E3');
 `;
 
+const direct = [
+  "if (env('DEV')) run();",
+  "if (!env('DEV')) run();",
+  "if (user && env('DEV')) run();",
+  "while (env('DEV')) run();",
+  "env('DEV') && run();",
+  "export const a = env('DEV') ? 1 : 2;",
+  "export const a = env('DEV') && 1;",
+  "export const a = !env('DEV') || 1;",
+  "if ((env('DEV') as boolean)!) run();",
+  "env('DEV');",
+];
+// Those that the removal cases in the semantics guide show kept, and the Vue boolean.
+const indirect = [
+  "export const a = env('DEV');",
+  "const a = env('DEV'); if (a) run();",
+  "export function f(on = env('DEV')) { if (on) run(); }",
+  "export const features = { on: env('DEV') };",
+  "export const on = () => env('DEV');",
+  "export function on() { return !env('DEV'); }",
+  "switch (env('DEV')) { case true: run(); }",
+  "run(env('DEV'));",
+  "export const a = user && env('DEV');",
+  "export const a = user ? env('DEV') : false;",
+  "export const a = env('DEV') as boolean;",
+  "export const a = env('DEV') === true ? 1 : 2;",
+];
+
 const clean = `// Mentions build-gates/compile-time without importing it.
 export const gate = (name) => name === 'DEV';
 `;
@@ -184,6 +212,15 @@ export default [
       "env('TEST', 'E3') is always true here: this code is built for every configured environment."),
   ]);
 
+  // no-indirect-gate is off in the recommended config. It needs no config of environments.
+  const linter = new ESLint({ cwd: root, overrideConfig: { rules: { 'build-gates/no-indirect-gate': 'error', 'build-gates/no-redundant-gate': 'off' } } });
+  for (const [cases, count] of [[direct, 0], [indirect, 1]]) {
+    for (const code of cases) {
+      const [{ messages }] = await linter.lintText(`import { env } from 'build-gates/compile-time';\ndeclare const user: boolean, run: any;\n${code}\n`, { filePath: join(root, 'cases/one.ts') });
+      assert.deepEqual(messages.map(({ ruleId, line }) => [ruleId, line]), Array(count).fill(['build-gates/no-indirect-gate', 3]), code);
+    }
+  }
+
   // The config setting selects another config; a fifth environment means
   // naming four is no longer always true.
   await writeFile(join(root, 'five.config.mjs'),
@@ -199,7 +236,7 @@ export default [
   assert.deepEqual(missing[0].slice(0, 3), ['build-gates/valid-gates', 1, 1]);
   assert.match(missing[0][3], /^\[BG004\] /);
 
-  console.log(`ESLint ${eslintVersion}: doctor reports it; the example lints clean; compiler diagnostics, unreachable and redundant gates, groups, and config selection reported as expected`);
+  console.log(`ESLint ${eslintVersion}: doctor reports it; the example lints clean; compiler diagnostics, unreachable, redundant and indirect gates, groups, and config selection reported as expected`);
 } finally {
   await removeRoot(root);
 }

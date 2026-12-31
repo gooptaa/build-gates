@@ -169,7 +169,8 @@ To keep code out of a target's build:
 3. **Do not pass the result through code first.** A function that returns
    it, an object property, or a default parameter keeps the gated code in
    some bundlers, and a default parameter keeps it in all of them. A local
-   `const` keeps it with esbuild. Use `if`, not `switch`.
+   `const` keeps it with esbuild. Use `if`, not `switch`. The ESLint rule
+   [`no-indirect-gate`](eslint.md#no-indirect-gate) reports these.
 4. **Declarations and imports used only by gated code are removed** with the
    gate, including through barrel files and namespace imports. A module's
    top-level side effects still run in every target: see

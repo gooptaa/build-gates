@@ -299,10 +299,11 @@ export function createPlugin(options, { name, host, nested }) {
       const build = buildOf(this);
       if (!build || info.id.startsWith('\0') || typeof info.code !== 'string') return;
       // Compiled by this build, whatever later plugins did to the comment.
-      if (info.meta?.buildGates?.cacheKey === build.cacheKey) build.compiledAny = true;
+      const compiled = info.meta?.buildGates?.cacheKey === build.cacheKey;
+      if (compiled) build.compiledAny = true;
       const file = info.id.split('?', 1)[0];
       if (!isAbsolute(file)) return;
-      const result = build.check(file, info.code);
+      const result = build.check(file, info.code, { compiled });
       if (result === 'own') build.compiledAny = true;
       else if (result) this.error(result);
     },
