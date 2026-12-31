@@ -209,6 +209,11 @@ async function build() {
   const order = sections.flatMap(([, pages]) => pages);
   assert.deepEqual(order.map(([name]) => name).sort(), names.sort(), 'site/pages.js and docs/guide have different pages');
 
+  // The site describes main. Say so on each page that the changelog's next release links to.
+  const changelog = await readFile(join(repo, 'CHANGELOG.md'), 'utf8');
+  const unreleased = /^## Unreleased\n([\s\S]*?)(?=^## )/m.exec(changelog)?.[1] ?? '';
+  const ahead = new Set([...unreleased.matchAll(/docs\/guide\/([\w-]+)\.md/g)].map(([, name]) => name));
+
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist);
   const search = [];
@@ -232,7 +237,8 @@ async function build() {
     const inner = headings.filter(({ depth }) => depth === 2 || depth === 3);
     const toc = inner.length < 2 ? '' : `<aside aria-label="On this page"><p>On this page</p><ul>${inner.map(({ id, text, depth }) => `<li class="d${depth}"><a href="#${id}">${escape(text)}</a></li>`).join('')}</ul></aside>`;
     const near = (at, rel) => (order[at] ? `<a rel="${rel}" href="${order[at][0]}.html"><small>${rel === 'prev' ? 'Previous' : 'Next'}</small>${escape(order[at][1])}</a>` : '<span></span>');
-    const body = `<article>${html}</article><footer><div class="pager">${near(index - 1, 'prev')}${near(index + 1, 'next')}</div><p>This page describes <code>main</code>, which can be ahead of the latest release. <a href="${github}/edit/main/docs/guide/${name}.md">Edit this page</a> · <a href="${name}.md">Markdown</a></p></footer>`;
+    const note = ahead.has(name) ? `<p class="ahead">Some of this page is newer than the latest release. <a href="${github}/blob/main/CHANGELOG.md#unreleased">See what isn’t released yet</a>.</p>` : '';
+    const body = `${note}<article>${html}</article><footer><div class="pager">${near(index - 1, 'prev')}${near(index + 1, 'next')}</div><p>This page describes <code>main</code>, which can be ahead of the latest release. <a href="${github}/edit/main/docs/guide/${name}.md">Edit this page</a> · <a href="${name}.md">Markdown</a></p></footer>`;
     htmlByName.set(name, layout({ title: `${title} | Build Gates`, description, body, name, toc }));
     await writeFile(join(dist, `${name}.md`), markdown);
     texts.push({ name, label, description, markdown });

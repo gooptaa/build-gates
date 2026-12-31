@@ -67,6 +67,7 @@ th { font-weight: 650; }
 tr:target { background: var(--panel); }
 td code { white-space: nowrap; }
 td:not(:first-child) code { white-space: normal; }
+.ahead { margin: 0 0 1.5rem; padding: .6rem .9rem; border-left: 3px solid var(--line); color: var(--dim); font-size: .925rem; }
 article + footer { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--dim); font-size: .9rem; }
 .pager { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; font-size: 1rem; }
 .pager a { font-weight: 600; text-decoration: none; }
