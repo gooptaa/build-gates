@@ -9,6 +9,7 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- A build script run with `node --watch` failed to load the config with a `TypeError`. It works now.
 - When two Webpack or Rspack builds in one process wrote to the same directory at the same
   time, the manifest could lose a file that one of them built. A build for another target
   could then bundle that file without `BG302`, if its stamp comment was removed too.
