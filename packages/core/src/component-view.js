@@ -378,12 +378,12 @@ function readSvelte(text) {
  *
  * @param {string} source
  * @param {string} filename
- * @param {(script: string, filename: string) => { imports: { start: number, end: number, names: string[] }[], code: number }} readScript
- *   the static imports of the compile-time module in a script, with the names they bind,
- *   and where its code ends: before a comment that would hide what follows it here
+ * @param {(script: string, filename: string) => { imports: { start: number, end: number, own: boolean, names: string[] }[], code: number }} readScript
+ *   the static imports of a script, with the names they bind and whether they are of the
+ *   compile-time module, and where its code ends: before a comment that would hide what follows it here
  * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[], missed: number[] }}
  *   `filename` says how to parse it, `end` is where the last script ends,
- *   `repeated` are imports that an earlier script already has, and `missed` are calls
+ *   `repeated` are imports of that module that an earlier script already has, and `missed` are calls
  *   outside of anything this reads. Removing the import would break those if the
  *   framework reads them, so the compiler rejects them.
  */
@@ -397,17 +397,22 @@ export function viewComponent(source, filename, readScript) {
   const repeated = [];
   const missed = [];
   const names = new Set();
+  const imported = new Set();
   for (const { start, end } of scripts) {
     const { imports, code } = readScript(source.slice(start, end), `component.${lang}`);
     show(start, start + code);
     if (end < view.length) view[end] = ';';
-    for (const declaration of imports) {
-      if (declaration.names.length > 0 && declaration.names.every(name => names.has(name))) {
-        const range = { start: start + declaration.start, end: start + declaration.end };
-        repeated.push(range);
+    for (const { names: bound, own, ...at } of imports) {
+      // Vue lets both scripts import the same thing.
+      if (bound.length > 0 && bound.every(name => imported.has(name))) {
+        const range = { start: start + at.start, end: start + at.end };
+        if (own) repeated.push(range);
         for (let index = range.start; index < range.end; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' ';
       }
-      for (const name of declaration.names) names.add(name);
+      for (const name of bound) {
+        imported.add(name);
+        if (own) names.add(name);
+      }
     }
   }
   if (names.size > 0) {
