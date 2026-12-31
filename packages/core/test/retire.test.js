@@ -57,6 +57,8 @@ describe('retire (#148)', () => {
     assert.equal(after("const f = () => { return!env('old'); };\nconst g = () => { return!env('old')||a; };", true), 'const f = () => { return false; };\nconst g = () => { return a; };');
     assert.equal(after("(() => { delete (env('old') && x); })();", true, { filename: 'a.js' }), '(() => { delete (0, x); })();');
     const vue = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old') ? &quot;x&quot; : &quot;y&quot;" /></template>`;
+    const several = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old', &quot;qa&quot;, &#39;prod&#39;) &amp;&amp; b" /></template>`;
+    assert.ok(change(several, false, 'A.vue').code.includes('<p :a="env(&quot;qa&quot;, &quot;prod&quot;) &amp;&amp; b" />'));
     assert.ok(change(vue, true, 'A.vue').code.includes('<p :a="true ? &quot;x&quot; : &quot;y&quot;" />'));
   });
 
