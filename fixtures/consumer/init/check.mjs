@@ -122,6 +122,17 @@ async function verifyCommonJs() {
   const [jest] = init(app).steps;
   assert.deepEqual([jest.tool, jest.file], ['Jest', 'package.json']);
   assert.deepEqual(JSON.parse(`{${jest.code}}`).jest.transform, { '\\.[jt]sx?$': ['build-gates/jest', { transformer: '@swc/jest' }] });
+  // Or in jest.config.json, which has to stay the only one.
+  await writeFile(join(app, 'package.json'), JSON.stringify({ ...pkg, dependencies: { jest: '*' } }));
+  await writeFile(join(app, 'jest.config.json'), '{}');
+  const [json] = init(app).steps;
+  assert.deepEqual([json.tool, json.file], ['Jest', 'jest.config.json']);
+  await writeFile(join(app, 'jest.config.json'), json.code);
+  for (const [target, expected] of [['qa', 'QA_FLOW'], ['prod', 'PROD_FLOW']]) {
+    runIn(app, env)([join(root, 'node_modules', bins.Jest), '--testMatch', '**/*.jest.js'],
+      { env: { NODE_OPTIONS: '--experimental-vm-modules', BUILD_GATES_TARGET: target, EXPECTED: expected } });
+  }
+  assert.deepEqual(init(app).steps, []);
   console.log('init: a CommonJS package gets an .mjs config and require() in its existing files');
 }
 

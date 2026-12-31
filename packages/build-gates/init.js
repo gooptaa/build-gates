@@ -44,6 +44,9 @@ export default defineConfig({
 /** The Jest transformer the project has. */
 const jestTransformer = deps => ['ts-jest', '@swc/jest'].find(name => deps.includes(name)) ?? 'babel-jest';
 
+/** The same for a config that is JSON. */
+const jestJson = deps => JSON.stringify({ transform: { '\\.[jt]sx?$': ['build-gates/jest', { transformer: jestTransformer(deps) }] } }, null, 2);
+
 /** Each tool: its config files, the plugin's import, and what to add to the config. */
 const tools = [
   { name: 'Webpack', packages: ['webpack'], files: ['webpack.config'], subpath: 'build-gates/webpack',
@@ -67,7 +70,8 @@ const tools = [
     code: "import { build } from 'esbuild';\nimport { buildGates } from 'build-gates/esbuild';\n\nawait build({\n  bundle: true,\n  plugins: [buildGates()], // Before plugins that load JavaScript or TypeScript.\n});" },
 ];
 
-const findConfigs = (cwd, bases) => bases.flatMap(base => configExtensions.map(ext => base + ext)).filter(name => existsSync(join(cwd, name)));
+// Only Jest reads a JSON config.
+const findConfigs = (cwd, bases) => bases.flatMap(base => [...configExtensions, ...(base === 'jest.config' ? ['.json'] : [])].map(ext => base + ext)).filter(name => existsSync(join(cwd, name)));
 
 function snippet({ subpath, imported, body, code }, file, commonjs, deps) {
   if (code) return code;
@@ -104,8 +108,8 @@ export function adapterSteps(cwd, repository) {
         continue;
       }
       const commonjs = /\.cjs$|\.cts$/.test(file ?? '') || /\bmodule\.exports\b/.test(text);
-      const code = file === 'package.json'
-        ? `"jest": {\n  "transform": {\n    "\\\\.[jt]sx?$": ["build-gates/jest", { "transformer": "${jestTransformer(known)}" }]\n  }\n}`
+      const code = file === 'package.json' ? `"jest": ${jestJson(known)}`
+        : file?.endsWith('.json') ? jestJson(known)
         : snippet(tool, file, commonjs, known);
       steps.push({ tool: tool.name, file, exists: Boolean(file) && !isNew, code, note: tool.note });
     }
