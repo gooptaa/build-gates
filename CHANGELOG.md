@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
+  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)
+  (#152).
 - Tested and documented: Rsbuild, Rslib, Rolldown, tsdown and tsup. See
   [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154).
 - After a build failed, or while one was still writing, the manifest could lose a file

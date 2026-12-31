@@ -119,6 +119,7 @@ it only warns. See [errors](docs/guide/errors.md).
 
 Rsbuild, Rslib, Rolldown, tsdown and tsup run one of these, and work with its plugin: see
 [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup).
+[Next.js 16](docs/guide/setup.md#nextjs) works with `--webpack`, and not with Turbopack.
 
 On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x, on
 Linux, macOS and Windows.

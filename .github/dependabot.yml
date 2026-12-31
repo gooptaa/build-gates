@@ -93,6 +93,19 @@ updates:
       tools:
         patterns: ['*']
 
+  # Next.js, which brings its own Webpack (issue #152).
+  - package-ecosystem: npm
+    directory: /fixtures/consumer/next
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+    groups:
+      next:
+        patterns: ['*']
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

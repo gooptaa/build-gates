@@ -2,7 +2,7 @@
 // versions the checks install: the root package.json devDependencies (the
 // newest hosts and every other tool), fixtures/consumer/hosts.json (the
 // oldest hosts), and the TypeScript 7, Rollup 5, previous majors and tools
-// checks' own package.json files. Also fail when an example's package.json pins a version other than
+// checks' own package.json files, and Next.js's. Also fail when an example's package.json pins a version other than
 // the root's, so the examples users copy name what was tested, and when the
 // READMEs or the setup guide state supported versions other than the peer
 // ranges and engines.
@@ -80,9 +80,12 @@ const tools = {
   Rolldown: ['rolldown'],
   tsdown: ['tsdown'],
   tsup: ['tsup'],
+  'Next.js, with React': ['next'],
 };
 newest.typescript7 = typescript7.typescript;
-Object.assign(newest, JSON.parse(await read('fixtures/consumer/tools/package.json')).devDependencies);
+for (const check of ['tools', 'next']) {
+  Object.assign(newest, JSON.parse(await read(`fixtures/consumer/${check}/package.json`)).devDependencies);
+}
 
 const problems = [];
 const fixed = [];

@@ -98,6 +98,7 @@ The checks also use these tools, at one version each:
 | Rolldown | 1.6.0 |
 | tsdown | 0.23.13 |
 | tsup | 9.0.0 |
+| Next.js, with React | 16.5.3 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -739,6 +740,22 @@ versions are in `fixtures/consumer/tools/package.json`.
 | Rslib, tsdown and tsup without the plugin, with `build-gates` as a peer dependency | **The build passes and leaves the import in.** It fails with `autoExternal: false`, `deps.alwaysBundle` and `noExternal`. The guide says so. |
 | Rslib with `bundle: false`, without the plugin | The build passes and leaves the import in. |
 | tsup without `minify` or `treeshake` | Both branches of `env() ? a : b` stay in the output. |
+
+## Next.js
+
+`npm run test:next` builds an app with the config in the
+[setup guide](guide/setup.md#nextjs) and Next.js 16.5.3 (#152). It runs on Linux and
+macOS, with the newest hosts.
+
+| Case | Result |
+| --- | --- |
+| `next build --webpack` for two environments, one after the other | The output and the served pages have only their own environment's code: server and client components, a module they share, a route handler, an edge page, the `pages` directory and `proxy.ts`. The three manifests name the target, and `scan --target` passes. |
+| `next dev --webpack` | Compiles an edit, answers 500 with `BG002` when the config drops the target, and recovers. |
+| No target; no plugin; Turbopack, with and without the `webpack` setting | Every build fails. |
+| Two environments in one `distDir` | **The second build ships data that the first one's code computed,** from `unstable_cache`. The guide gives each its own. |
+
+Turbopack isn't supported: it runs Webpack loaders but has no plugins, and the cache
+keys, the watched config and the check for code compiled for another target all need one.
 
 ## Optimizer
 
