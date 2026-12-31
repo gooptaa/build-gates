@@ -130,6 +130,11 @@ describe('the output', () => {
     assert.ok(!compile(`${IMPORT}log(env('E3'));`).code.includes('bg1:'));
   });
 
+  test('an error from onCall is the caller\'s own', () => {
+    const own = new Error('mine');
+    assert.throws(() => compile(`${IMPORT}log(env('E3'));`, 'a.js', { onCall: () => { throw own; } }), error => error === own);
+  });
+
   test('onCall gets each call, with the environments where it is true', () => {
     for (const extra of ['', SCOPES]) {
       const calls = [];

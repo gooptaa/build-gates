@@ -168,6 +168,8 @@ describe('env() in Vue and Svelte components (#151)', () => {
         fails(`<script module>${scripts[0]}</script><script>${scripts[1]}</script>{env('qa')}`, 'A.svelte', 'BG104');
       }
     }
+    // Different exports of one module under one name.
+    fails(`<script module>${IMPORT}import { a as x } from './runtime.js';</script><script>import { b as x } from './runtime.js';</script>{env('qa')}{x()}`, 'A.svelte', 'BG104');
     const css = "<style>p { color: v-bind(env('qa') ? f('(') : 'blue'); top: v-bind( 'env(\"prod\")' ) }</style>";
     assert.ok(compile(vue('') + css, 'A.vue').code.endsWith(css.replace("env('qa')", 'true').replace('env("prod")', 'false')));
     const shared = `<script>import { ref } from 'vue';</script><script setup>${IMPORT}import x, { ref, computed } from 'vue';ref(env('qa'))</script>`;
