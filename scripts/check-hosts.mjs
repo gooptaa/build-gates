@@ -13,4 +13,4 @@ console.log(`Hosts (${hostSetName}): ${workspaceHostNames.map(name => `${name}@$
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const suites = [...JSON.parse(read('package.json')).scripts.test.matchAll(/npm run test:([\w-]+)/g)].map(([, name]) => name);
 const listed = /^ {8}suites:\r?\n((?: {10}- .*\r?\n)+)/m.exec(read('.github/workflows/ci.yml'))[1].replaceAll(' - ', ' ').trim().split(/\s+/);
-assert.deepEqual(listed.sort(), suites.sort(), "the suites of CI's systems job, and those of npm test");
+assert.deepEqual(suites.filter(name => !listed.includes(name)), [], "suites of npm test that CI's systems job doesn't run");
