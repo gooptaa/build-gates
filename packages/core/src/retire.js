@@ -67,7 +67,7 @@ export function retire(source, { filename, resolution, names, value }) {
     if (!named.some(name => names.has(name))) return;
     const kept = call.arguments.filter((_, index) => !names.has(named[index]));
     if (value || kept.length === 0) calls.set(call.start, { constant: value });
-    else calls.set(call.start, { kept });
+    else calls.set(call.start, { kept, keptNames: named.filter(name => !names.has(name)) });
   } });
   if (calls.size === 0) return null;
 
@@ -238,8 +238,12 @@ export function retire(source, { filename, resolution, names, value }) {
   /** A node's text after the change. `null` for a statement that goes. */
   function replaced(node, parent) {
     if (node.type === 'CallExpression' && calls.has(node.start) && node.callee.type === 'Identifier') {
-      const { constant, kept } = calls.get(node.start);
+      const { constant, kept, keptNames } = calls.get(node.start);
       if (constant !== undefined) return leave(node, constant);
+      // Positions inside an entity in a Vue template aren't the text's, so write those names again.
+      if (!inScript(node) && /&[#\w]+;/.test(source.slice(node.start, node.end))) {
+        return `${source.slice(node.callee.start, node.callee.end)}(${keptNames.map(name => JSON.stringify(name).replaceAll('&', '&amp;').replaceAll('"', '&quot;')).join(', ')})`;
+      }
       return `${source.slice(node.callee.start, node.callee.end)}(${kept.map(argument => source.slice(argument.start, argument.end)).join(', ')})`;
     }
     if (node.type === 'IfStatement' && constantOf(node.test) !== undefined && inScript(node)) {
