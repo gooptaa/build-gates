@@ -280,8 +280,9 @@ function vueExpressions(text, { start, end, html }, mentions, quiet) {
         at = after;
         continue;
       }
-      // `<env />` is the component that the setup script calls `env`.
-      if (mentions(name)) found.push({ start: at + 1, end: at + 1 + name.length, opaque: true });
+      // `<env />` is the component that the setup script calls `env`, and `<gate-check />` the one it calls `GateCheck`.
+      const camel = name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+      if ([camel, camel[0].toUpperCase() + camel.slice(1)].some(mentions)) found.push({ start: at + 1, end: at + 1 + name.length, component: true });
       for (const { name: attribute, value, start: from, end: to } of tag.attributes) {
         if (!/^(?:v-|[:@#.])/.test(attribute)) continue;
         // `:[expression]`, up to the last bracket.
@@ -485,8 +486,12 @@ export function viewComponent(source, filename, readScript) {
     const mentions = value => unescaped(vue ? decodeEntities(value) : value).search(name) >= 0;
     const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions, quiet)),
       ...styles.flatMap(style => styleExpressions(source, style, quiet))] : expressions;
-    for (const { start, end, statements, declares, opaque, rest } of all) {
+    for (const { start, end, statements, declares, opaque, rest, component } of all) {
       const value = source.slice(start, end);
+      if (component) {
+        missed.push(start);
+        continue;
+      }
       if (!mentions(value)) continue;
       // A name or a string with a letter written as an entity has no place to put the padding.
       const spelledOut = vue && (value.match(entities()) ?? []).some(encoded => /[^\s"'`&|<>=!?:;,.+\-*/%()[\]{}\\]/.test(decodeEntities(encoded)));

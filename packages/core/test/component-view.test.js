@@ -150,6 +150,9 @@ describe('env() in Vue and Svelte components (#151)', () => {
     for (const [wrap, text] of [[svelte, '<p use:env />'], [svelte, '<p transition:env|local={{}} />'], [svelte, '<p in:env />'], [svelte, '<env.x />'], [vue, '<env />']]) {
       fails(wrap(text), wrap === vue ? 'A.vue' : 'A.svelte', 'BG103');
     }
+    const renamed = "import { env as GateCheck } from 'build-gates/compile-time';";
+    for (const tag of ['GateCheck', 'gate-check', 'gateCheck']) fails(vue(`<${tag} />`, renamed), 'A.vue', 'BG103');
+    assert.equal(markup(vue, '<env-badge />'), '<env-badge />');
   });
 
   test('entities, blocks that declare, unquoted CSS, and imports that share a name', () => {
