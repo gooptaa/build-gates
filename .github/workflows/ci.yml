@@ -66,18 +66,20 @@ jobs:
         run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
       - run: npm test
 
-  # Windows, on the .nvmrc Node with the newest hosts (issue #150). Each job runs
-  # all its suites, whatever fails before one.
-  windows:
-    name: windows (${{ matrix.suites }})
-    runs-on: windows-latest
+  # Windows and macOS, on the .nvmrc Node with the newest hosts (issues #150 and
+  # #211). Each job runs all its suites, whatever fails before one. npm test checks
+  # that a suite it runs is in one of them.
+  systems:
+    name: ${{ matrix.system }} (${{ matrix.suites }})
+    runs-on: ${{ matrix.system }}-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        system: [windows, macos]
         suites:
           - release core consumer cli init docs eslint groups missing recipes optimizer typescript7 previous
-          - webpack rspack federation contract pnpm yarn-pnp
+          - webpack rspack federation contract pnpm yarn-pnp components next readme
           - rollup rollup5 performance vite esbuild vitest jest bun nx turborepo tools
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +99,7 @@ jobs:
         shell: bash
         run: echo "BUILD_GATES_PACKAGE=$(ls "$RUNNER_TEMP"/package/*.tgz)" >> "$GITHUB_ENV"
       - run: npm run build
-      # TEMP has a short 8.3 name on these runners, which tools expand.
+      # On Windows, TEMP has a short 8.3 name on these runners, which tools expand.
       - shell: bash
         run: |
           export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"

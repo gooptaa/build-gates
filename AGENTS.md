@@ -42,8 +42,8 @@ evidence in [compatibility](docs/compatibility.md) and decisions in an
    pack once: `BUILD_GATES_PACKAGE=$(node scripts/pack-package.mjs <empty directory>)`.
 4. `npm run test:docs` after a change to any Markdown file.
 
-CI runs everything on Linux, with the oldest and newest hosts, and most of it on Windows.
-It has no macOS job, so run the checks there if you can.
+CI runs everything on Linux, with the oldest and newest hosts, and on Windows and macOS
+with the newest. A new suite goes in the `systems` job of `ci.yml` too.
 
 ## What tends to go wrong
 

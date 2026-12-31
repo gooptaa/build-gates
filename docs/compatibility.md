@@ -30,7 +30,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | | Supported | Tested |
 | --- | --- | --- |
 | Node | `^22.18.0 \|\| ^24.11.0 \|\| ^26.13.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3), 26.13.0 (npm 11.20.0), 26.15.1 (npm 11.21.3) |
-| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server with Node 24.23.0 and the newest hosts. macOS by hand, not in CI. |
+| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server and macOS with Node 24.23.0 and the newest hosts. |
 | Webpack | `^5.101.0`, with webpack-cli 7 or 8 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
