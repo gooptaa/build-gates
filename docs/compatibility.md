@@ -99,6 +99,8 @@ The checks also use these tools, at one version each:
 | tsdown | 0.23.13 |
 | tsup | 9.0.0 |
 | Next.js, with React | 16.5.3 |
+| Vue, with `@vitejs/plugin-vue` | 3.5.48 |
+| Svelte, with `@sveltejs/vite-plugin-svelte` | 5.63.0 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -756,6 +758,19 @@ macOS, with the newest hosts.
 
 Turbopack isn't supported: it runs Webpack loaders but has no plugins, and the cache
 keys, the watched config and the check for code compiled for another target all need one.
+
+## Vue and Svelte components
+
+`npm run test:components` builds with Vite and the code in the
+[setup guide](guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+
+| Case | Result |
+| --- | --- |
+| Vue, a component chosen in a module | Each environment ships only its own. |
+| Vue, an imported boolean in the template (`v-if`) | **Every environment ships both.** The guide warns about it. |
+| Svelte, an imported boolean in `{#if}` | Each environment ships only its own. |
+| `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
+| The guide's code without the plugin | The build fails. |
 
 ## Optimizer
 

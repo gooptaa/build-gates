@@ -498,20 +498,37 @@ column can be off.
 Build Gates compiles JavaScript and TypeScript modules. It does not compile code
 inside a `.vue`, `.svelte`, `.astro` or `.mdx` file: a build with `env()` in one
 fails, and `build-gates validate` and `doctor` report the file. Put the gated
-code in a `.js` or `.ts` module that the component imports:
+code in a `.js` or `.ts` module that the component imports. **Choose whole
+components there too:**
 
 ```js
-// src/checkout.js
+// src/panel.js
 import { env } from 'build-gates/compile-time';
+import NewPanel from './NewPanel.vue';
+import OldPanel from './OldPanel.vue';
 
-export const title = env('E3') ? 'New checkout' : 'Checkout';
+export const Panel = env('qa') ? NewPanel : OldPanel;
 ```
 
 ```vue
+<!-- src/App.vue -->
 <script setup>
-import { title } from './checkout.js';
+import { Panel } from './panel.js';
 </script>
+
+<template>
+  <Panel />
+</template>
 ```
+
+**In Vue, don't export a boolean and test it in the template.** With
+`export const isQa = env('qa')` and `<NewPanel v-if="isQa" />`, the page looks right, but
+**every build ships both components**, and markup in the template too: Vue's compiled
+template reads the value when it runs, so the bundler can't remove anything. To show
+nothing for the other environments, export `null` in place of the component, and use
+`<component :is="Panel" v-if="Panel" />`.
+
+In Svelte, `{#if isQa}` with an imported boolean does remove the other side.
 
 ## TypeScript
 

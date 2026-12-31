@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The setup guide shows how to gate a whole Vue component, and warns about a form that
+  ships both sides: a gated boolean in a template. See
+  [setup](docs/guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
 - Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
   own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)
   (#152).
