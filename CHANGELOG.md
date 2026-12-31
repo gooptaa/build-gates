@@ -20,6 +20,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   [setup](docs/guide/cli.md#retire-a-gate) (#148).
 - ESLint: `build-gates/no-indirect-gate` also reports `env()` as the condition of a `while`
   or `for`. esbuild and Rollup keep the body of a loop that never runs (#201).
+- When two Webpack or Rspack builds in one process wrote to the same directory at the same
+  time, the manifest could lose a file that one of them built. A build for another target
+  could then bundle that file without `BG302`, if its stamp comment was removed too.
 - When a watcher and another process built for different targets into one directory at the
   same time, the watcher could forget a file it had built. A build for the other target
   could then bundle that file (#167).
