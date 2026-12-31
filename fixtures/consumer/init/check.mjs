@@ -117,6 +117,17 @@ async function verifyCommonJs() {
     await verifyTool(app, tool, [join(root, 'node_modules', bins[tool]), ...commands[tool](file)], file);
   }
 
+  // CommonJS without module.exports, and ES syntax that Vite would take here too.
+  const finished = await readFile(join(app, 'webpack.config.js'), 'utf8');
+  const syntax = async text => {
+    await writeFile(join(app, 'webpack.config.js'), text);
+    return /require\(/.test(init(app).steps.find(({ tool }) => tool === 'Webpack').code);
+  };
+  assert.equal(await syntax("// import nothing\nexports.mode = 'production';\n"), true);
+  assert.equal(await syntax("const load = () => import('x');\nexports.load = load;\n"), true);
+  assert.equal(await syntax('export default {};\n'), false);
+  await writeFile(join(app, 'webpack.config.js'), finished);
+
   // Jest's config in package.json.
   await writeFile(join(app, 'package.json'), JSON.stringify({ ...pkg, dependencies: { jest: '*', '@swc/jest': '*' }, jest: {} }));
   const [jest] = init(app).steps;
@@ -174,6 +185,15 @@ async function verifyRunners() {
     assert.match(output, /ok {4}turborepo inputs/);
     assert.deepEqual(init(app).steps, []);
   }
+  // At the workspace's root, they are for the defaults of the projects below.
+  const shared = join(esbuildRoot, 'shared');
+  const [atRootNx, atRootTurbo] = init(shared).steps.filter(({ tool }) => tool === 'Nx' || tool === 'Turborepo');
+  await writeFile(join(shared, 'nx.json'), `{ "targetDefaults": { "build": { ${atRootNx.code} } } }`);
+  await writeFile(join(shared, 'turbo.json'), `{ "tasks": { "build": { ${atRootTurbo.code} } } }`);
+  await writeFile(join(shared, 'apps/shop/project.json'), '{ "name": "shop", "targets": { "build": { "command": "x", "cache": true } } }');
+  const fromRoot = cli(join(shared, 'apps/shop'), ['doctor', '--target', 'qa']).stdout;
+  for (const check of ['nx inputs', 'turborepo inputs']) assert.match(fromRoot, new RegExp(`ok {4}${check}`), fromRoot);
+
   // An Nx workspace inside a Turborepo one: each has its own root.
   const nested = join(esbuildRoot, 'nested');
   const inner = join(nested, 'inner');
