@@ -95,20 +95,18 @@ function excerpt(source, node) {
 const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
 
 /**
- * The static imports of the compile-time module in a component's script, and where its code
- * ends: before a `//` comment on its last line. A script that doesn't parse fails later.
+ * The static imports in a component's script, `own` for the compile-time module's, and where its code
+ * ends: before a comment at its very end. A script that doesn't parse fails later.
  */
 function readScript(script, filename) {
   const all = { imports: [], code: script.length };
-  const lastLine = script.slice(Math.max(...['\n', '\r', '\u2028', '\u2029'].map(character => script.lastIndexOf(character))) + 1);
-  if (!mentionsSpecifier(script) && !lastLine.includes('//')) return all;
   try {
     const ast = parseModule(script, filename);
     const comment = ast.comments.at(-1);
-    if (comment?.type === 'CommentLine' && comment.end === script.length) all.code = comment.start;
+    if (comment?.end === script.length) all.code = comment.start;
     all.imports = ast.program.body
-      .filter(node => node.type === 'ImportDeclaration' && isSpecifierLiteral(node.source))
-      .map(({ start, end, specifiers }) => ({ start, end, names: specifiers.map(({ local }) => local.name) }));
+      .filter(node => node.type === 'ImportDeclaration')
+      .map(({ start, end, source, specifiers }) => ({ start, end, own: isSpecifierLiteral(source), names: specifiers.map(({ local }) => local.name) }));
   } catch {
     // Reported when the whole component is parsed.
   }

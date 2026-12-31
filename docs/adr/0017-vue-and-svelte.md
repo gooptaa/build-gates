@@ -26,9 +26,7 @@ tested in a Vue template, ships both sides.
   blocks, tags, attributes and braces. A dependency on `vue/compiler-sfc` or
   `svelte/compiler` would tie Build Gates to their versions.
 - **When in doubt, fail.** An expression that doesn't parse, a name that the template
-  declares, and a template in another language that names the import are errors. An
-  expression that the scanner misses keeps its call, and the import is gone, so the page
-  throws in every environment. It can't run the other side's code.
+  declares, and a template in another language that names the import are errors.
 - **What isn't read is rejected.** The scanner isn't the framework's parser. If it missed a
   call, the import would go and the call would stay, and fail when the page runs. So a call
   with a quoted argument that isn't in a script, an expression, a comment or `v-pre` is

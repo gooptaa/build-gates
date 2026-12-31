@@ -138,6 +138,10 @@ describe('env() in Vue and Svelte components (#151)', () => {
     const script = `<script setup>${IMPORT} // it's`;
     assert.equal(compile(`${script}</script><template>{{ env('qa') }}</template>`, 'A.vue').code, "<script setup>; // it's</script><template>{{ true }}</template>");
     assert.equal(compile(`<script>${IMPORT} // it's</script>{env('qa')}`, 'A.svelte').code, "<script>; // it's</script>{true}");
+    const later = `<script>// it's</script><script setup>${IMPORT}\n// it's\nconst a = env('qa');</script><template>{{ env('qa') }}</template>`;
+    assert.equal(compile(later, 'A.vue').code, later.replace(IMPORT, ';').replaceAll("env('qa')", 'true'));
+    const both = `<script>import { ref } from 'vue';\n${IMPORT}\nexport default {};</script><script setup>import { ref } from 'vue';\n${IMPORT}\nref(env('qa'));</script>`;
+    assert.equal(compile(both, 'A.vue').code, both.replaceAll(IMPORT, ';').replace("env('qa')", 'true'));
     const css = `<style>/* v-bind("env('old')") */ // v-bind("env('old')")\na { b: v-bind("env('qa')") }</style>`;
     assert.ok(compile(`${vue('')}${css}`, 'A.vue').code.endsWith(css.replace("env('qa')", 'true')));
   });
@@ -146,6 +150,10 @@ describe('env() in Vue and Svelte components (#151)', () => {
     for (const [wrap, text] of [[svelte, '<p use:env />'], [svelte, '<p transition:env|local={{}} />'], [svelte, '<p in:env />'], [svelte, '<env.x />'], [vue, '<env />']]) {
       fails(wrap(text), wrap === vue ? 'A.vue' : 'A.svelte', 'BG103');
     }
+  });
+
+  test('a script that does not parse is an error', () => {
+    fails(vue('<p />', `${IMPORT}\nconst = 1;`), 'A.vue', 'BG104', 3);
   });
 
   test('a call outside of what is read as code is an error, not a missed call', () => {
