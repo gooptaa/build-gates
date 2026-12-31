@@ -183,6 +183,12 @@ const limits = {
   'a caller was to write it, and so did something else': ({ steps, wrong }) =>
     steps.some(({ context, names }) => context !== undefined && names.includes(wrong.name)) &&
     steps.flatMap(({ builds, names }) => (builds ? builds.flatMap(build => build.names) : names)).filter(name => name === wrong.name).length > 1,
+  // The manifest can be the caller's or the other process's: they are the same
+  // text. If it is the caller's, written late, the older record is still right,
+  // and a build without it could take the file for another target's.
+  'another process wrote the manifest that a caller was to write': ({ steps, wrong }) =>
+    wrong.content === 'plain' && steps.some((caller, index) => caller.context !== undefined && steps.slice(index + 1).some(step =>
+      step.process !== caller.process && step.target === caller.target && !step.gated && step.names?.includes(wrong.name))),
   'a tool without Build Gates replaced it': ({ steps, wrong }) =>
     wrong.content === 'plain' && steps.some(({ kind, names }) => kind === 'other tool writes' && names.includes(wrong.name)),
 };
@@ -207,12 +213,12 @@ function explore(name, { known = [], ...profile }) {
 
 describe('the manifest over sequences of builds (#167)', () => {
   const host = ['build', 'build', 'clean build', 'failed build', 'other tool deletes'];
-  const [overlap, caller, tool] = Object.keys(limits);
+  const [overlap, caller, same, tool] = Object.keys(limits);
   const callers = [...host, 'caller build', 'caller build', 'unwritten caller build'];
   explore('hosts in one process', { use: host, processes: 1 });
   explore('hosts in two processes', { use: host, processes: 2 });
   explore('hosts and builds that overlap', { use: [...host, 'overlapping builds'], processes: 1, known: [overlap] });
   explore('callers in one process', { use: callers, processes: 1, known: [caller] });
-  explore('callers in two processes', { use: callers, processes: 2, known: [caller] });
-  explore('everything', { use: Object.keys(kinds), processes: 2, known: [overlap, caller, tool] });
+  explore('callers in two processes', { use: callers, processes: 2, known: [caller, same] });
+  explore('everything', { use: Object.keys(kinds), processes: 2, known: [overlap, caller, same, tool] });
 });

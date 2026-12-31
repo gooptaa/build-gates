@@ -129,3 +129,16 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # The mutation testing tool (issue #167).
+  - package-ecosystem: npm
+    directory: /scripts/mutation
+    schedule:
+      interval: weekly
+      day: monday
+    versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 3
+    groups:
+      mutation:
+        patterns: ['*']

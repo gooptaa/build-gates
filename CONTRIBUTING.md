@@ -57,6 +57,13 @@ from `fixtures/consumer/optimizer/removal.json`: when a bundler change makes
 the check fail, review the difference, then run
 `npm run test:optimizer -- --update` with the host set that changed
 (`BUILD_GATES_HOSTS=oldest` for the oldest, after installing it).
+`npm run test:mutation` isn't part of `npm test`. It [changes the core's code one
+place at a time](scripts/mutation/run.mjs) and fails when more of those changes than
+before go unnoticed by the core's tests. It runs
+[weekly](.github/workflows/mutation.yml) and takes several minutes. Run it for the
+file you changed, such as `npm run test:mutation -- outputs.js`, when you change what
+the core decides.
+
 `npm run test:release` runs the release workflow's packing and version
 checks, and syntax-checks every workflow's shell scripts, which otherwise
 run only when a version tag is pushed.

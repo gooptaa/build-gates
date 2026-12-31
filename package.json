@@ -13,6 +13,7 @@
     "hosts:install": "node scripts/install-hosts.mjs",
     "test": "node scripts/check-hosts.mjs && npm run build && npm run test:release && npm run test:core && npm run test:consumer && npm run test:webpack && npm run test:rspack && npm run test:federation && npm run test:rollup && npm run test:rollup5 && npm run test:previous && npm run test:vite && npm run test:esbuild && npm run test:contract && npm run test:vitest && npm run test:jest && npm run test:cli && npm run test:init && npm run test:typescript7 && npm run test:missing && npm run test:recipes && npm run test:performance && npm run test:tools && npm run test:next && npm run test:components && npm run test:optimizer && npm run test:eslint && npm run test:pnpm && npm run test:yarn-pnp && npm run test:bun && npm run test:nx && npm run test:turborepo && npm run test:groups",
     "test:core": "node --test \"packages/core/test/*.test.js\"",
+    "test:mutation": "node scripts/mutation/run.mjs",
     "test:consumer": "node fixtures/consumer/rfc-001/check.mjs",
     "test:webpack": "node fixtures/consumer/webpack/check.mjs",
     "test:rspack": "node fixtures/consumer/rspack/check.mjs",

@@ -1,0 +1,9 @@
+{
+  "name": "build-gates-mutation-tests",
+  "private": true,
+  "description": "The mutation testing tool that scripts/mutation/run.mjs installs. It stays out of the workspace, which doesn't need it. Dependabot updates this file.",
+  "devDependencies": {
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/tap-runner": "10.2.0"
+  }
+}

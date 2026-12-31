@@ -463,6 +463,17 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(readOutputs(file), ['fourth.mjs', 'kept.mjs', 'second.mjs', 'third.mjs']);
   });
 
+  test('another process that built for another target at the same time does not hide what it left alone (#167)', () => {
+    const file = newManifest();
+    build(file, E3, ['kept.js', 'replaced.js']);
+    // It read the manifest before this build wrote it, so it lists only its own.
+    elsewhere(file, E0, { stamp: targetStamp(E0), outputs: ['theirs.js'] }, 'theirs.js');
+    writeFileSync(join(dirname(file), 'replaced.js'), 'no gates');
+    build(file, E0, ['next.js']);
+    assert.deepEqual([readOutputs(file), readOthers(file)], [['next.js', 'theirs.js'], [['E3', ['kept.js']]]]);
+    assert.deepEqual(accepts(file, 'kept.js'), [true, false]);
+  });
+
   test('the end of the process repairs manifests that callers wrote over each other', () => {
     const garble = (long, short) => short + long.slice(short.length);
     for (const last of [(long, short) => short, garble]) {
