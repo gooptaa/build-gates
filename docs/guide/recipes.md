@@ -102,7 +102,7 @@ the dev server or a build.
 ## From ordered checks such as "QA and below"
 
 Environments have no order, so a comparison such as `level <= QA` has no direct
-equivalent. Name the set, as a [group](setup.md#groups):
+equivalent. Name the set, as a [group](config.md#groups):
 
 ```js
 // ordered/build-gates.config.js

@@ -36,33 +36,35 @@ the repository to be connected with code review enabled. See the
 
 ## Local checks
 
-Use the Node version in `.nvmrc`. Run `npm ci` followed by `npm test` from
-the repository root. `npm test` copies the core into `build-gates` (`npm run build`), then
-runs the core unit tests (`npm run test:core`), the shared consumer fixture
-(`npm run test:consumer`), and the Webpack, Rspack, Rollup, Vite, and esbuild
-example checks (`npm run test:webpack`, `npm run test:rspack`,
-`npm run test:rollup`, `npm run test:vite`, `npm run test:esbuild`), the contract checks (`npm run test:contract`),
-which run every build profile through the same cases, and the test runner
-checks (`npm run test:vitest`, `npm run test:jest`), the CLI check
-(`npm run test:cli`), the TypeScript 7, Rollup 5, and previous
-majors checks (`npm run test:typescript7`, `npm run test:rollup5`,
-`npm run test:previous`),
-the ESLint plugin check (`npm run test:eslint`), the pnpm, Module Federation,
-Nx, and Turborepo checks (`npm run test:pnpm`, `npm run test:federation`,
-`npm run test:nx`, `npm run test:turborepo`), the groups example check
-(`npm run test:groups`), and the optimizer check (`npm run test:optimizer`),
-whose results the [guide](docs/guide/semantics.md#what-the-supported-bundlers-do)
-reports: update both together. The removal table in that guide is generated
-from `fixtures/consumer/optimizer/removal.json`: when a bundler change makes
-the check fail, review the difference, then run
-`npm run test:optimizer -- --update` with the host set that changed
-(`BUILD_GATES_HOSTS=oldest` for the oldest, after installing it).
-`npm run test:mutation` isn't part of `npm test`. It [changes the core's code one
-place at a time](scripts/mutation/run.mjs) and fails when more of those changes than
-before go unnoticed by the core's tests. It runs
-[weekly](.github/workflows/mutation.yml) and takes several minutes. Run it for the
-file you changed, such as `npm run test:mutation -- outputs.js`, when you change what
-the core decides.
+Use the Node version in `.nvmrc`. Run `npm ci`, then `npm test` from the repository root.
+It copies the core into `build-gates` (`npm run build`) and runs every check here but
+`docs`, `audit`, `browser` and `mutation`. Each also runs on its own:
+
+| Check | Command, after `npm run test:` |
+| --- | --- |
+| The core's unit tests | `core` |
+| Each build tool, with and without the plugin | `consumer`, `webpack`, `rspack`, `rollup`, `vite`, `esbuild`, `next`, `tools` |
+| Every build profile through the same cases | `contract` |
+| Test runners | `vitest`, `jest` |
+| Vue and Svelte | `components` |
+| Other majors | `rollup5`, `previous`, `typescript7` |
+| Package managers and monorepos | `pnpm`, `yarn-pnp`, `bun`, `nx`, `turborepo`, `federation` |
+| Commands and the ESLint plugin | `cli`, `init`, `eslint` |
+| What the docs say | `docs`, `readme`, `recipes`, `groups`, `missing`, `optimizer`, `performance` |
+| Packing, versions and workflow scripts | `release` |
+| Vulnerable dependencies. Needs the network | `audit` |
+| Built pages in Chromium. Needs `npx playwright install --only-shell chromium` | `browser` |
+| Tests of the tests. Takes several minutes | `mutation` |
+
+- **`optimizer`** compares what each bundler removes with
+  `fixtures/consumer/optimizer/removal.json`, which the
+  [guide's table](docs/guide/semantics.md#how-gated-code-is-written) is generated from. When
+  a bundler changes it, review the difference, then run
+  `npm run test:optimizer -- --update` with the host set that changed.
+- **`mutation`** [changes the core's code one place at a time](scripts/mutation/run.mjs) and
+  fails when more of those changes than before go unnoticed. It runs
+  [weekly](.github/workflows/mutation.yml). Run it for the file you changed, such as
+  `npm run test:mutation -- outputs.js`, when you change what the core decides.
 
 `npm run test:release` runs the release workflow's packing and version
 checks, and syntax-checks every workflow's shell scripts, which otherwise
@@ -141,8 +143,9 @@ When it fails, in order of preference:
 1. Update the dependency, or the lockfile (`npm audit fix`).
 2. If the package that depends on it cannot reach a fixed version, force one
    with `overrides` in the root `package.json`, and run the whole suite. The
-   current overrides lift Jest 30's `glob` and `minimatch` to fixed
-   majors; remove them once Jest allows those versions.
+   current overrides lift Jest 30's `glob` and `minimatch`, and Nx's
+   `@isaacs/nonrecursive-glob-match`, to fixed versions; remove each once the
+   package allows them.
 3. If no fixed version exists, accept the advisory in
    `scripts/audit-allowlist.json` as `{ "advisory": "GHSA-…", "reason": "…" }`,
    explaining why it does not affect Build Gates or its users. An entry that

@@ -24,7 +24,7 @@ if (env('E3')) startNewCheckout();
   is true in a DEV or a QA build, the same as `env('DEV') || env('QA')`.
   Environments have no order, so there is no "QA and below": list each one.
   Naming one twice fails with `BG101`.
-- A name can also be one of the config's [groups](setup.md#groups), which
+- A name can also be one of the config's [groups](config.md#groups), which
   stands for its environments: with `E3: ['E3-A', 'E3-B']`, `env('E3')` is
   `env('E3-A', 'E3-B')`. A group and one of its own environments can be named
   together, as in `env('E3', 'E3-A')`.
@@ -212,7 +212,7 @@ differently.
 TypeScript checks your source before Build Gates runs, so code behind
 `env('E3')` must type-check in an E2 build too, and modules used only by E3 are
 still part of the TypeScript program. `env()` takes one or more strings and
-returns a `boolean`; [register your config](setup.md#check-names-while-you-type)
+returns a `boolean`; [register your config](typescript.md#check-names-while-you-type)
 to accept only its names. Resolve `build-gates/compile-time` with
 `moduleResolution` set to `bundler`, `node16`, or `nodenext`;
 `build-gates doctor` checks this.

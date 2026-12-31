@@ -1,4 +1,4 @@
-// Next.js with --webpack (issue #152), with the config in docs/guide/setup.md:
+// Next.js with --webpack (issue #152), with the config in docs/guide/nextjs.md:
 // env() in each place that Next.js runs code, for two environments, built and
 // served. Next.js also keeps data in its cache, which a build for another
 // environment can reuse, so the config gives each one a directory of its own.
@@ -16,7 +16,7 @@ const root = await createRoot('next');
 const env = { ...cleanEnv(), NO_COLOR: '1', NEXT_TELEMETRY_DISABLED: '1' };
 const run = runIn(root, env);
 const { devDependencies: versions } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
-const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/setup.md', import.meta.url)), 'utf8');
+const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/nextjs.md', import.meta.url)), 'utf8');
 const [, config] = /^```js\n(\/\/ next\.config\.mjs\n[\s\S]*?)^```$/m.exec(guide);
 const next = join(root, 'node_modules/next/dist/bin/next');
 

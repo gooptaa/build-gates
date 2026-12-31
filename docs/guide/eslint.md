@@ -83,7 +83,7 @@ if (env('DEV', 'QA')) {
 
 A gate that names every configured environment is always true anywhere.
 
-Both rules read a [group](setup.md#groups) as its environments: with
+Both rules read a [group](config.md#groups) as its environments: with
 `E3: ['E3-A', 'E3-B']`, `env('DEV')` inside `if (env('E3'))` is always false,
 and `env('E3-A', 'E3-B')` there is always true.
 

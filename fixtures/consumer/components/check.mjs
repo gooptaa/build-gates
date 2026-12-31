@@ -12,10 +12,9 @@ import { cleanEnv, createRoot, prepareConsumer, removeRoot, resolutionError, run
 const root = await createRoot('components');
 const run = runIn(root, { ...cleanEnv(), NO_COLOR: '1' });
 const { devDependencies: versions } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
-const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/setup.md', import.meta.url)), 'utf8');
-const section = guide.slice(guide.indexOf('## Vue, Svelte'), guide.indexOf('## TypeScript'));
+const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/components.md', import.meta.url)), 'utf8');
 /** The page's code, each block by the path in its first line. */
-const shown = Object.fromEntries([...section.matchAll(/^```\w+\n(?:\/\/|<!--) (\S+?)(?: -->)?\n([\s\S]*?)^```$/gm)].map(([, path, code]) => [path, code]));
+const shown = Object.fromEntries([...guide.matchAll(/^```\w+\n(?:\/\/|<!--) (\S+?)(?: -->)?\n([\s\S]*?)^```$/gm)].map(([, path, code]) => [path, code]));
 
 const gates = "import { env } from 'build-gates/compile-time';\n";
 const vueEntry = component => `import { createApp } from 'vue';\nimport App from '${component}';\ncreateApp(App).mount('#app');\n`;

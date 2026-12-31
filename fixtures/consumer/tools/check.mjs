@@ -1,5 +1,5 @@
 // Build tools that run a supported bundler (issue #154): Rsbuild, Rslib, tsdown,
-// tsup and Rolldown, with the configs in docs/guide/setup.md. Each has to
+// tsup and Rolldown, with the configs in docs/guide/more-bundlers.md. Each has to
 // build both environments, and fail without the plugin. The library tools leave
 // a dependency's imports in their output, so this also checks when they do.
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { cleanEnv, createRoot, prepareConsumer, removeRoot, resolutionError, run
 const root = await createRoot('tools');
 const run = runIn(root, { ...cleanEnv(), NO_COLOR: '1' });
 const { devDependencies: versions } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
-const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/setup.md', import.meta.url)), 'utf8');
+const guide = await readFile(fileURLToPath(new URL('../../../docs/guide/more-bundlers.md', import.meta.url)), 'utf8');
 const pluginLine = /^.*(?:BuildGatesPlugin|buildGates)\b.*\n/gm;
 
 /** `external` is what makes a library tool bundle a dependency, as the guide says. */
@@ -62,7 +62,7 @@ try {
 
   for (const [name, { config: file, formats = 1, bundled, all }] of Object.entries(tools)) {
     const config = shown[file];
-    assert.ok(config, `docs/guide/setup.md shows no ${file}`);
+    assert.ok(config, `docs/guide/more-bundlers.md shows no ${file}`);
     const without = config.replace(pluginLine, '').replace(/^ {2}tools: \{[\s\S]*?^ {2}\},\n/m, '');
     assert.ok(!/build-?gates/i.test(without.replace('build-gates/compile-time', '')) && without !== config, without);
 

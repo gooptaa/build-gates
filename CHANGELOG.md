@@ -9,9 +9,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The setup guide is now a short page with [one page for each tool](docs/guide/setup.md)
+  (#204), and there are [instructions for coding agents](docs/guide/agents.md) to paste
+  into a project (#206).
 - New command: `build-gates retire <name>` takes a finished environment or group out of the
   code. It prints the change, and makes it with `--write`. See
-  [setup](docs/guide/setup.md#retire-a-gate) (#148).
+  [setup](docs/guide/cli.md#retire-a-gate) (#148).
 - ESLint: `build-gates/no-indirect-gate` also reports `env()` as the condition of a `while`
   or `for`. esbuild and Rollup keep the body of a loop that never runs (#201).
 - When a watcher and another process built for different targets into one directory at the
@@ -21,12 +24,12 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
   template expressions such as `v-if="env('qa')"` and `{#if env('qa')}`, and in a Vue
   style's `v-bind()`. `validate` and `list` read them too. The guide lists the forms that
   still ship both sides: Vue's `v-show`, and a boolean imported into a Vue template. See
-  [setup](docs/guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+  [setup](docs/guide/components.md) (#151).
 - Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
-  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)
+  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/nextjs.md)
   (#152).
 - Tested and documented: Rsbuild, Rslib, Rolldown, tsdown and tsup. See
-  [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154).
+  [setup](docs/guide/more-bundlers.md) (#154).
 - ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
   passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
   environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).

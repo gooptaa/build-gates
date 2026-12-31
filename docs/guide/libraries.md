@@ -36,7 +36,7 @@ Removing or renaming one breaks every library that still uses it.
 - **Leave the `env()` calls in.** Publish the source, or output from a compiler
   that keeps the `build-gates/compile-time` import, such as `tsc`. Don't add a Build
   Gates plugin to the library's build: that fixes its code to one target
-  ([compile libraries in the app](setup.md#monorepos-and-task-runner-caches)).
+  ([compile libraries in the app](monorepos.md)).
   If you bundle the library, mark `build-gates/compile-time` external.
 - **Publish `.js`, or a syntax the apps already compile in `node_modules`.** Build
   Gates replaces the calls and leaves TypeScript and JSX to the next tool.
