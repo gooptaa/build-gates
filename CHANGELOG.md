@@ -9,6 +9,20 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
+  passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
+  environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).
+- `build-gates list` shows each `env()` call and the environments where it is true, with
+  `--target`, `--name` and `--format json` (#148).
+- New command: `build-gates init` writes the config and prints the code to add for each
+  of your tools. See [setup](docs/guide/setup.md#start-with-init) (#147).
+- With Rspack, or Webpack in watch mode, a build that ran while a library's
+  `build-gates.json` was missing or half written could keep the library's code for
+  another target from the cache. It now fails with `BG302`.
+- Build Gates adds about half as much time to a build with most bundlers. It no longer parses a
+  module twice, compiles a module without working out scopes when nothing else in it
+  is named `env`, and with esbuild compiles only the edited module in a rebuild. See
+  [what it costs](docs/guide/performance.md) (#159).
 - A file that is written twice within one step of the clock, 16 ms on Windows, is no
   longer taken for unchanged when it keeps its size. A manifest could then name the
   wrong target for it.

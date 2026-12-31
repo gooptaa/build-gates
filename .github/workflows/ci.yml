@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the one before.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # The supported versions: the oldest and newest release of each Node line,
   # with the newest hosts, and the oldest hosts on the oldest and newest Node.
@@ -71,9 +76,9 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - release core consumer cli docs eslint groups recipes optimizer typescript7 previous
+          - release core consumer cli init docs eslint groups recipes optimizer typescript7 previous
           - webpack rspack federation contract pnpm yarn-pnp
-          - rollup rollup5 vite esbuild vitest jest bun nx turborepo
+          - rollup rollup5 performance vite esbuild vitest jest bun nx turborepo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -35,6 +35,18 @@ are hosts in the version matrix (ADR 0010).
   `!`, `&&`, and `||` as either, so it reports only what it can prove. Code no
   target reaches is reported at its outermost gate only.
 
+- `no-indirect-gate` (issue #168) reports an `env()` call whose value isn't used
+  by a condition in the same expression: a default parameter, a property, an
+  exported boolean, a `switch`. The removal cases show that bundlers can keep the
+  gated code for these, and remove it for a direct condition. It is off by
+  default: the value of a gate can be passed on with nothing at stake, as in
+  `describe.runIf(env('PROD'))`.
+
+  Issue #168 proposed searching the output for text from the branches that a
+  target removes. That would find little: every bundler removes the branches of
+  direct conditions once it minifies, and in the forms that stay, the compiler
+  can't tell which code depends on the value.
+
 The recommended config makes `valid-gates` and `no-unreachable-gate` errors and
 `no-redundant-gate` a warning: a redundant gate is harmless, an unreachable one
 is code that never ships.

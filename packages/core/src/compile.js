@@ -170,6 +170,63 @@ function walkModule(ast, visitor, filename) {
 /** Node properties that hold no child nodes, or only comments. */
 const leafKeys = new Set(['loc', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'comments', 'tokens']);
 
+/** Add a node's child nodes to `stack`. */
+function pushChildren(node, stack) {
+  for (const key in node) {
+    if (leafKeys.has(key)) continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const item of value) if (typeof item?.type === 'string') stack.push(item);
+    } else if (typeof value?.type === 'string') {
+      stack.push(value);
+    }
+  }
+}
+
+/**
+ * The calls of the imported names, by name, when a plain walk is enough to know
+ * them (issue #159): every identifier with one of the names is the callee of a
+ * call, and nothing but `skip`, the static imports and type-only re-exports,
+ * refers to the module. Declaring another binding, or any other use of a name,
+ * takes an identifier that is not a callee, so then there is neither. Otherwise
+ * undefined, and the scopes that a Babel traversal builds have to tell.
+ */
+function directCalls(ast, names, skip) {
+  const calls = new Map([...names].map(name => [name, []]));
+  const callees = new Set();
+  const stack = ast.program.body.filter(node => !skip.has(node));
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (refersToModule(node)) return undefined;
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && names.has(node.callee.name)) {
+      calls.get(node.callee.name).push(node);
+      callees.add(node.callee);
+    } else if ((node.type === 'Identifier' || node.type === 'JSXIdentifier') && names.has(node.name) && !callees.has(node)) {
+      return undefined;
+    }
+    pushChildren(node, stack);
+  }
+  return calls;
+}
+
+/** Whether a node is an import, a re-export, or a call that names the module, whatever `require` is there. */
+function refersToModule(node) {
+  switch (node.type) {
+    case 'ImportDeclaration':
+    case 'ExportNamedDeclaration':
+    case 'ExportAllDeclaration':
+    case 'ImportExpression':
+      return isSpecifierLiteral(node.source);
+    case 'CallExpression':
+      return (node.callee.type === 'Import' || (node.callee.type === 'Identifier' && node.callee.name === 'require'))
+        && isSpecifierLiteral(node.arguments[0]);
+    case 'TSExternalModuleReference':
+      return isSpecifierLiteral(node.expression);
+    default:
+      return false;
+  }
+}
+
 /**
  * Whether any node could refer to the compile-time module: the specifier as
  * the source of an import or export, the argument of an import(), require()
@@ -182,33 +239,8 @@ function mayReference(ast) {
   const stack = [ast.program];
   while (stack.length > 0) {
     const node = stack.pop();
-    switch (node.type) {
-      case 'ImportDeclaration':
-      case 'ExportNamedDeclaration':
-      case 'ExportAllDeclaration':
-      case 'ImportExpression':
-        if (isSpecifierLiteral(node.source)) return true;
-        break;
-      case 'CallExpression':
-        if ((node.callee.type === 'Import' || (node.callee.type === 'Identifier' && node.callee.name === 'require'))
-          && isSpecifierLiteral(node.arguments[0])) {
-          return true;
-        }
-        break;
-      case 'TSExternalModuleReference':
-        if (isSpecifierLiteral(node.expression)) return true;
-        break;
-      default:
-    }
-    for (const key in node) {
-      if (leafKeys.has(key)) continue;
-      const value = node[key];
-      if (Array.isArray(value)) {
-        for (const item of value) if (typeof item?.type === 'string') stack.push(item);
-      } else if (typeof value?.type === 'string') {
-        stack.push(value);
-      }
-    }
+    if (refersToModule(node)) return true;
+    pushChildren(node, stack);
   }
   return false;
 }
@@ -325,11 +357,13 @@ export function referencesCompileTime(source, filename, { runtimeOnly = false } 
  *   resolution: { config: { environments: readonly string[] }, target: string },
  *   sourceMap?: boolean,
  *   stamp?: string,
+ *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }) => void,
  * }} options `resolution` is the result of `resolveBuildGates`. `stamp`, from
- *   `targetStamp`, is appended as a legal comment (ADR 0016).
+ *   `targetStamp`, is appended as a legal comment (ADR 0016). `onCall` gets each
+ *   call it replaces, in no particular order, with the environments where it is true.
  * @returns {{ code: string, map: object | null } | null}
  */
-export function transform(source, { filename, resolution, sourceMap = true, stamp }) {
+export function transform(source, { filename, resolution, sourceMap = true, stamp, onCall }) {
   const { config, target } = resolution;
   const { environments } = config;
   if (!environments.includes(target)) {
@@ -404,12 +438,53 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
     marker = ';';
   }
 
+  /** Replace a direct call, or report what is wrong with its arguments. */
+  const compileCall = (name, call) => {
+    // env('A') is true in an A build; env('A', 'B') in an A or a B build.
+    // A group stands for its environments (ADR 0013).
+    const args = call.arguments;
+    const literal = argument => argument.type === 'StringLiteral'
+      || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
+    if (args.length === 0 || !args.every(literal)) {
+      report(codes.INVALID_ARGUMENT, call,
+        `${name}() takes one or more string literal arguments; found \`${excerpt(source, call)}\`.`);
+      return;
+    }
+    const values = args.map(argument =>
+      (argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked));
+    const repeated = values.find((value, index) => values.indexOf(value) !== index);
+    if (repeated !== undefined) {
+      report(codes.INVALID_ARGUMENT, call,
+        `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call)}\`.`);
+      return;
+    }
+    const expanded = values.map(value => environmentsOf(config, value));
+    const unknown = args.filter((_, index) => expanded[index] === undefined);
+    for (const argument of unknown) {
+      const value = values[args.indexOf(argument)];
+      report(codes.UNKNOWN_ENVIRONMENT, argument, `${quoteName(value)} is not a configured ${
+        config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
+    }
+    if (unknown.length > 0) return;
+    onCall?.({ names: values, line: call.loc.start.line, column: call.loc.start.column + 1,
+      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) });
+    const value = expanded.some(names => names.includes(target));
+    edits.overwrite(call.start, call.end, replacement(source, call, value));
+  };
+
+  // Most modules only call the names. Building scopes takes longer than all
+  // the rest, so do that only when something else could be meant (issue #159).
+  const simple = directCalls(ast, locals, removed);
+  for (const [name, calls] of simple ?? []) {
+    for (const call of calls) compileCall(name, call);
+  }
+
   // One traversal finds every reference to each imported name, and the
   // other references to the module: a traversal per name made aliases cost
   // quadratically (issue #72).
   const others = [];
   const bindings = new Map();
-  walkModule(ast, {
+  const visitor = {
     ...otherReferenceVisitor(others),
     Program(program) {
       for (const name of locals) {
@@ -423,7 +498,8 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
       const entry = bindings.get(path.node.name);
       if (entry && path.scope.getBinding(path.node.name) === entry.binding) entry.references.add(path);
     },
-  }, filename);
+  };
+  if (!simple) walkModule(ast, visitor, filename);
   for (const { node, use, typeOnly } of others) {
     if (typeOnly) continue;
     report(codes.UNSUPPORTED_USE, node,
@@ -441,34 +517,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
           `${name} can only be called directly, as ${name}('NAME'); found \`${excerpt(source, reference.parent)}\`.`);
         continue;
       }
-      // env('A') is true in an A build; env('A', 'B') in an A or a B build.
-      // A group stands for its environments (ADR 0013).
-      const args = call.node.arguments;
-      const literal = argument => argument.type === 'StringLiteral'
-        || (argument.type === 'TemplateLiteral' && argument.expressions.length === 0);
-      if (args.length === 0 || !args.every(literal)) {
-        report(codes.INVALID_ARGUMENT, call.node,
-          `${name}() takes one or more string literal arguments; found \`${excerpt(source, call.node)}\`.`);
-        continue;
-      }
-      const values = args.map(argument =>
-        (argument.type === 'StringLiteral' ? argument.value : argument.quasis[0].value.cooked));
-      const repeated = values.find((value, index) => values.indexOf(value) !== index);
-      if (repeated !== undefined) {
-        report(codes.INVALID_ARGUMENT, call.node,
-          `${name}() names ${JSON.stringify(repeated)} more than once; found \`${excerpt(source, call.node)}\`.`);
-        continue;
-      }
-      const expanded = values.map(value => environmentsOf(config, value));
-      const unknown = args.filter((_, index) => expanded[index] === undefined);
-      for (const argument of unknown) {
-        const value = values[args.indexOf(argument)];
-        report(codes.UNKNOWN_ENVIRONMENT, argument, `${quoteName(value)} is not a configured ${
-          config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
-      }
-      if (unknown.length > 0) continue;
-      const value = expanded.some(names => names.includes(target));
-      edits.overwrite(call.node.start, call.node.end, replacement(source, call.node, value));
+      compileCall(name, call.node);
     }
   }
 
@@ -485,7 +534,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   return {
     code,
     map: sourceMap
-      ? JSON.parse(edits.generateMap({ source: filename, includeContent: true, hires: true }).toString())
+      ? JSON.parse(edits.generateMap({ source: filename, includeContent: true, hires: 'boundary' }).toString())
       : null,
   };
 }

@@ -44,6 +44,7 @@
     "eslint.d.ts",
     "esbuild.js",
     "esbuild.d.ts",
+    "init.js",
     "jest.js",
     "jest.d.ts",
     "plugin-core.js",

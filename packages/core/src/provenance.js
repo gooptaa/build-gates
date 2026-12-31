@@ -27,8 +27,12 @@ export function targetStamp({ target, configDigest }) {
 /** The legal comment the compiler appends to a module it compiled. */
 export const stampComment = stamp => `/*! build-gates ${stamp} */`;
 
+/** Whether code could hold a stamp: without its text, there is nothing to check in it. */
+export const mentionsStamp = code => code.includes('/*! build-gates bg1:');
+
 const commentText = /^! build-gates (bg1:[0-9a-f]{16}) $/;
 const onItsOwnLine = /^[ \t]*\/\*! build-gates (bg1:[0-9a-f]{16}) \*\/[ \t]*$/gm;
+const anywhere = /\/\*! build-gates (bg1:[0-9a-f]{16}) \*\//g;
 const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
 
 /**
@@ -39,7 +43,7 @@ const parseVariants = [['jsx'], ['typescript'], ['typescript', 'jsx']];
  * the compiler writes it.
  */
 export function stampsIn(code) {
-  if (typeof code !== 'string' || !code.includes('/*! build-gates bg1:')) return [];
+  if (typeof code !== 'string' || !mentionsStamp(code)) return [];
   for (const plugins of parseVariants) {
     let ast;
     try {
@@ -143,9 +147,12 @@ export function createProvenanceCheck(resolution) {
   /**
    * @param {string} file the module's absolute path
    * @param {string} code its source as the host loaded it
+   * @param {{ compiled?: boolean }} [module] whether this build compiled it.
+   *   Then no stamp but its own in the text, a string included, means that no
+   *   comment has another, without parsing the code again (issue #159).
    * @returns {undefined | 'own' | BuildGatesError}
    */
-  function check(file, code) {
+  function check(file, code, { compiled = false } = {}) {
     // The manifest first: it records the target and the config in clear, so
     // the error can say which differs. A comment holds only the digest.
     const record = fromManifest(file);
@@ -156,6 +163,7 @@ export function createProvenanceCheck(resolution) {
         : `for ${quoteName(target)} under another config (${configDigest}, not ${resolution.configDigest})`;
       return mismatch(file, `${detail}, as ${record.file} records`);
     }
+    if (compiled && [...code.matchAll(anywhere)].every(([, stamp]) => stamp === own)) return 'own';
     const stamps = stampsIn(code);
     const other = stamps.find(stamp => stamp !== own);
     if (other) return mismatch(file, `for another target or config (its stamp is ${other}, this build's is ${own})`);
@@ -176,15 +184,21 @@ export function createProvenanceCheck(resolution) {
    *   stamp when the module was read, and whether no loader changed its code
    */
   check.outdated = (file, code, { readStamp, unchanged }) => {
+    const recorded = check.recordedStamp(file);
     // One recorded for another target fails the check itself.
-    if (check.recordedStamp(file) !== own) return undefined;
+    if (recorded !== undefined && recorded !== own) return undefined;
+    // Without a record now, as while the library is being compiled again, what
+    // it was when the host read it still holds.
     const outdated = readStamp !== undefined ? readStamp !== own
       // Read before the library had a manifest: compare the code itself.
-      : unchanged && withoutMark(code) !== withoutMark(readText(file));
-    return outdated ? new BuildGatesError(codes.MISMATCHED_OUTPUT,
-      'the build restored this module from its cache, from before the library was compiled again for ' +
-      `${quoteName(resolution.target)}, so its code can be for another target. Delete the build cache, or restart ` +
-      'the watch, and build again.', { file }) : undefined;
+      : recorded !== undefined && unchanged && withoutMark(code) !== withoutMark(readText(file));
+    if (!outdated) return undefined;
+    const since = recorded === undefined
+      ? 'lost the build-gates.json that recorded it for another target or config'
+      : `was compiled again for ${quoteName(resolution.target)}`;
+    return new BuildGatesError(codes.MISMATCHED_OUTPUT,
+      `the build restored this module from its cache, from before the library ${since}, so its code can be for ` +
+      'another target. Delete the build cache, or restart the watch, and build again.', { file });
   };
   return check;
 }

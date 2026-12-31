@@ -6,7 +6,7 @@
  */
 declare const plugin: {
   meta: { name: string; version: string };
-  rules: Record<'valid-gates' | 'no-unreachable-gate' | 'no-redundant-gate', any>;
+  rules: Record<'valid-gates' | 'no-unreachable-gate' | 'no-redundant-gate' | 'no-indirect-gate', any>;
   configs: {
     recommended: {
       name: string;

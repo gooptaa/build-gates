@@ -21,7 +21,7 @@ What the beta covers:
   (ADRs [0004](adr/0004-webpack-adapter.md)–[0007](adr/0007-jest-transformer.md),
   [0014](adr/0014-rspack.md)), and a record of the host behavior each relies
   on ([ADR 0015](adr/0015-host-behavior.md)).
-- The `validate`, `test`, `doctor`, `report`, and `scan` commands
+- The `validate`, `list`, `test`, `doctor`, `report`, and `scan` commands
   ([ADR 0008](adr/0008-cli.md)) and the build manifest
   ([ADR 0009](adr/0009-build-manifest.md)).
 - An optional ESLint plugin ([ADR 0012](adr/0012-eslint-plugin.md)).
