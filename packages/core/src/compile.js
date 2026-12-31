@@ -425,7 +425,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   for (const at of view.missed) {
     const lines = source.slice(0, at).split(/\r\n|[\n\r\u2028\u2029]/);
     problems.push({ code: codes.UNSUPPORTED_USE, file: filename, line: lines.length, column: lines.at(-1).length + 1,
-      message: 'this call is outside of the code that Build Gates reads in a component. If it is text, show it from a string, as in {{ "text" }}.' });
+      message: 'this is outside of the code that Build Gates reads in a component, or uses the import as a component. If it is text, show it from a string, as in {{ "text" }}.' });
   }
   const edits = new MagicString(source, { filename });
 

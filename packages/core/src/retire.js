@@ -63,18 +63,11 @@ function declaredNames(statements) {
 export function retire(source, { filename, resolution, names, value }) {
   /** Each call by its start: a constant, or the arguments it keeps. */
   const calls = new Map();
-  let others = 0;
   transform(source, { filename, resolution, sourceMap: false, onCall: ({ names: named }, call) => {
-    if (!named.some(name => names.has(name))) {
-      others += 1;
-      return;
-    }
+    if (!named.some(name => names.has(name))) return;
     const kept = call.arguments.filter((_, index) => !names.has(named[index]));
     if (value || kept.length === 0) calls.set(call.start, { constant: value });
-    else {
-      others += 1;
-      calls.set(call.start, { kept });
-    }
+    else calls.set(call.start, { kept });
   } });
   if (calls.size === 0) return null;
 
@@ -311,7 +304,10 @@ export function retire(source, { filename, resolution, names, value }) {
 
   const { program } = ast;
   let code = apart(source.slice(0, program.start) + render(program) + source.slice(program.end), mark, filename);
-  if (others === 0) code = withoutImport(code, filename);
+  // Those left can have been in code that went.
+  let calling = false;
+  transform(code, { filename, resolution, sourceMap: false, onCall: () => { calling = true; } });
+  if (!calling) code = withoutImport(code, filename);
   // Nothing is reported for a change that is not JavaScript any more.
   parseSource(code, filename);
   left.sort((a, b) => a.line - b.line || a.column - b.column);
