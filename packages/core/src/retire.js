@@ -295,11 +295,6 @@ export function retire(source, { filename, resolution, names, value }) {
           start = from;
           end += rest[0].length;
         }
-        if (start === child.start && !separate(start, source.slice(end).trimStart())) {
-          pieces.push(source.slice(at, start), ';', edge);
-          at = end;
-          continue;
-        }
       }
       pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : text ?? '', edge);
       at = end;
