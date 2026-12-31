@@ -426,7 +426,7 @@ describe('transform: diagnostics', () => {
     const parseError = diagnostics(`${IMPORT}const = ;`);
     assert.equal(parseError.code, 'BG104');
     assert.equal(parseError.line, 2);
-    assert.equal(diagnostics(`${IMPORT}env('E3');`, { filename: 'a.vue' }).code, 'BG104');
+    assert.equal(diagnostics(`${IMPORT}env('E3');`, { filename: 'a.astro' }).code, 'BG104');
     assert.equal(diagnostics(`${IMPORT}const x = <div />;`, { filename: 'a.ts' }).code, 'BG104');
   });
 });

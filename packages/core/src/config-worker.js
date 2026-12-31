@@ -8,6 +8,9 @@ import * as nodeModule from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 
+/** Named, as the config and Node's own watch mode can send messages here too. */
+const send = result => parentPort.postMessage({ buildGatesConfig: result });
+
 /** Each local file the config resolved, with a hash of its contents or 'missing'. */
 const loaded = new Map();
 
@@ -69,19 +72,19 @@ try {
   const exports = nodeModule.createRequire(import.meta.url)(workerData);
   const isNamespace = exports?.[Symbol.toStringTag] === 'Module';
   if (isNamespace && !Object.hasOwn(exports, 'default')) {
-    parentPort.postMessage({ error: { kind: 'no-default' }, files: files() });
+    send({ error: { kind: 'no-default' }, files: files() });
   } else {
     try {
-      parentPort.postMessage({ value: isNamespace ? exports.default : exports, files: files() });
+      send({ value: isNamespace ? exports.default : exports, files: files() });
     } catch (cause) {
       // A value with functions or other uncloneable parts.
-      parentPort.postMessage({
+      send({
         error: { kind: 'uncloneable', message: cause?.message ?? String(cause) }, files: files(),
       });
     }
   }
 } catch (cause) {
-  parentPort.postMessage({
+  send({
     error: { kind: 'load', name: cause?.name, message: cause?.message ?? String(cause), code: cause?.code },
     files: files(),
   });

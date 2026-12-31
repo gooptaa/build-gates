@@ -19,6 +19,43 @@ evidence in [compatibility](docs/compatibility.md) and decisions in an
 - Keep changes scoped to one work package. Update the roadmap when the next
   contributor needs a different starting point.
 
+## Where things are
+
+| Change | Files |
+| --- | --- |
+| What `env()` compiles to, and its errors | `packages/core/src/compile.js`; components in `component-view.js` |
+| Config and target rules | `packages/core/src/config.js`, `target.js` |
+| The manifest and `BG302` | `packages/core/src/outputs.js`, `provenance.js` |
+| A bundler's plugin | `packages/build-gates/webpack.js` (Rspack too), `plugin-core.js` (Rollup and Vite), `vite.js`, `esbuild.js`, `jest.js` |
+| Commands | `packages/build-gates/cli.js`; `retire` in `packages/core/src/retire.js` |
+| Proof that it works for users | `fixtures/consumer/<name>/check.mjs`, run by `npm run test:<name>` |
+| User docs | `docs/guide/`; several checks build the code in them |
+
+## Run less than everything
+
+`npm test` takes several minutes. While you work:
+
+1. `npm run test:core` for the core. It needs no build.
+2. `npm run build` after a change to the core, before any consumer check:
+   `packages/build-gates` uses a built copy of it.
+3. The checks your change affects, such as `npm run test:vite`. To run several at once,
+   pack once: `BUILD_GATES_PACKAGE=$(node scripts/pack-package.mjs <empty directory>)`.
+4. `npm run test:docs` after a change to any Markdown file.
+
+CI runs everything, on Linux, macOS and Windows, with the oldest and newest hosts.
+
+## What tends to go wrong
+
+- A test that passes without the change proves nothing. Take the change out and see it
+  fail.
+- A string or a regular expression is not a parser. Bugs came from matching code in
+  comments, strings and templates. Use the AST that is already there.
+- Watch sessions and parallel builds are where the leaks were. If a change touches the
+  manifest, run `MODEL_RUNS=1000 node packages/core/test/outputs-model.test.js`.
+- Paths have backslashes on Windows, and a file that a watcher reads can't be replaced
+  there for a moment. The helpers in `fixtures/consumer/support.mjs` handle both.
+- Don't run many suites at once: file watchers miss events on a busy machine.
+
 ## Milestone delivery
 
 - Start each milestone on a topic branch from current `origin/main`. Push the

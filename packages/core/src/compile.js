@@ -6,6 +6,7 @@ import MagicString from 'magic-string';
 
 import { environmentsOf } from './config.js';
 import { BuildGatesError, codes, quoteName } from './diagnostics.js';
+import { isCompiledComponent, viewComponent } from './component-view.js';
 import { stampComment } from './provenance.js';
 
 const traverse = traverseModule.default ?? traverseModule;
@@ -93,8 +94,35 @@ function excerpt(source, node) {
 /** `assert {` after a static import's or re-export's module specifier. */
 const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
 
-function parseModule(source, filename) {
-  const variants = parserPlugins[extname(filename).toLowerCase()];
+/**
+ * The static imports in a component's script, `own` for the compile-time module's, and where its code
+ * ends: before a comment at its very end. A script that doesn't parse fails later.
+ */
+function readScript(script, filename) {
+  const all = { imports: [], code: script.length };
+  try {
+    const ast = parseModule(script, filename);
+    const comment = ast.comments.at(-1);
+    if (comment?.end === script.length) all.code = comment.start;
+    all.imports = ast.program.body
+      .filter(node => node.type === 'ImportDeclaration')
+      .map(({ start, end, source, specifiers }) => ({ start, end, own: isSpecifierLiteral(source),
+        bound: specifiers.map(({ type, local, imported, start: from, end: to }) => ({
+          name: local.name, of: JSON.stringify([source.value, type, imported?.name ?? imported?.value]), start: from, end: to,
+        })) }));
+  } catch {
+    // Reported when the whole component is parsed.
+  }
+  return all;
+}
+
+/** What to parse for a file: a component's view as one module, or the source itself. */
+const viewOf = (source, filename) => (isCompiledComponent(filename)
+  ? viewComponent(source, filename, readScript) : { text: source, filename, repeated: [], missed: [] });
+
+/** `kind`: a file name whose extension says how to parse, when the file's own does not. */
+function parseModule(source, filename, kind = filename) {
+  const variants = parserPlugins[extname(kind).toLowerCase()];
   if (!variants) {
     throw new BuildGatesError(codes.PARSE_FAILED,
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
@@ -157,12 +185,21 @@ function tooDeep(filename, cause) {
     + 'Split the deepest expression into named parts.', { file: filename, cause });
 }
 
-/** Run a Babel traversal, naming a stack overflow as too deep a nesting. */
+/**
+ * Run a Babel traversal, naming a stack overflow as too deep a nesting, and a
+ * name declared twice, which the TypeScript parser leaves to the traversal. A
+ * component's two scripts are read as one module, so they can't share a name either.
+ */
 function walkModule(ast, visitor, filename) {
   try {
     traverse(ast, visitor);
   } catch (error) {
     if (error instanceof RangeError) throw tooDeep(filename, error);
+    if (error.message.startsWith('Duplicate declaration ')) {
+      throw new BuildGatesError(codes.PARSE_FAILED, `could not read the module: ${error.message}.`, {
+        file: filename, cause: error,
+        hint: isCompiledComponent(filename) ? 'Two scripts of a component, or one script twice, declare this name. Rename one of them.' : 'Rename one of them.' });
+    }
     throw error;
   }
 }
@@ -329,15 +366,22 @@ function otherReferenceVisitor(found) {
  */
 export function referencesCompileTime(source, filename, { runtimeOnly = false } = {}) {
   if (!mentionsSpecifier(source)) return false;
+  const view = viewOf(source, filename);
   let ast;
   try {
-    ast = parseModule(source, filename);
+    ast = parseModule(view.text, filename, view.filename);
   } catch {
-    return quotesSpecifier(source);
+    return quotesSpecifier(view.text);
   }
   return mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER && !(runtimeOnly && isTypeOnlyImport(node)))
     || otherModuleReferences(ast, filename).some(({ typeOnly }) => !(runtimeOnly && typeOnly)));
+}
+
+/** The parsed module of a file, with what of it is a component's script: all of it in a plain module. */
+export function parseSource(source, filename) {
+  const { text, filename: kind, scripts } = viewOf(source, filename);
+  return { ast: parseModule(text, filename, kind), scripts };
 }
 
 /**
@@ -357,7 +401,7 @@ export function referencesCompileTime(source, filename, { runtimeOnly = false } 
  *   resolution: { config: { environments: readonly string[] }, target: string },
  *   sourceMap?: boolean,
  *   stamp?: string,
- *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }) => void,
+ *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }, node: object) => void,
  * }} options `resolution` is the result of `resolveBuildGates`. `stamp`, from
  *   `targetStamp`, is appended as a legal comment (ADR 0016). `onCall` gets each
  *   call it replaces, in no particular order, with the environments where it is true.
@@ -372,13 +416,14 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   }
   if (!mentionsSpecifier(source)) return null;
 
+  const view = viewOf(source, filename);
   let ast;
   try {
-    ast = parseModule(source, filename);
+    ast = parseModule(view.text, filename, view.filename);
   } catch (error) {
     // Syntax Build Gates cannot parse, in a module that only mentions the
     // specifier, is the host's to build or reject.
-    if (!quotesSpecifier(source)) return null;
+    if (!quotesSpecifier(view.text)) return null;
     throw error;
   }
   // A module that only mentions the specifier, in a comment or a string, is
@@ -388,6 +433,11 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   const report = (code, node, message) => problems.push({
     code, message, file: filename, line: node.loc.start.line, column: node.loc.start.column + 1,
   });
+  for (const at of view.missed) {
+    const lines = source.slice(0, at).split(/\r\n|[\n\r\u2028\u2029]/);
+    problems.push({ code: codes.UNSUPPORTED_USE, file: filename, line: lines.length, column: lines.at(-1).length + 1,
+      message: 'this is outside of the code that Build Gates reads in a component, or uses the import as a component. If it is text, show it from a string, as in {{ "text" }}.' });
+  }
   const edits = new MagicString(source, { filename });
 
   const imports = ast.program.body.filter(node => node.type === 'ImportDeclaration'
@@ -406,7 +456,8 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   const removed = new Set([...imports, ...typeReexports]);
   const keepsModuleSyntax = ast.program.body.some(node => !removed.has(node)
     && moduleSyntax.has(node.type) && node.importKind !== 'type' && node.exportKind !== 'type');
-  let marker = keepsModuleSyntax ? ';' : 'export {};';
+  // A component's script is always a module, and Vue's setup script can't export.
+  let marker = keepsModuleSyntax || view.text !== source ? ';' : 'export {};';
 
   const locals = new Set();
   for (const declaration of imports) {
@@ -433,6 +484,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
     edits.overwrite(declaration.start, declaration.end, marker);
     marker = ';';
   }
+  for (const { start, end } of view.repeated) edits.overwrite(start, end, ';');
   for (const node of typeReexports) {
     edits.overwrite(node.start, node.end, marker);
     marker = ';';
@@ -467,7 +519,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
     }
     if (unknown.length > 0) return;
     onCall?.({ names: values, line: call.loc.start.line, column: call.loc.start.column + 1,
-      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) });
+      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) }, call);
     const value = expanded.some(names => names.includes(target));
     edits.overwrite(call.start, call.end, replacement(source, call, value));
   };
@@ -528,7 +580,10 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   }
 
   // After the last statement, so no mapping moves (ADR 0016).
-  if (stamp !== undefined) edits.append(`${source.endsWith('\n') ? '' : '\n'}${stampComment(stamp)}\n`);
+  if (stamp !== undefined) {
+    const end = view.end ?? source.length;
+    edits.appendLeft(end, `${source[end - 1] === '\n' ? '' : '\n'}${stampComment(stamp)}\n`);
+  }
   const code = edits.toString();
   assertNoResidualImport(code, filename);
   return {
@@ -539,7 +594,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   };
 }
 
-const moduleSyntax = new Set([
+export const moduleSyntax = new Set([
   'ImportDeclaration', 'ExportNamedDeclaration', 'ExportDefaultDeclaration', 'ExportAllDeclaration',
   'TSExportAssignment', 'TSImportEqualsDeclaration',
 ]);
@@ -553,7 +608,8 @@ function configured({ environments, groups }) {
 /** Internal invariant: a transformed module never imports the compile-time specifier. */
 function assertNoResidualImport(code, filename) {
   if (!mentionsSpecifier(code)) return;
-  const ast = parseModule(code, filename);
+  const view = viewOf(code, filename);
+  const ast = parseModule(view.text, filename, view.filename);
   const residual = mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).some(({ typeOnly }) => !typeOnly));
   if (residual) {

@@ -84,7 +84,8 @@ const direct = [
   "if (env('DEV')) run();",
   "if (!env('DEV')) run();",
   "if (user && env('DEV')) run();",
-  "while (env('DEV')) run();",
+  "do run(); while (env('DEV'));",
+  "if (env('DEV')) while (more()) run();",
   "env('DEV') && run();",
   "export const a = env('DEV') ? 1 : 2;",
   "export const a = env('DEV') && 1;",
@@ -94,6 +95,9 @@ const direct = [
 ];
 // Those that the removal cases in the semantics guide show kept, and the Vue boolean.
 const indirect = [
+  "while (env('DEV')) run();",
+  "while (env('DEV') && more()) run();",
+  "for (; !env('DEV');) run();",
   "export const a = env('DEV');",
   "const a = env('DEV'); if (a) run();",
   "export function f(on = env('DEV')) { if (on) run(); }",

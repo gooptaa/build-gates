@@ -15,7 +15,7 @@ import { spawn } from 'cross-spawn';
 import {
   BuildGatesError, codes, CLI_CONFIG_ENV_VAR, CLI_TARGET_ENV_VAR, COMPILE_TIME_SPECIFIER, TARGET_ENV_VAR,
   componentExtensions, componentReferencesCompileTime, configDigest, createManifest, inlineScripts, manifestRecords, loadConfig, loadConfigGraph, locateConfig, referencesCompileTime, resolveBuildGates,
-  resolveTarget, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
+  resolveTarget, retire, selectTarget, serializeManifest, stampsIn, supportedExtensions, targetStamp, transform, validateConfig,
 } from '#core';
 
 import { dataPath, errorProblems, exitCodes, formats, relativeTo, toGithub, toJson } from './cli-output.js';
@@ -37,6 +37,10 @@ Commands:
   list [paths...]        Show each env() call, and the environments where it is
                          true. --target shows those that are true for it, and
                          --name those that name an environment or a group.
+  retire <name>          Take a finished environment or group out of the code, and
+                         simplify what is left. Prints the change, and makes it
+                         with --write. --as true keeps the gated code for every
+                         environment; the default for an environment is false.
   test -- <command>      Run a command once for each target and report each result.
   doctor                 Check the config, target, installed hosts, adapter setup,
                          TypeScript resolution, sources, Nx or Turborepo cache
@@ -255,6 +259,110 @@ async function list(args) {
   }
   return { configFile: dataPath(configFile), environments, modules: modules.map(dataPath), gates: shown.map(gate => ({ ...gate, file: dataPath(gate.file) })),
     problems: failures.flatMap(({ error }) => errorProblems(error)) };
+}
+
+/** The lines that differ between two texts, as a unified diff without its header. */
+function diffLines(before, after) {
+  const [a, b] = [before, after].map(text => text.split('\n'));
+  let first = 0;
+  while (first < Math.min(a.length, b.length) && a[first] === b[first]) first += 1;
+  let last = 0;
+  while (last < Math.min(a.length, b.length) - first && a[a.length - 1 - last] === b[b.length - 1 - last]) last += 1;
+  const [from, to] = [a.slice(first, a.length - last), b.slice(first, b.length - last)];
+  // The longest common subsequence. Two very long and different texts show as one change.
+  const lines = [];
+  if (from.length * to.length > 4e6) lines.push(...from.map(line => ['-', line]), ...to.map(line => ['+', line]));
+  else {
+    const width = to.length + 1;
+    const common = new Uint32Array((from.length + 1) * width);
+    for (let i = from.length - 1; i >= 0; i -= 1) {
+      for (let j = to.length - 1; j >= 0; j -= 1) {
+        common[i * width + j] = from[i] === to[j] ? common[(i + 1) * width + j + 1] + 1 : Math.max(common[(i + 1) * width + j], common[i * width + j + 1]);
+      }
+    }
+    for (let i = 0, j = 0; i < from.length || j < to.length;) {
+      if (i < from.length && j < to.length && from[i] === to[j]) {
+        lines.push([' ', from[i]]);
+        i += 1;
+        j += 1;
+      } else if (j >= to.length || (i < from.length && common[(i + 1) * width + j] >= common[i * width + j + 1])) lines.push(['-', from[i++]]);
+      else lines.push(['+', to[j++]]);
+    }
+  }
+  const context = 2;
+  const all = [...a.slice(Math.max(0, first - context), first).map(line => [' ', line]), ...lines, ...a.slice(a.length - last).slice(0, context).map(line => [' ', line])];
+  const near = all.map((_, index) => all.slice(Math.max(0, index - context), index + context + 1).some(([mark]) => mark !== ' '));
+  let line = Math.max(0, first - context) + 1;
+  const printed = [];
+  all.forEach(([mark, text], index) => {
+    if (near[index]) {
+      if (!near[index - 1]) printed.push(`@@ line ${line} @@`);
+      printed.push(`${mark}${text}`);
+    }
+    if (mark !== '+') line += 1;
+  });
+  return printed.join('\n');
+}
+
+/** Take a finished environment or group out of the sources: a diff, or with --write the change. */
+async function retireName(args) {
+  const { values, positionals } = parse(args, { as: { type: 'string' }, write: { type: 'boolean' }, config: { type: 'string' } });
+  if (values.help) return help('retire <name> [--as <true|false>] [--write] [--config <path>] [--format <format>] [paths...]');
+  const [name, ...given] = positionals;
+  if (name === undefined) throw new UsageError('Name the environment or group to retire: build-gates retire <name> [paths...].');
+  const { config } = readConfig(values.config);
+  const { environments, groups = {} } = config;
+  const isEnvironment = environments.includes(name);
+  if (!isEnvironment && !Object.hasOwn(groups, name)) {
+    throw new UsageError(`${name} is not a configured environment or group. Configured: ${[...environments, ...Object.keys(groups)].join(', ')}. Run retire before you take the name out of the config.`);
+  }
+  if (values.as !== undefined && values.as !== 'true' && values.as !== 'false') throw new UsageError('--as is true or false.');
+  if (values.as === undefined && !isEnvironment) {
+    throw new UsageError(`${name} is a group. Say what is left of its gates: --as true if their code now ships everywhere, or --as false if it ships nowhere.`);
+  }
+  const value = values.as === 'true';
+  if (isEnvironment && environments.length === 1) throw new UsageError(`${name} is the only environment.`);
+  // Without the environment, a group of it alone names nothing.
+  const emptied = isEnvironment && !value ? Object.keys(groups).filter(group => groups[group].every(member => member === name)) : [];
+  const names = new Set([name, ...emptied]);
+
+  const resolution = resolveBuildGates({ cli: { target: environments[0], config: values.config } });
+  const paths = given.length > 0 ? given : ['.'];
+  const { modules, failures } = await compileSources(await findSources(paths), [resolution]);
+  const { configFile } = resolution;
+  if (failures.length > 0) {
+    printFailures(failures, [resolution.target]);
+    complain('Nothing was changed: every module has to compile first.');
+    return { configFile: dataPath(configFile), written: false, files: [], problems: failures.flatMap(({ error }) => errorProblems(error)) };
+  }
+  const changes = [];
+  for (const file of modules) {
+    const source = await readFile(file, 'utf8');
+    const change = retire(source, { filename: file, resolution, names, value });
+    if (change) changes.push({ file, source, ...change });
+  }
+  say(`${name} is ${value ? 'true' : 'false'} from now on.${emptied.length > 0 ? ` So is ${emptied.join(', ')}, which has no other environment.` : ''}`);
+  for (const { file, source, code } of changes) {
+    if (values.write) await writeFile(file, code);
+    say(values.write ? `Changed ${display(file)}` : `\n${display(file)}\n${diffLines(source, code)}`);
+  }
+  const calls = changes.reduce((sum, change) => sum + change.calls, 0);
+  say(`\n${plural(calls, 'env() call', 'env() calls')} in ${plural(changes.length, 'module', 'modules')} ${calls === 1 ? 'names' : 'name'} it.${
+    changes.length === 0 ? '' : values.write ? '' : ' Nothing was written: pass --write to change the files.'}`);
+  const left = changes.flatMap(change => change.left.map(place => ({ file: change.file, ...place })));
+  if (left.length > 0) {
+    say(`\nLook at ${left.length === 1 ? 'this one' : `these ${left.length}`} yourself: the call is replaced with its value, and the code around it stays.`);
+    for (const { file, line, column, value: constant } of left) say(`  ${display(file)}:${line}:${column}  ${constant}`);
+  }
+  if (changes.length > 0) say('\nThen run your linter for imports and variables that nothing uses any more, your formatter, and your tests.');
+  const inGroups = Object.keys(groups).filter(group => !names.has(group) && groups[group].includes(name));
+  if (!isEnvironment || !value) {
+    say(`Last, take ${[...names].join(', ')} out of ${display(configFile)}${inGroups.length > 0 ? `, and out of ${plural(inGroups.length, 'the group', 'the groups').slice(2)} ${inGroups.join(', ')}` : ''}.`);
+  }
+  return {
+    configFile: dataPath(configFile), written: Boolean(values.write), names: [...names], value,
+    files: changes.map(change => ({ file: dataPath(change.file), calls: change.calls })), left: left.map(place => ({ ...place, file: dataPath(place.file) })), problems: [],
+  };
 }
 
 /**
@@ -1050,7 +1158,7 @@ async function scan(args) {
   return result;
 }
 
-const commands = { init, validate, list, test, doctor, report, scan };
+const commands = { init, validate, list, retire: retireName, test, doctor, report, scan };
 
 /** The --format given, even when the other arguments are wrong, so that error is reported in it too. */
 function requestedFormat(args) {

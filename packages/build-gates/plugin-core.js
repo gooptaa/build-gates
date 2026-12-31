@@ -5,6 +5,7 @@ import { dirname, isAbsolute, posix, resolve } from 'node:path';
 
 import {
   BuildGatesError, COMPILE_TIME_SPECIFIER, beginOutputs, codes, combineOutputs, createManifest, createProvenanceCheck,
+  isCompiledComponent,
   mentionsSpecifier, parseManifestOption, resolveBuildGatesFresh, serializeManifest, settleOutputs, targetStamp, transform,
   unsupportedFileReason,
 } from '#core';
@@ -194,7 +195,7 @@ export function manifestCollision(fileName) {
  *
  * @param {unknown} options
  */
-export function parseOptions(options) {
+export function parseOptions(options, { components = false } = {}) {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('Build Gates plugin options must be an object.');
   }
@@ -205,7 +206,7 @@ export function parseOptions(options) {
   return {
     target: options.target,
     config: options.config,
-    include: toMatcher(options.include ?? defaults.include, 'include'),
+    include: toMatcher(options.include ?? (components ? [defaults.include, isCompiledComponent] : defaults.include), 'include'),
     exclude: toMatcher(excludePackages(options), 'exclude'),
     manifest: parseManifestOption(options.manifest),
   };
@@ -219,9 +220,10 @@ export function parseOptions(options) {
  * } }} host `nested`: how Vite's worker builds hand their record to the app
  *   build that writes their files (issue #127). `deliver` returns whether the
  *   app's manifest covers this build; `collect` returns the workers' records.
+ *   `components`: compile Vue and Svelte components by default (ADR 0017).
  */
-export function createPlugin(options, { name, host, nested }) {
-  const { target, config, include, exclude, manifest } = parseOptions(options);
+export function createPlugin(options, { name, host, nested, components }) {
+  const { target, config, include, exclude, manifest } = parseOptions(options, { components });
   const { context, refresh, ensureCurrent, isCurrent, getState } = createSession({ target, config });
   const compiled = new Set();
   // The stamp compiled modules carry while the build writes a manifest, and
@@ -325,6 +327,9 @@ export function createPlugin(options, { name, host, nested }) {
       const file = id.split('?', 1)[0];
       if (id.startsWith('\0') || !include(file) || exclude(file)) return null;
       if (!mentionsSpecifier(code)) return null;
+      // The framework's plugin asks for a part of a component, or something
+      // else than its code, with a query. An import left in one fails the build.
+      if (isCompiledComponent(file) && /[?&](?:vue|svelte|raw|url|inline)\b/.test(id)) return null;
 
       compiled.add(id);
       const state = await currentState(this);

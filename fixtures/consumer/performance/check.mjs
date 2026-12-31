@@ -91,9 +91,11 @@ const bundler = make => async ({ src, outDir, plugin }) => {
   let watching;
   let built;
   return {
-    async build(write) {
+    async build(write, edited) {
       const done = new Promise((resolve, reject) => {
         built = (error, stats) => {
+          // A busy machine can report the previous edit twice: wait for this one's build.
+          if (!error && edited && !compiler.modifiedFiles?.has(edited)) return;
           if (error ?? stats.hasErrors()) reject(error ?? new Error(stats.toString('errors-only')));
           else resolve();
         };
@@ -146,16 +148,19 @@ async function observe(host, plugin) {
   const src = join(root, plugin ? 'gated' : 'plain');
   const outDir = join(root, 'out', `${builds++}`);
   const { build, close, once } = await hosts[host]({ src, outDir, plugin });
-  const timed = async write => {
+  const timed = async (write, file) => {
     globalThis.buildGatesParses = 0;
     const start = performance.now();
-    await build(write);
+    await build(write, file);
     return { ms: performance.now() - start, parses: globalThis.buildGatesParses };
   };
   try {
     const first = await timed();
     if (once) return { first };
-    const edit = index => timed(() => writeFile(join(src, `m${index}.js`), moduleSource(index, !plugin, builds * 10 + index)));
+    const edit = index => {
+      const file = join(src, `m${index}.js`);
+      return timed(() => writeFile(file, moduleSource(index, !plugin, builds * 10 + index)), file);
+    };
     // In this order: Webpack also rebuilds a module that changed just before the last build.
     const otherEdit = await edit(23);
     return { first, otherEdit, gatedEdit: await edit(20) };

@@ -1,0 +1,17 @@
+{
+  "name": "build-gates-example-svelte",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "BUILD_GATES_TARGET=qa vite",
+    "build:qa": "BUILD_GATES_TARGET=qa vite build",
+    "build:prod": "BUILD_GATES_TARGET=prod vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "build-gates": "file:../../packages/build-gates",
+    "svelte": "5.63.0",
+    "vite": "8.4.6"
+  }
+}

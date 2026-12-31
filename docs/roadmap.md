@@ -21,7 +21,9 @@ What the beta covers:
   (ADRs [0004](adr/0004-webpack-adapter.md)–[0007](adr/0007-jest-transformer.md),
   [0014](adr/0014-rspack.md)), and a record of the host behavior each relies
   on ([ADR 0015](adr/0015-host-behavior.md)).
-- The `validate`, `list`, `test`, `doctor`, `report`, and `scan` commands
+- `env()` inside Vue and Svelte components with Vite ([ADR 0017](adr/0017-vue-and-svelte.md)),
+  Next.js with `--webpack`, and Rsbuild, Rslib, Rolldown, tsdown and tsup.
+- The `init`, `validate`, `list`, `retire`, `test`, `doctor`, `report`, and `scan` commands
   ([ADR 0008](adr/0008-cli.md)) and the build manifest
   ([ADR 0009](adr/0009-build-manifest.md)).
 - An optional ESLint plugin ([ADR 0012](adr/0012-eslint-plugin.md)).
@@ -41,7 +43,7 @@ What the beta covers:
 Not yet planned; each needs an issue, and a design that keeps a missing
 integration failing the build:
 
-- Framework plugins, and Firefox and WebKit in the browser checks.
+- `env()` in components with other bundlers, and in Astro and MDX files, and Firefox and WebKit in the browser checks.
 - Build-time module substitution, a tree-shaking report, constant folding,
   editor integration, and richer diagnostics for Boolean expressions.
 - Removing arbitrary source regions, only with a design that fails loudly

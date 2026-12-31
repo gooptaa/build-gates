@@ -1,109 +1,91 @@
 # Build Gates
 
-Compile-time environment gates for JavaScript and TypeScript.
+[![npm](https://img.shields.io/npm/v/build-gates/beta)](https://www.npmjs.com/package/build-gates) [![CI](https://github.com/gooptaa/build-gates/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gooptaa/build-gates/actions/workflows/ci.yml) [![License](https://img.shields.io/npm/l/build-gates)](LICENSE)
 
-Write ordinary Boolean conditions, compile them for a known target, and let
-your bundler remove code that cannot run. Build Gates makes the build
-integration part of the contract: if the plugin is missing, the build fails
-instead of quietly shipping code that decides at run time.
+<!-- Built and checked by fixtures/consumer/readme/check.mjs. -->
+**Ship each environment only its own code, and fail the build when that can't be promised.**
 
-**Status:** beta. Install it with `npm install --save-dev build-gates@beta`;
-the API may change before 1.0.0. See the [changelog](CHANGELOG.md).
+```js
+// src/main.js
+import { env } from 'build-gates/compile-time';
+import { showDebugPanel } from './debug-panel.js';
 
-These docs describe the branch or tag you are viewing, and `main` can be ahead of
-the latest release. For the version you installed, follow the links on
-[npm](https://www.npmjs.com/package/build-gates), or open its tag.
+if (env('qa')) {
+  showDebugPanel();
+}
+```
+
+A `qa` build compiles `env('qa')` to `true`. A `prod` build compiles it to `false`, so your
+bundler removes the call and the debug panel with it. There is no runtime, and nothing to
+switch on in the browser.
+
+You can do that with a bundler's `define` option too. The difference is what happens when
+something is wrong:
+
+| | `define` or `import.meta.env` | Build Gates |
+| --- | --- | --- |
+| The setting or plugin is missing | Quietly false, or an error when the page runs | **The build fails** |
+| A misspelled environment | Quietly false | **The build fails**, and lists the names |
+| No environment given | Whatever the default is | **The build fails** |
+| A library built for another environment | It ships | **The build fails** |
+
+It works the same in Vite, Webpack, Rspack, Rollup and esbuild, and in Vitest and Jest.
+
+**Status:** beta. The API may change before 1.0.0. See the [changelog](CHANGELOG.md).
+
+**Docs:** https://gooptaa.github.io/build-gates/
 
 ## Quick start
 
-`npx build-gates init` writes the config and prints what to add for each of your tools.
-By hand, list your environments in a config at the project root:
+```sh
+npm install --save-dev build-gates@beta
+npx build-gates init
+```
+
+`init` asks for your environments, writes the config, and prints what to add for each tool
+in your project. With Vite, you end up with this:
 
 ```js
 // build-gates.config.js
 import { defineConfig } from 'build-gates/config';
 
-export default defineConfig({ environments: ['E0', 'E1', 'E2', 'E3'] });
-```
-
-Gate code with `env()`:
-
-```js
-// src/checkout.js
-import { env } from 'build-gates/compile-time';
-
-export function checkout() {
-  if (env('E3')) {
-    return 'new checkout';
-  }
-  return 'classic checkout';
-}
+export default defineConfig({ environments: ['qa', 'prod'] });
 ```
 
 ```js
-// src/index.js
-import { checkout } from './checkout.js';
+// vite.config.js
+import { defineConfig } from 'vite';
+import { buildGates } from 'build-gates/vite';
 
-console.log(checkout());
+export default defineConfig({ plugins: [buildGates()] });
 ```
 
-Add the plugin for your build tool. With Webpack:
+Name the environment for each build:
 
-```js
-// webpack.config.js
-import { BuildGatesPlugin } from 'build-gates/webpack';
-
-export default (env = {}) => ({
-  mode: 'production',
-  target: 'node',
-  entry: './src/index.js',
-  plugins: [new BuildGatesPlugin({ target: env.target })],
-});
+```sh
+BUILD_GATES_TARGET=prod npx vite build
 ```
 
-Build once per target:
+[Try it in your browser](https://stackblitz.com/github/gooptaa/build-gates/tree/main/examples/starter?file=src%2Fmain.js),
+with nothing to install. On Windows, or to set the target another way, see [the target](docs/guide/setup.md#the-target).
+Then `npx build-gates doctor` checks the setup.
+
+## Try to break it
+
+Take the plugin out of `vite.config.js` and build again:
 
 ```console
-$ webpack --env target=E3 && node dist/main.js
-new checkout
-$ webpack --env target=E2 && node dist/main.js
-classic checkout
+$ BUILD_GATES_TARGET=prod npx vite build
+"./compile-time" is not exported under the conditions [...] from package .../build-gates
 ```
 
-For E3, Build Gates compiles `env('E3')` to `true` and removes the import;
-Webpack's minifier then drops the `classic checkout` branch. For E2 it compiles
-to `false`, and the `new checkout` branch is dropped instead. Neither string
-appears in the other target's bundle.
-
-`env()` takes several names, `env('E2', 'E3')`, and the config can name
-families of environments as [groups](docs/guide/setup.md#groups), such as
-`groups: { E3: ['E3-A', 'E3-B'] }`, so that `env('E3')` is true in both
-([examples/groups](examples/groups/README.md)).
-
-A build must name its target. Without one it fails:
+`build-gates/compile-time` has no code to run, so a build without the plugin can't resolve
+it. Leave out the target, or write `env('prd')`, and the build fails too:
 
 ```console
-$ webpack
-[webpack-cli] ✖ BuildGatesError: [BG001] Build Gates: no target was supplied.
-Pass --target, set the adapter's target option, or set BUILD_GATES_TARGET.
+[BG001] Build Gates: no target was supplied.
+[BG102] Build Gates: "prd" is not a configured environment. Configured: "qa", "prod".
 ```
-
-## Remove the plugin; see the build fail
-
-`build-gates/compile-time` has no runtime module, so a build that does not run
-Build Gates cannot resolve it. Delete the plugin from `webpack.config.js` and
-build again:
-
-```console
-$ webpack --env target=E3
-ERROR in ./src/checkout.js 1:0-47
-Module not found: Error: "./compile-time" is not exported under the conditions [...] from package .../build-gates
-webpack 5.113.0 compiled with 1 error
-```
-
-No bundle is written. Rspack, Rollup, Vite, Vitest, esbuild, and Jest fail the
-same way; Rollup needs `onwarn: failOnUnresolvedImport` for it, because on its own
-it only warns. See [errors](docs/guide/errors.md).
 
 ## Supported tools
 
@@ -113,44 +95,54 @@ it only warns. See [errors](docs/guide/errors.md).
 | Rspack | 2.2 and later 2.x, through the Webpack plugin | [examples/rspack](examples/rspack/README.md) |
 | Rollup | 4.x and 5.x | [examples/rollup](examples/rollup/README.md) |
 | Vite | 7.x and 8.x | [examples/vite](examples/vite/README.md) |
+| Vue and Svelte components, with Vite | Vue 3 and Svelte 5 | [examples/vue](examples/vue/README.md), [examples/svelte](examples/svelte/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
 | esbuild | 0.25.x to 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
-Rsbuild, Rslib, Rolldown, tsdown and tsup run one of these, and work with its plugin: see
-[setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup).
-[Next.js 16](docs/guide/setup.md#nextjs) works with `--webpack`, and not with Turbopack.
+Rsbuild, Rslib, Rolldown, tsdown and tsup run one of these, and
+[work with its plugin](docs/guide/more-bundlers.md).
+[Next.js 16](docs/guide/nextjs.md) works with `--webpack`, and not with Turbopack.
 
 On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x, on
 Linux, macOS and Windows.
 CI tests the oldest and newest of each range; see the
 [compatibility record](docs/compatibility.md#supported-versions).
 
+## Is it for you?
+
+**Yes,** if you build once for each environment and some code must not reach the others:
+unreleased features, debug tools, internal endpoints, or test helpers.
+
+**No,** if you build once and promote the same files, or want to switch features without a
+build. Use runtime feature flags for that. [When to use Build Gates](docs/guide/choosing.md)
+compares them.
+
 ## Guide
 
-- [When to use Build Gates](docs/guide/choosing.md): how it compares with
-  `DefinePlugin`, `import.meta.env` and runtime feature flags, and what to do if you
-  build once and promote.
-- [Recipes](docs/guide/recipes.md): moving from `DefinePlugin` or `import.meta.env`,
-  and gating a route, a component, a stylesheet and tests.
-- [Setup](docs/guide/setup.md): the config, choosing a target, each build
-  tool, TypeScript, the `build-gates` CLI, and the build manifest.
-- [What Build Gates does to your code](docs/guide/semantics.md): the rules for
-  `env()`, what your bundler removes, static imports and side effects, and
-  what Build Gates cannot do.
-- [Errors](docs/guide/errors.md): every error code and how to fix it.
-- [Guarantees](docs/guide/guarantees.md): what Build Gates guarantees, what
-  it relies on your setup and other tools for, and what each check proves.
-- [Sharing gated libraries](docs/guide/libraries.md): publish a library with its
-  `env()` calls, and compile it in each app.
-- [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
-- [What it costs at build time](docs/guide/performance.md): measurements for each
-  build tool.
-- [Stability and support](docs/guide/stability.md): what a version number
-  promises, and how long Node and tool versions are supported.
-- [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
-  never be true, in your editor.
+**Start here**
+
+- [Setup](docs/guide/setup.md), with a page for each tool, and [recipes](docs/guide/recipes.md) for moving from `DefinePlugin` or
+  `import.meta.env`, and for gating a route, a component, a stylesheet and tests.
+- [Vue and Svelte components](docs/guide/components.md), and [Next.js](docs/guide/nextjs.md).
+- [Coding agents](docs/guide/agents.md): instructions to paste into your project.
+
+**Know what it does**
+
+- [What Build Gates does to your code](docs/guide/semantics.md), and what each bundler removes.
+- [Guarantees](docs/guide/guarantees.md): what it promises, and what it needs from your setup.
+- [Errors](docs/guide/errors.md): every code, and how to fix it.
+
+**In a team**
+
+- [CI](docs/guide/ci.md), [the command line](docs/guide/cli.md) and the [ESLint plugin](docs/guide/eslint.md).
+- [Monorepos and task-runner caches](docs/guide/monorepos.md), and [sharing gated libraries](docs/guide/libraries.md).
+- [Stability and support](docs/guide/stability.md), and [what it costs at build time](docs/guide/performance.md).
+
+These docs describe the branch or tag you are viewing, and `main` can be ahead of the
+latest release. For the version you installed, follow the links on
+[npm](https://www.npmjs.com/package/build-gates), or open its tag.
 
 ## For contributors
 

@@ -14,6 +14,7 @@ and target rules to validate and orchestrate those invocations.
 | `fixtures/consumer/` | Exercise the packed package in real consumers with independent host configuration and shared scenario inputs where useful. |
 | `fixtures/browser/` | Run the built pages, dev servers, and source maps in headless Chromium. |
 | `examples/` | Runnable applications for each verified integration. |
+| `site/` | Builds the documentation site from `docs/guide`. |
 | `scripts/` | Packing, release, audit, workflow, and docs checks. |
 
 The compiler has no host dependencies. Each host integration owns only its

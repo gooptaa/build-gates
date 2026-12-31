@@ -1,6 +1,6 @@
 # Groups example
 
-Environment [groups](../../docs/guide/setup.md#groups) with the Webpack
+Environment [groups](../../docs/guide/config.md#groups) with the Webpack
 plugin. The config lists four environments and two groups: `TEST` is DEV and
 QA, and `E3` is E3-A and E3-B. `src/checkout.js` gates code to a group,
 `env('E3')`, to a group and an environment together, `env('E3', 'QA')`, and

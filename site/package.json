@@ -1,0 +1,13 @@
+{
+  "name": "build-gates-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node --watch-path=build.mjs --watch-path=pages.js --watch-path=client.js --watch-path=style.css --watch-path=../docs/guide --watch-path=../README.md build.mjs --serve"
+  },
+  "dependencies": {
+    "highlight.js": "11.13.0",
+    "marked": "18.4.4"
+  }
+}

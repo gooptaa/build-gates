@@ -736,7 +736,7 @@ builds it.
 ## Tools that run a supported bundler
 
 `npm run test:tools` builds with the configs in the
-[setup guide](guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154). The
+[setup guide](guide/more-bundlers.md) (#154). The
 versions are in `fixtures/consumer/tools/package.json`.
 
 | Case | Result |
@@ -750,7 +750,7 @@ versions are in `fixtures/consumer/tools/package.json`.
 ## Next.js
 
 `npm run test:next` builds an app with the config in the
-[setup guide](guide/setup.md#nextjs) and Next.js 16.5.3 (#152). It runs on Linux and
+[setup guide](guide/nextjs.md) and Next.js 16.5.3 (#152). It runs on Linux and
 macOS, with the newest hosts.
 
 | Case | Result |
@@ -765,16 +765,21 @@ keys, the watched config and the check for code compiled for another target all 
 
 ## Vue and Svelte components
 
-`npm run test:components` builds with Vite and the code in the
-[setup guide](guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+`npm run test:components` builds with Vite 8 and the code in the
+[setup guide](guide/components.md) (#151). The versions are in
+`fixtures/consumer/components/package.json`. It runs with the newest hosts; earlier
+versions of Vite and of the frameworks aren't tested.
 
 | Case | Result |
 | --- | --- |
-| Vue, a component chosen in a module | Each environment ships only its own. |
-| Vue, an imported boolean in the template (`v-if`) | **Every environment ships both.** The guide warns about it. |
-| Svelte, an imported boolean in `{#if}` | Each environment ships only its own. |
-| `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
-| Each of the Vue and Svelte builds above without the plugin | The build fails. |
+| `env()` in a script, `v-if`, `{#if}`, `{{ }}`, an attribute, an event handler, a Vue style's `v-bind()`, and the Options API, in browser and server builds | Each environment ships only its own. |
+| The plugin after the frameworks' plugins | The same. |
+| Vue's `v-show`, and an imported boolean in a Vue template | **Every environment ships both.** The guide warns about them. |
+| An imported boolean in Svelte's `{#if}` | Each environment ships only its own. |
+| The dev server: an edit to a component, and a config without the environment | Serves the edit; answers with `BG102` and the position in the component. |
+| Vitest, for two environments | Both render their own side. |
+| Each of the builds above without the plugin | The build fails. |
+| `env()` in a component with Rollup | The build fails with `BG301`. |
 
 ## Missing plugin messages
 
@@ -902,7 +907,7 @@ as a singleton. Every check passes with each bundler.
 
 `npm run test:nx` puts four copies of the Webpack example in an Nx
 workspace. The `nx:run-commands` build target of one declares the inputs and
-outputs in the [setup guide](guide/setup.md#monorepos-and-task-runner-caches);
+outputs in the [setup guide](guide/monorepos.md);
 another declares only its files. The last two have no config of their own and
 use the workspace root's: one declares it as the guide says, as
 `{workspaceRoot}/build-gates.config.js`, and the other declares the per-app
@@ -921,7 +926,7 @@ path. A file outside the outputs counts the builds that ran.
 `npm run test:turborepo` puts seven copies of the Webpack example in an npm
 workspace, built with `turbo run build` and its local cache. One task
 declares the `env`, `inputs`, and `outputs` in the
-[setup guide](guide/setup.md#monorepos-and-task-runner-caches) and writes
+[setup guide](guide/monorepos.md) and writes
 each target to its own directory. Three others each leave out one part of the
 task, and the fifth has the guide's task without the plugin. The last two
 have no config of their own and use the workspace root's: one declares it as

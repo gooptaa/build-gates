@@ -78,7 +78,7 @@ const nested = {
  */
 export function buildGates(options = {}) {
   const { plugin, context, refresh, isCurrent, compiled, getState, cacheKeyFor, manifest } =
-    createPlugin(options, { name: 'build-gates', host: 'Vite', nested });
+    createPlugin(options, { name: 'build-gates', host: 'Vite', nested, components: true });
   /** The Vitest instance, when the plugin runs in Vitest. */
   let vitest;
   /** This plugin's app builds in progress, by Vite environment: their keys in appBuilds. */

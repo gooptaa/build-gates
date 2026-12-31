@@ -1,0 +1,15 @@
+{
+  "name": "build-gates-example-starter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "BUILD_GATES_TARGET=qa vite",
+    "build:qa": "BUILD_GATES_TARGET=qa vite build",
+    "build:prod": "BUILD_GATES_TARGET=prod vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "build-gates": "beta",
+    "vite": "8.4.6"
+  }
+}

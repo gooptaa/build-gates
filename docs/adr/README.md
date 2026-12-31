@@ -44,3 +44,5 @@ and security boundaries are in the [architecture](../architecture.md).
 - [ADR 0016](0016-compiled-output-provenance.md) records how a build detects
   output compiled ahead of time for another target or config (#61), and
   turns the manifest on by default.
+- [ADR 0017](0017-vue-and-svelte.md) compiles `env()` inside Vue and Svelte
+  components in Vite (#151).

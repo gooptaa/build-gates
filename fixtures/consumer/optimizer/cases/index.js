@@ -8,6 +8,7 @@ import './several-names.js';
 import './early-return.js';
 import './callback.js';
 import './switch.js';
+import './while.js';
 import './local-const.js';
 import './exported-const.js';
 import './function-wrapper.js';

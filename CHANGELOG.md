@@ -9,17 +9,34 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The docs are now a [website](https://gooptaa.github.io/build-gates/), with search (#205).
+  Each error ends with a link to its entry there (#207).
+- Examples for Vue, Svelte and Next.js, and a starter to open in the browser (#208).
+- The setup guide is now a short page with [one page for each tool](docs/guide/setup.md)
+  (#204), and there are [instructions for coding agents](docs/guide/agents.md) to paste
+  into a project (#206).
+- New command: `build-gates retire <name>` takes a finished environment or group out of the
+  code. It prints the change, and makes it with `--write`. See
+  [setup](docs/guide/cli.md#retire-a-gate) (#148).
+- ESLint: `build-gates/no-indirect-gate` also reports `env()` as the condition of a `while`
+  or `for`. esbuild and Rollup keep the body of a loop that never runs (#201).
+- A build script run with `node --watch` failed to load the config with a `TypeError`. It works now.
+- When two Webpack or Rspack builds in one process wrote to the same directory at the same
+  time, the manifest could lose a file that one of them built. A build for another target
+  could then bundle that file without `BG302`, if its stamp comment was removed too.
 - When a watcher and another process built for different targets into one directory at the
   same time, the watcher could forget a file it had built. A build for the other target
   could then bundle that file (#167).
-- The setup guide shows how to gate a whole Vue component, and warns about a form that
-  ships both sides: a gated boolean in a template. See
-  [setup](docs/guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+- `env()` works inside `.vue` and `.svelte` files with Vite and Vitest: in scripts, in
+  template expressions such as `v-if="env('qa')"` and `{#if env('qa')}`, and in a Vue
+  style's `v-bind()`. `validate` and `list` read them too. The guide lists the forms that
+  still ship both sides: Vue's `v-show`, and a boolean imported into a Vue template. See
+  [setup](docs/guide/components.md) (#151).
 - Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
-  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)
+  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/nextjs.md)
   (#152).
 - Tested and documented: Rsbuild, Rslib, Rolldown, tsdown and tsup. See
-  [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154).
+  [setup](docs/guide/more-bundlers.md) (#154).
 - ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
   passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
   environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).

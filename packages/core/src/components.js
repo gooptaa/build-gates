@@ -1,12 +1,13 @@
 import { extname } from 'node:path';
 
 import { referencesCompileTime, supportedExtensions } from './compile.js';
+import { isCompiledComponent } from './component-view.js';
 import { inlineScripts } from './html.js';
 
 /**
- * Component files that hold modules Build Gates does not compile. A build
- * that uses the compile-time API in one fails; validate and doctor look for
- * them so that they report it too (issue #142).
+ * Component files, which hold modules. The Vite plugin compiles Vue's and
+ * Svelte's (ADR 0017). Elsewhere a build that uses the compile-time API in one
+ * fails, and validate and doctor report the kinds that nothing compiles (issue #142).
  */
 export const componentExtensions = Object.freeze(['.vue', '.svelte', '.astro', '.mdx']);
 
@@ -49,6 +50,7 @@ function scriptsOf(source, extension) {
 
 /** Whether a component file imports the compile-time module at run time, which fails its build. */
 export function componentReferencesCompileTime(source, filename) {
+  if (isCompiledComponent(filename)) return referencesCompileTime(source, filename, { runtimeOnly: true });
   return scriptsOf(source, extname(filename).toLowerCase()).some(
     script => referencesCompileTime(script, 'component.ts', { runtimeOnly: true }));
 }
@@ -57,6 +59,10 @@ export function componentReferencesCompileTime(source, filename) {
 export function unsupportedFileReason(filename) {
   const extension = extname((filename ?? '').split('?', 1)[0]).toLowerCase();
   if (extension === '' || supportedExtensions.includes(extension)) return undefined;
+  if (isCompiledComponent(filename?.split('?', 1)[0])) {
+    return `Build Gates compiles ${extension} files only in Vite, from the file as it is written. Elsewhere, `
+      + 'move the code that uses env() to a .js or .ts module, and import that.';
+  }
   return `Build Gates does not compile ${extension} files. Move the code that uses env() to a `
     + '.js or .ts module, and import that.';
 }

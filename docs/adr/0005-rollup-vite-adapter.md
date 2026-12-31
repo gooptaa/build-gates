@@ -127,8 +127,9 @@ version widens it.
 - Stock Rollup without the plugin still emits a residual import. That profile
   is unsupported, and the check records it.
 - Modules addressed only through a query, such as Vue single-file component
-  blocks, are matched by their file path. Other languages need their own
-  evidence.
+  blocks, are matched by their file path. Vite compiles whole Vue and Svelte
+  components first ([ADR 0017](0017-vue-and-svelte.md)). Other languages need
+  their own evidence.
 - Rolldown does not run `shouldTransformCachedModule`. Vite builds do not reuse
   transformed modules across builds by default. `vite build --watch` re-reads
   the config on each rebuild, as the Rollup watch mode does.
