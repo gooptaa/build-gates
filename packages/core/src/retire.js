@@ -124,7 +124,8 @@ export function retire(source, { filename, resolution, names, value }) {
 
   const leave = (node, constant) => {
     left.push({ line: node.loc.start.line, column: node.loc.start.column + 1, value: constant });
-    return String(constant);
+    // `env('a')in b`
+    return `${constant}${/[\p{ID_Continue}$]/u.test(source[node.end] ?? '') ? ' ' : ''}`;
   };
 
   /** A node's text after the change, whatever becomes of it. */
@@ -151,7 +152,9 @@ export function retire(source, { filename, resolution, names, value }) {
     const text = withParentheses(kept, parent);
     // `(on ? a.b : c)()` calls a function without `this`; `(a.b)()` would pass it `a`. And `delete` would delete.
     const usesPlace = node === parent.callee && parent.type !== 'NewExpression' || node === parent.tag || parent.operator === 'delete';
-    if (usesPlace && (/Member/.test(kept.type) || kept.name === 'eval')) return node.extra?.parenthesized ? `0, ${text}` : `(0, ${text})`;
+    // `typeof x` allows a name that nothing declares.
+    const lenient = parent.operator === 'typeof' && kept.type === 'Identifier';
+    if (lenient || (usesPlace && (/Member/.test(kept.type) || kept.name === 'eval' || (parent.operator === 'delete' && kept.type === 'Identifier')))) return node.extra?.parenthesized ? `0, ${text}` : `(0, ${text})`;
     if (kept.extra?.parenthesized || node.extra?.parenthesized) return text;
     // An object as an arrow's body or a statement's start would be a block.
     const starts = /^(?:\{|function\b|class\b|async\b|let\b)/.test(text) && (parent.type === 'ExpressionStatement' || parent.type === 'ArrowFunctionExpression'
@@ -176,6 +179,8 @@ export function retire(source, { filename, resolution, names, value }) {
     if (block.directives?.length > 0) return undefined;
     // `using` cleans up at the brace.
     if (block.body.some(({ kind }) => kind === 'using' || kind === 'await using')) return undefined;
+    // An escaped name isn't among the words that are counted.
+    if (block.body.some(({ type }) => /Declaration$/.test(type)) && source.includes('\\u')) return undefined;
     const count = countWords();
     const text = source.slice(block.start, block.end);
     for (const name of declaredNames(block.body)) {
@@ -260,6 +265,7 @@ export function retire(source, { filename, resolution, names, value }) {
     if (node.type === 'ExpressionStatement' && inScript(node) && lists.test(parent.type)) {
       // Without semicolons, a statement that now starts with a parenthesis would join the one before.
       const text = render(node);
+      if (text === source.slice(node.start, node.end)) return undefined;
       return !separate(node.start, text) && separate(node.start, source.slice(node.start)) ? `;${text}` : text;
     }
     if (node.type === 'JSXExpressionContainer' && /^JSX(?:Element|Fragment)$/.test(parent.type)) {
@@ -269,7 +275,8 @@ export function retire(source, { filename, resolution, names, value }) {
       if (kept !== node.expression && /^JSX/.test(kept.type)) return render(kept);
       if (kept !== node.expression && kept.type === 'NullLiteral') return '';
     }
-    if (/^(?:Logical|Conditional|Unary)Expression$/.test(node.type)) {
+    // Vue decodes entities in a template, so positions there can differ from the text's.
+    if (/^(?:Logical|Conditional|Unary)Expression$/.test(node.type) && (inScript(node) || !/&[#\w]+;/.test(source.slice(Math.max(0, node.start - 8), node.end + 8)))) {
       const constant = constantOf(node);
       if (constant !== undefined) return leave(node, constant);
       const kept = remaining(node);
@@ -321,7 +328,20 @@ function apart(marked, mark, filename) {
     marks.push(text.length);
     return text + piece;
   });
-  let { ast } = parseSource(code, filename);
+  let ast;
+  for (let tries = marks.length; !ast; tries -= 1) {
+    try {
+      ({ ast } = parseSource(code, filename));
+    } catch (error) {
+      // What joined isn't JavaScript, as in `a = 1` and `/b/.test(c)`: end the statement before the error.
+      const lines = code.split('\n').slice(0, error.line - 1);
+      const at = lines.join('\n').length + error.column;
+      const index = marks.findLastIndex(position => position <= at && /[^\s;{}]\s*$/.test(code.slice(Math.max(0, position - 200), position)));
+      if (tries === 0 || index < 0) throw error;
+      code = `${code.slice(0, marks[index])};${code.slice(marks[index])}`;
+      for (let later = index; later < marks.length; later += 1) marks[later] += 1;
+    }
+  }
   const inComment = position => ast.comments.find(({ start, end }) => start <= position && position < end);
   for (let index = marks.length - 1; index >= 0; index -= 1) {
     let before = marks[index];
@@ -364,5 +384,6 @@ function withoutImport(code, filename) {
     const whole = rest && text.slice(from, start).trim() === '';
     text = text.slice(0, whole ? from : start) + (joins ? ';' : '') + text.slice(whole ? end + rest[0].length : end);
   }
-  return text;
+  // A component's second script can import it again, which its view leaves out while the first does.
+  return scripts && imports.length > 0 ? withoutImport(text, filename) : text;
 }
