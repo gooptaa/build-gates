@@ -120,7 +120,7 @@ async function verifyCli() {
   await assertMissing(join(build({ config: 'vite.skipped.config.js',
     env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\]/ }), 'index.html'));
   await assertMissing(join(build({ config: 'vite.component.config.js',
-    env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\][^\n]*does not compile \.vue files[^\n]*Panel\.vue/ }), 'index.html'));
+    env: { BUILD_GATES_TARGET: 'E3' }, fails: /\[BG301\][^\n]*compiles \.vue files only in Vite, from the file as it is written[^\n]*Panel\.vue/ }), 'index.html'));
   console.log('vite build: the plugin rejected an excluded module, and a component file, that import the compile-time API');
 }
 

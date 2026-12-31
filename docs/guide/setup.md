@@ -510,40 +510,63 @@ column can be off.
 
 ## Vue, Svelte, Astro and MDX files
 
-Build Gates compiles JavaScript and TypeScript modules. It does not compile code
-inside a `.vue`, `.svelte`, `.astro` or `.mdx` file: a build with `env()` in one
-fails, and `build-gates validate` and `doctor` report the file. Put the gated
-code in a `.js` or `.ts` module that the component imports. **Choose whole
-components there too:**
-
-```js
-// src/panel.js
-import { env } from 'build-gates/compile-time';
-import NewPanel from './NewPanel.vue';
-import OldPanel from './OldPanel.vue';
-
-export const Panel = env('qa') ? NewPanel : OldPanel;
-```
+With Vite and Vitest, use `env()` in a `.vue` or `.svelte` file as in any other module,
+**in the script and in the template**. The plugin needs no option:
 
 ```vue
 <!-- src/App.vue -->
 <script setup>
-import { Panel } from './panel.js';
+import { env } from 'build-gates/compile-time';
+import NewPanel from './NewPanel.vue';
+import OldPanel from './OldPanel.vue';
 </script>
 
 <template>
-  <Panel />
+  <NewPanel v-if="env('qa')" />
+  <OldPanel v-else />
 </template>
 ```
 
-**In Vue, don't export a boolean and test it in the template.** With
-`export const isQa = env('qa')` and `<NewPanel v-if="isQa" />`, the page looks right, but
-**every build ships both components**, and markup in the template too: Vue's compiled
-template reads the value when it runs, so the bundler can't remove anything. To show
-nothing for the other environments, export `null` in place of the component, and use
-`<component :is="Panel" v-if="Panel" />`.
+```svelte
+<!-- src/App.svelte -->
+<script>
+import { env } from 'build-gates/compile-time';
+import NewPanel from './NewPanel.svelte';
+import OldPanel from './OldPanel.svelte';
+</script>
 
-In Svelte, `{#if isQa}` with an imported boolean does remove the other side.
+{#if env('qa')}
+  <NewPanel />
+{:else}
+  <OldPanel />
+{/if}
+```
+
+A `qa` build ships only `NewPanel`. The same goes for markup in the template, for
+`{{ env('qa') ? 'a' : 'b' }}`, and for a boolean that the component's own script declares.
+
+**Two forms in Vue show the right thing but ship both sides:**
+
+- **`v-show`.** Vue keeps the element and hides it. Use `v-if`.
+- **A boolean imported from another module,** such as `export const isQa = env('qa')`, in
+  a template. Vue reads it when the page runs. Call `env()` in the component, or choose
+  the component in the other module: `export const Panel = env('qa') ? NewPanel : OldPanel`.
+
+Some limits:
+
+- The component must import `env` itself, once, in a `<script>` block, not in a file that
+  `src` names.
+- Templates in another language, such as Pug, can't use `env()`. The script can.
+- A template can't declare a name that the script imports it as, as in
+  `v-for="env in list"`. The build fails and shows where.
+- A Svelte **library** build isn't minified, so it can keep the other side's text. The app
+  that bundles the library removes it.
+- The ESLint plugin doesn't check these files. `build-gates validate` does.
+
+**With other bundlers, and in `.astro` and `.mdx` files,** a build with `env()` in a
+component fails. Put the gated code in a `.js` or `.ts` module that the component imports.
+`validate` and `doctor` report `.astro` and `.mdx` files, but can't tell which bundler
+compiles a `.vue` or `.svelte` file.
 
 ## TypeScript
 

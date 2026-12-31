@@ -765,16 +765,21 @@ keys, the watched config and the check for code compiled for another target all 
 
 ## Vue and Svelte components
 
-`npm run test:components` builds with Vite and the code in the
-[setup guide](guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+`npm run test:components` builds with Vite 8 and the code in the
+[setup guide](guide/setup.md#vue-svelte-astro-and-mdx-files) (#151). The versions are in
+`fixtures/consumer/components/package.json`. It runs with the newest hosts; earlier
+versions of Vite and of the frameworks aren't tested.
 
 | Case | Result |
 | --- | --- |
-| Vue, a component chosen in a module | Each environment ships only its own. |
-| Vue, an imported boolean in the template (`v-if`) | **Every environment ships both.** The guide warns about it. |
-| Svelte, an imported boolean in `{#if}` | Each environment ships only its own. |
-| `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
-| Each of the Vue and Svelte builds above without the plugin | The build fails. |
+| `env()` in a script, `v-if`, `{#if}`, `{{ }}`, an attribute, an event handler, a Vue style's `v-bind()`, and the Options API, in browser and server builds | Each environment ships only its own. |
+| The plugin after the frameworks' plugins | The same. |
+| Vue's `v-show`, and an imported boolean in a Vue template | **Every environment ships both.** The guide warns about them. |
+| An imported boolean in Svelte's `{#if}` | Each environment ships only its own. |
+| The dev server: an edit to a component, and a config without the environment | Serves the edit; answers with `BG102` and the position in the component. |
+| Vitest, for two environments | Both render their own side. |
+| Each of the builds above without the plugin | The build fails. |
+| `env()` in a component with Rollup | The build fails with `BG301`. |
 
 ## Missing plugin messages
 

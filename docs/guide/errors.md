@@ -53,7 +53,7 @@ fails instead of shipping the wrong code.
 | `BG101` | `env()` has no arguments, an argument that is not a string literal, or the same name twice. | `env(name)`, `env('E' + n)`, `env()`, `env('DEV', ...names)`, `env('QA', 'QA')` | Write each name as a literal, once. To choose at run time, use an ordinary variable instead of `env()`. |
 | `BG102` | The name is not in `environments` or `groups`. | `env('E9')`, `env('e3')`, `env('qа')` with a Cyrillic `а`, shown as `"qа" ("q\u0430")` | Correct the name, or add it to the config. |
 | `BG103` | `env` or the specifier is used in a way the compiler cannot replace. | `const f = env`, `env?.('E3')`, `export { env }`, `import * as gates from 'build-gates/compile-time'`, `require('build-gates/compile-time')` | Import `env` by name and call it directly. See [the rules](semantics.md#the-rules-for-env). |
-| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in a `.vue` file | Fix the syntax, or move the code out of a [component file](setup.md#vue-svelte-astro-and-mdx-files). Build Gates compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`, including standard and legacy decorators and `assert` import attributes. A module that only mentions the specifier in a comment is not parsed into an error. If the message says the module nests expressions too deeply, split the deepest expression into named parts. |
+| `BG104` | The module could not be parsed, or its extension is not supported. | A syntax error, or the specifier in an `.astro` file | Fix the syntax, or move the code out of a [component file](setup.md#vue-svelte-astro-and-mdx-files). In Vite, Build Gates also compiles `.vue` and `.svelte`. It compiles `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, and `.cts`, including standard and legacy decorators and `assert` import attributes. A module that only mentions the specifier in a comment is not parsed into an error. If the message says the module nests expressions too deeply, split the deepest expression into named parts. |
 
 The compiler reports every problem in a module together, in source order.
 
@@ -84,8 +84,8 @@ The compiler reports every problem in a module together, in source order.
 - **Rollup, Vite, Vitest, esbuild:** `include` or `exclude` options keep Build
   Gates from compiling a module that uses `env()`. With esbuild, so does
   another plugin that loads the file first.
-- **Rollup, Vite, Vitest, esbuild:** `env()` in a `.vue`, `.svelte`, `.astro` or
-  `.mdx` file, which Build Gates does not compile. Move it to a `.js` or `.ts`
+- **Rollup, Vite, Vitest, esbuild:** `env()` in an `.astro` or `.mdx` file, or outside
+  Vite in a `.vue` or `.svelte` file, which Build Gates does not compile. Move it to a `.js` or `.ts`
   module ([component files](setup.md#vue-svelte-astro-and-mdx-files)). Webpack and
   Rspack report the import as [unresolved](#missing-integration) instead.
 - **esbuild:** `bundle: false`, or `manifest` without `outdir` or `outfile`.

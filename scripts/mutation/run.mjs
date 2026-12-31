@@ -15,7 +15,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const compiler = ['compile.test.js', 'compile-rules.test.js', 'compile-properties.test.js', 'config.test.js'];
+const compiler = ['compile.test.js', 'component-view.test.js', 'compile-rules.test.js', 'compile-properties.test.js', 'config.test.js'];
 const manifests = ['manifest.test.js', 'outputs.test.js'];
 /** Each module, the tests that are about it, and how many changes may survive. */
 const modules = {

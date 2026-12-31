@@ -12,8 +12,10 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - When a watcher and another process built for different targets into one directory at the
   same time, the watcher could forget a file it had built. A build for the other target
   could then bundle that file (#167).
-- The setup guide shows how to gate a whole Vue component, and warns about a form that
-  ships both sides: a gated boolean in a template. See
+- `env()` works inside `.vue` and `.svelte` files with Vite and Vitest: in scripts, in
+  template expressions such as `v-if="env('qa')"` and `{#if env('qa')}`, and in a Vue
+  style's `v-bind()`. `validate` and `list` read them too. The guide lists the forms that
+  still ship both sides: Vue's `v-show`, and a boolean imported into a Vue template. See
   [setup](docs/guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
 - Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
   own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)

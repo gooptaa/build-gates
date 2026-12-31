@@ -16,6 +16,7 @@ export {
   DEFAULT_MANIFEST_FILE, createManifest, parseManifestOption, serializeManifest,
 } from './manifest.js';
 export { componentExtensions, componentReferencesCompileTime, unsupportedFileReason } from './components.js';
+export { isCompiledComponent } from './component-view.js';
 export { inlineScripts } from './html.js';
 export { supportedNode, unsupportedNodeHint } from './node-version.js';
 export { beginOutputs, combineOutputs, settleOutputs, settlePromised } from './outputs.js';

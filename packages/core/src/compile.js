@@ -6,6 +6,7 @@ import MagicString from 'magic-string';
 
 import { environmentsOf } from './config.js';
 import { BuildGatesError, codes, quoteName } from './diagnostics.js';
+import { isCompiledComponent, viewComponent } from './component-view.js';
 import { stampComment } from './provenance.js';
 
 const traverse = traverseModule.default ?? traverseModule;
@@ -93,8 +94,13 @@ function excerpt(source, node) {
 /** `assert {` after a static import's or re-export's module specifier. */
 const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
 
-function parseModule(source, filename) {
-  const variants = parserPlugins[extname(filename).toLowerCase()];
+/** What to parse for a file: a component's view as one module, or the source itself. */
+const viewOf = (source, filename) => (isCompiledComponent(filename)
+  ? viewComponent(source, filename, mentionsSpecifier) : { text: source, filename, repeated: [] });
+
+/** `kind`: a file name whose extension says how to parse, when the file's own does not. */
+function parseModule(source, filename, kind = filename) {
+  const variants = parserPlugins[extname(kind).toLowerCase()];
   if (!variants) {
     throw new BuildGatesError(codes.PARSE_FAILED,
       `cannot parse a module with this extension; supported: ${supportedExtensions.join(', ')}.`,
@@ -329,11 +335,12 @@ function otherReferenceVisitor(found) {
  */
 export function referencesCompileTime(source, filename, { runtimeOnly = false } = {}) {
   if (!mentionsSpecifier(source)) return false;
+  const view = viewOf(source, filename);
   let ast;
   try {
-    ast = parseModule(source, filename);
+    ast = parseModule(view.text, filename, view.filename);
   } catch {
-    return quotesSpecifier(source);
+    return quotesSpecifier(view.text);
   }
   return mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER && !(runtimeOnly && isTypeOnlyImport(node)))
@@ -372,13 +379,14 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   }
   if (!mentionsSpecifier(source)) return null;
 
+  const view = viewOf(source, filename);
   let ast;
   try {
-    ast = parseModule(source, filename);
+    ast = parseModule(view.text, filename, view.filename);
   } catch (error) {
     // Syntax Build Gates cannot parse, in a module that only mentions the
     // specifier, is the host's to build or reject.
-    if (!quotesSpecifier(source)) return null;
+    if (!quotesSpecifier(view.text)) return null;
     throw error;
   }
   // A module that only mentions the specifier, in a comment or a string, is
@@ -406,7 +414,8 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   const removed = new Set([...imports, ...typeReexports]);
   const keepsModuleSyntax = ast.program.body.some(node => !removed.has(node)
     && moduleSyntax.has(node.type) && node.importKind !== 'type' && node.exportKind !== 'type');
-  let marker = keepsModuleSyntax ? ';' : 'export {};';
+  // A component's script is always a module, and Vue's setup script can't export.
+  let marker = keepsModuleSyntax || view.text !== source ? ';' : 'export {};';
 
   const locals = new Set();
   for (const declaration of imports) {
@@ -433,6 +442,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
     edits.overwrite(declaration.start, declaration.end, marker);
     marker = ';';
   }
+  for (const { start, end } of view.repeated) edits.overwrite(start, end, ';');
   for (const node of typeReexports) {
     edits.overwrite(node.start, node.end, marker);
     marker = ';';
@@ -528,7 +538,10 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   }
 
   // After the last statement, so no mapping moves (ADR 0016).
-  if (stamp !== undefined) edits.append(`${source.endsWith('\n') ? '' : '\n'}${stampComment(stamp)}\n`);
+  if (stamp !== undefined) {
+    const end = view.end ?? source.length;
+    edits.appendLeft(end, `${source[end - 1] === '\n' ? '' : '\n'}${stampComment(stamp)}\n`);
+  }
   const code = edits.toString();
   assertNoResidualImport(code, filename);
   return {
@@ -553,7 +566,8 @@ function configured({ environments, groups }) {
 /** Internal invariant: a transformed module never imports the compile-time specifier. */
 function assertNoResidualImport(code, filename) {
   if (!mentionsSpecifier(code)) return;
-  const ast = parseModule(code, filename);
+  const view = viewOf(code, filename);
+  const ast = parseModule(view.text, filename, view.filename);
   const residual = mayReference(ast) && (ast.program.body.some(node => node.type === 'ImportDeclaration'
     && node.source.value === COMPILE_TIME_SPECIFIER) || otherModuleReferences(ast, filename).some(({ typeOnly }) => !typeOnly));
   if (residual) {

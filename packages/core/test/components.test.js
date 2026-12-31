@@ -50,7 +50,8 @@ describe('component files', () => {
   });
 
   test('explains only an extension the compiler does not support', () => {
-    assert.match(unsupportedFileReason('/a/B.vue?vue&type=script'), /does not compile \.vue files/);
+    assert.match(unsupportedFileReason('/a/B.astro?x'), /does not compile \.astro files/);
+    assert.match(unsupportedFileReason('/a/B.vue?vue&type=script'), /compiles \.vue files only in Vite/);
     assert.equal(unsupportedFileReason('/a/b.ts'), undefined);
     assert.equal(unsupportedFileReason('\0virtual'), undefined);
     assert.equal(unsupportedFileReason(undefined), undefined);

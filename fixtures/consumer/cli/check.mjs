@@ -104,18 +104,25 @@ async function verifyValidate() {
     await rm(join(root, 'src/escaped.js'));
   }
 
-  // A component file that uses env() fails its build, so validate and doctor
-  // report it; one that only mentions the specifier passes (#142).
-  await writeFile(join(root, 'src/Panel.vue'),
-    "<script setup>\nimport { env } from 'build-gates/compile-time';\nconst on = env('E3');\n</script>\n<template><p>{{ on }}</p></template>\n");
+  // An Astro file that uses env() fails its build, so validate and doctor
+  // report it; one that only mentions the specifier passes (#142). Vue's and
+  // Svelte's are compiled, templates included (#151).
+  await writeFile(join(root, 'src/Panel.astro'), "---\nimport { env } from 'build-gates/compile-time';\nconst on = env('E3');\n---\n<p>{on}</p>\n");
   await writeFile(join(root, 'src/Notes.svelte'), '<!-- See build-gates/compile-time. -->\n<p>notes</p>\n');
+  const gated = name => `<script setup>\nimport { env } from 'build-gates/compile-time';\n</script>\n<template>\n  <p v-if="env('${name}')" />\n</template>\n`;
+  await writeFile(join(root, 'src/Gated.vue'), gated('E3'));
   try {
-    const output = cli(['validate', '--all-targets', 'src'], { fails: /\[BG104\][^]*src\/Panel\.vue/ });
+    const output = cli(['validate', '--all-targets', 'src'], { fails: /\[BG104\][^]*src\/Panel\.astro/ });
     assert.match(output, /Move the code that uses env\(\) to a \.js or \.ts module/);
-    assert.match(output, /1 error in the 2 modules that use build-gates\/compile-time/);
-    assert.match(cli(['doctor'], { target: 'E3', fails: /\[BG104\]/ }), /^fail\s+sources\s+\[BG104\][^\n]*Panel\.vue/m);
+    assert.match(output, /1 error in the 3 modules that use build-gates\/compile-time/);
+    assert.match(cli(['doctor'], { target: 'E3', fails: /\[BG104\]/ }), /^fail\s+sources\s+\[BG104\][^\n]*Panel\.astro/m);
+    await rm(join(root, 'src/Panel.astro'));
+    assert.match(cli(['list', 'src/Gated.vue']), /5:12\s+env\('E3'\)/);
+    await writeFile(join(root, 'src/Gated.vue'), gated('E33'));
+    cli(['validate', '--all-targets', 'src'], { fails: /\[BG102\][^\n]*Gated\.vue:5:16/ });
   } finally {
-    await rm(join(root, 'src/Panel.vue'));
+    await rm(join(root, 'src/Panel.astro'), { force: true });
+    await rm(join(root, 'src/Gated.vue'));
     await rm(join(root, 'src/Notes.svelte'));
   }
 

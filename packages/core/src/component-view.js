@@ -1,0 +1,357 @@
+import { extname } from 'node:path';
+
+/** Component files whose modules Build Gates compiles, before the framework's own plugin does (ADR 0017). */
+export const compiledComponents = Object.freeze(['.vue', '.svelte']);
+
+export const isCompiledComponent = filename => compiledComponents.includes(extname(filename ?? '').toLowerCase());
+
+const space = character => character === ' ' || character === '\t' || character === '\n' || character === '\r' || character === '\f';
+
+/** Where a JavaScript expression that opened before `at` with a brace ends: its closing brace, or -1. */
+function closingBrace(text, at, end) {
+  let depth = 0;
+  for (let index = at; index < end; index += 1) {
+    const character = text[index];
+    if (character === '"' || character === "'") {
+      for (index += 1; index < end && text[index] !== character; index += 1) if (text[index] === '\\') index += 1;
+    } else if (character === '`') {
+      for (index += 1; index < end && text[index] !== '`'; index += 1) {
+        if (text[index] === '\\') index += 1;
+        else if (text[index] === '$' && text[index + 1] === '{') {
+          index = closingBrace(text, index + 2, end);
+          if (index < 0) return -1;
+        }
+      }
+    } else if (text.startsWith('//', index)) {
+      while (index + 1 < end && text[index + 1] !== '\n') index += 1;
+    } else if (text.startsWith('/*', index)) {
+      index = text.indexOf('*/', index + 2) + 1;
+      if (index <= 0) return -1;
+    } else if (character === '{') {
+      depth += 1;
+    } else if (character === '}') {
+      if (depth === 0) return index;
+      depth -= 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Read a start tag from its name on: its attributes and where it ends.
+ * `onBrace` is told of each brace outside a value, as in Svelte's `{...props}`.
+ */
+function readTag(text, at, end, { braces }) {
+  const attributes = [];
+  let index = at;
+  while (index < end) {
+    while (index < end && space(text[index])) index += 1;
+    if (text[index] === '>') return { attributes, end: index + 1, empty: text[index - 1] === '/' };
+    if (braces && text[index] === '{') {
+      const close = closingBrace(text, index + 1, end);
+      if (close < 0) break;
+      attributes.push({ name: '', start: index, end: close + 1, value: { start: index, end: close + 1 } });
+      index = close + 1;
+      continue;
+    }
+    const start = index;
+    // A first `=` or `/` is part of no name; take it, so that this moves on.
+    index += 1;
+    while (index < end && !space(text[index]) && !'=>/'.includes(text[index])) index += 1;
+    const attribute = { name: text.slice(start, index), start, end: index };
+    let next = index;
+    while (next < end && space(text[next])) next += 1;
+    if (text[next] === '=') {
+      next += 1;
+      while (next < end && space(text[next])) next += 1;
+      const quote = text[next];
+      if (quote === '"' || quote === "'") {
+        let close = next + 1;
+        while (close < end && text[close] !== quote) {
+          if (braces && text[close] === '{') close = closingBrace(text, close + 1, end);
+          if (close < 0) return undefined;
+          close += 1;
+        }
+        attribute.value = { start: next + 1, end: close };
+        index = close + 1;
+      } else {
+        let close = next;
+        while (close < end && !space(text[close]) && text[close] !== '>') {
+          if (braces && text[close] === '{') close = closingBrace(text, close + 1, end);
+          if (close < 0) return undefined;
+          close += 1;
+        }
+        attribute.value = { start: next, end: close };
+        index = close;
+      }
+    }
+    attributes.push(attribute);
+  }
+  return undefined;
+}
+
+const tagName = /[A-Za-z][^\s/>]*/y;
+function nameAt(text, at) {
+  tagName.lastIndex = at;
+  return tagName.exec(text)?.[0];
+}
+
+/** Where a raw-text element's content ends: at its closing tag, or the end of the file. */
+function rawEnd(text, name, from) {
+  const pattern = new RegExp(`</${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s/>])`, 'ig');
+  pattern.lastIndex = from;
+  return pattern.exec(text)?.index ?? text.length;
+}
+
+const attributeOf = (text, { attributes }, name) => {
+  const value = attributes.find(attribute => attribute.name === name)?.value;
+  return value && text.slice(value.start, value.end);
+};
+
+/** The script of a tag, unless it holds data or its code is in another file. */
+function scriptOf(text, tag, end) {
+  const type = attributeOf(text, tag, 'type');
+  if (type !== undefined && !/^(?:module|(?:text|application)\/(?:javascript|typescript|ecmascript|babel))$/i.test(type)) return undefined;
+  if (tag.attributes.some(({ name }) => name === 'src')) return undefined;
+  return { start: tag.end, end, lang: attributeOf(text, tag, 'lang') };
+}
+
+/** The top-level blocks of a Vue component. Every block but an HTML template is raw text, as in Vue's parser. */
+function readVue(text) {
+  const scripts = [];
+  const templates = [];
+  const styles = [];
+  for (let at = text.indexOf('<'); at >= 0; at = text.indexOf('<', at)) {
+    if (text.startsWith('<!--', at)) {
+      const close = text.indexOf('-->', at + 4);
+      if (close < 0) break;
+      at = close + 3;
+      continue;
+    }
+    const name = nameAt(text, at + 1);
+    const tag = name && readTag(text, at + 1 + name.length, text.length, { braces: false });
+    if (!tag) {
+      at += 1;
+      continue;
+    }
+    if (tag.empty) {
+      at = tag.end;
+      continue;
+    }
+    const lang = attributeOf(text, tag, 'lang');
+    const html = name === 'template' && (lang === undefined || lang === 'html');
+    let end = html ? tag.end : rawEnd(text, name, tag.end);
+    if (html) {
+      // Templates nest, so take the closing tag that matches.
+      const nested = /<!--[\s\S]*?-->|<template(?=[\s/>])|<\/template(?=[\s>])/g;
+      nested.lastIndex = tag.end;
+      for (let depth = 1; depth > 0;) {
+        const match = nested.exec(text);
+        if (!match) {
+          end = text.length;
+          break;
+        }
+        if (match[0].startsWith('</')) depth -= 1;
+        else if (match[0] === '<template') {
+          const inner = readTag(text, nested.lastIndex, text.length, { braces: false });
+          if (inner) nested.lastIndex = inner.end;
+          if (!inner?.empty) depth += 1;
+        }
+        end = match.index;
+      }
+    }
+    if (name === 'script') {
+      const script = scriptOf(text, tag, end);
+      if (script) scripts.push(script);
+    } else if (name === 'template') {
+      templates.push({ start: tag.end, end, html });
+    } else if (name === 'style') {
+      styles.push({ start: tag.end, end });
+    }
+    at = Math.max(end, tag.end);
+    if (text[at] === '<') at += 2;
+  }
+  return { scripts, templates, styles };
+}
+
+/** The expressions of `v-bind()` in a component's CSS. */
+function styleExpressions(text, { start, end }) {
+  const css = text.slice(start, end);
+  return [...css.matchAll(/v-bind\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]+))/g)].map(match => {
+    const value = match[1] ?? match[2] ?? match[3];
+    const to = start + match.index + match[0].length - (match[3] === undefined ? 1 : 0);
+    return { start: to - value.length, end: to };
+  });
+}
+
+/** Vue's template expressions: interpolations, and the values of directives. */
+function vueExpressions(text, { start, end, html }, mentions) {
+  // Another template language, such as Pug: its expressions are not known.
+  if (!html) return mentions(text.slice(start, end)) ? [{ start, end, opaque: true }] : [];
+  const found = [];
+  for (let at = start; at < end;) {
+    if (text.startsWith('<!--', at)) {
+      const close = text.indexOf('-->', at + 4);
+      at = close < 0 ? end : close + 3;
+    } else if (text.startsWith('{{', at)) {
+      const close = text.indexOf('}}', at + 2);
+      if (close < 0 || close > end) break;
+      found.push({ start: at + 2, end: close });
+      at = close + 2;
+    } else if (text[at] === '<' && nameAt(text, at + 1)) {
+      const name = nameAt(text, at + 1);
+      const tag = readTag(text, at + 1 + name.length, end, { braces: false });
+      if (!tag) break;
+      for (const { name: attribute, value, start: from, end: to } of tag.attributes) {
+        if (!/^(?:v-|[:@#.])/.test(attribute)) continue;
+        if (!value) {
+          // `:env` is short for `:env="env"`.
+          const argument = /^(?::|v-bind:|\.)([\w$]+)/.exec(attribute);
+          if (argument) found.push({ start: from + argument[0].length - argument[1].length, end: to });
+          continue;
+        }
+        const loop = attribute === 'v-for' && /^[\s\S]*?\s(?:in|of)\s/.exec(text.slice(value.start, value.end))?.[0];
+        if (loop && !mentions(loop)) found.push({ start: value.start + loop.length, end: value.end });
+        else {
+          found.push({ ...value, statements: /^(?:@|v-on:)/.test(attribute),
+            declares: Boolean(loop) || /^(?:#|v-slot)/.test(attribute) });
+        }
+      }
+      at = tag.end;
+    } else {
+      at += 1;
+    }
+  }
+  return found;
+}
+
+// `{#if x}`, `{:else if x}`, `{@html x}`, `{...x}`: what comes before the expression.
+const svelteSigil = /^\s*(?:(?:#[a-z]+|:else\s+if|:[a-z]+|@[a-z]+)(?![\w$])|\.\.\.|(?:const|let)\s)/;
+const svelteDeclares = /^\s*(?:#(?:each|await|snippet)|:then|:catch|const\s|let\s|@const)(?![\w$])/;
+
+/** The scripts and template expressions of a Svelte component. */
+function readSvelte(text) {
+  const scripts = [];
+  const expressions = [];
+  const add = (from, to) => {
+    const sigil = svelteSigil.exec(text.slice(from, to))?.[0] ?? '';
+    expressions.push({ start: from + sigil.length, end: to, declares: svelteDeclares.test(text.slice(from, to)) });
+  };
+  const inside = (from, to) => {
+    for (let at = from; at < to; at += 1) {
+      if (text[at] !== '{') continue;
+      const close = closingBrace(text, at + 1, to);
+      if (close < 0) return;
+      add(at + 1, close);
+      at = close;
+    }
+  };
+  let head = false;
+  for (let at = 0; at < text.length;) {
+    if (text.startsWith('<!--', at)) {
+      const close = text.indexOf('-->', at + 4);
+      at = close < 0 ? text.length : close + 3;
+    } else if (text.startsWith('</svelte:head', at)) {
+      head = false;
+      at += 2;
+    } else if (text[at] === '{') {
+      const close = closingBrace(text, at + 1, text.length);
+      if (close < 0) break;
+      add(at + 1, close);
+      at = close + 1;
+    } else if (text[at] === '<' && nameAt(text, at + 1)) {
+      const name = nameAt(text, at + 1);
+      const tag = readTag(text, at + 1 + name.length, text.length, { braces: true });
+      if (!tag) break;
+      if (name === 'svelte:head' && !tag.empty) head = true;
+      for (const attribute of tag.attributes) {
+        if (attribute.value) inside(attribute.value.start, attribute.value.end);
+        const argument = /^(let|bind|class|style):([\w$]+)/.exec(attribute.name);
+        // `let:env` declares it, and `class:env` is short for `class:env={env}`.
+        if (argument && (argument[1] === 'let' || !attribute.value)) {
+          const from = attribute.start + argument[1].length + 1;
+          expressions.push({ start: from, end: from + argument[2].length, declares: true });
+        }
+      }
+      at = tag.end;
+      if ((name === 'script' || name === 'style') && !tag.empty) {
+        const end = rawEnd(text, name, tag.end);
+        const script = name === 'script' && !head && scriptOf(text, tag, end);
+        if (script) scripts.push(script);
+        at = end;
+      }
+    } else {
+      at += 1;
+    }
+  }
+  return { scripts, expressions };
+}
+
+const importedAs = /(?:\benv|["']env["'])\s+as\s+([\p{ID_Start}$_][\p{ID_Continue}$]*)/gu;
+const plainImport = /import\s*\{\s*env\s*,?\s*\}\s*from\s*(["'])build-gates\/compile-time\1/g;
+
+/**
+ * A component as one JavaScript module with every position unchanged: its
+ * scripts, and the template expressions that name an import from the
+ * compile-time module, each as a statement of its own. Everything else is
+ * blank. So the compiler's rules, scopes and positions apply as they are, and
+ * its edits fit the component's own text.
+ *
+ * @param {string} source
+ * @param {string} filename
+ * @param {(text: string) => boolean} usesModule whether a script may import the compile-time module
+ * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[] }}
+ *   `filename` says how to parse it, `end` is where the last script ends, and
+ *   `repeated` are imports that an earlier script already has.
+ */
+export function viewComponent(source, filename, usesModule) {
+  const vue = extname(filename).toLowerCase() === '.vue';
+  const { scripts, templates, styles, expressions } = vue ? readVue(source) : readSvelte(source);
+  const text = source.split('');
+  const view = text.map(character => (/[\n\r\u2028\u2029]/.test(character) ? character : ' '));
+  const show = (from, to) => { for (let index = from; index < to; index += 1) view[index] = text[index]; };
+  const repeated = [];
+  let imported = false;
+  for (const { start, end } of scripts) {
+    show(start, end);
+    if (end < view.length) view[end] = ';';
+    for (const match of source.slice(start, end).matchAll(plainImport)) {
+      if (imported) {
+        const from = start + match.index;
+        const to = from + match[0].length;
+        repeated.push({ start: from, end: to });
+        for (let index = from; index < to; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' ';
+      }
+      imported = true;
+    }
+  }
+  const code = scripts.map(({ start, end }) => source.slice(start, end)).join('\n');
+  const lang = scripts.some(script => /^[jt]sx$/.test(script.lang ?? '')) ? 'tsx' : 'ts';
+  if (usesModule(code)) {
+    const names = new Set(['env', ...[...code.matchAll(importedAs)].map(match => match[1])]);
+    const list = [...names].map(name => name.replace(/\$/g, '\\$')).join('|');
+    const name = new RegExp(`(?<![\\p{ID_Continue}$.])(?:${list})(?![\\p{ID_Continue}$])`, 'gu');
+    const mentions = value => value.search(name) >= 0;
+    const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions)),
+      ...styles.flatMap(style => styleExpressions(source, style))] : expressions;
+    for (const { start, end, statements, declares, opaque } of all) {
+      const value = source.slice(start, end);
+      if (!mentions(value)) continue;
+      const before = start - 1;
+      // A name that the template declares, or an expression in a language
+      // that is not read: show the name alone, which is not a call, so the
+      // compiler rejects it where it is.
+      const bare = [...value.matchAll(name)].find(match => opaque || (declares && !/^\s*\(/.test(value.slice(match.index + match[0].length))));
+      if (bare) {
+        view[start + bare.index - 1] = ';';
+        show(start + bare.index, start + bare.index + bare[0].length);
+        if (start + bare.index + bare[0].length < view.length) view[start + bare.index + bare[0].length] = ';';
+        continue;
+      }
+      view[before] = statements ? '{' : /^\s*(?:\{|function\b|class\b)/.test(value) ? '+' : ';';
+      show(start, end);
+      if (end < view.length) view[end] = statements ? '}' : ';';
+    }
+  }
+  return { text: view.join(''), filename: `component.${lang}`, end: scripts.at(-1)?.end, repeated };
+}
