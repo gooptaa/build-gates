@@ -43,7 +43,7 @@ can't decompress a file, it exits with 1. Treat every code but 0 as a failure.
 
 ## Output for tools
 
-`init`, `validate`, `test`, `doctor`, `scan` and `report --verify` take `--format`:
+`init`, `validate`, `list`, `test`, `doctor`, `scan` and `report --verify` take `--format`:
 
 - `text`, the default, is for people, and its wording can change in any release.
 - `github` prints the text, then a GitHub Actions annotation for each problem and
@@ -76,6 +76,7 @@ The rest depends on the command:
 | --- | --- | --- |
 | `init` | `configFile`, `created` (whether it wrote the config), `environments`, and `steps`: what is left to add, each with a `tool`, the `file`, the `code` and a `note`. `warnings`, like `problems` | `check`, `code` and `hint`, as for `doctor` |
 | `validate` | `configFile`, `targets`, and `modules`, the files that use `env()` | `code`, such as `BG102`, `hint`, and the `targets` it fails for |
+| `list` | `configFile`, `environments`, `modules` as for `validate`, and `gates`: each `env()` call shown, with its `file`, `line`, `column`, `names` as written, and the `environments` where it is true | `code` and `hint`, for a module that doesn't compile. Its calls aren't in `gates` |
 | `test` | `results`: for each `target`, `passed`, and `failure` if it failed | `targets` |
 | `doctor` | `checks`: for each `name`, a `status` of `ok`, `warn`, `fail` or `skip`, and `detail`. `warnings`, like `problems` | `check`, the name of the check, and `code` and `hint` if it has them |
 | `scan` | `filesScanned`, `expectedTarget`, `stamps` (each `stamp`, with the `targets` and `files` that have it), and `unreadable`, the files it couldn't decompress | `kind`: `specifier`, `map-source`, `forbidden-text` or `stamp`. `text`, the forbidden text, and `offset`, its position in bytes in a binary file |

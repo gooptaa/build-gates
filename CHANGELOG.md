@@ -9,6 +9,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- `build-gates list` shows each `env()` call and the environments where it is true, with
+  `--target`, `--name` and `--format json` (#148).
 - New command: `build-gates init` writes the config and prints the code to add for each
   of your tools. See [setup](docs/guide/setup.md#start-with-init) (#147).
 - With Rspack, or Webpack in watch mode, a build that ran while a library's

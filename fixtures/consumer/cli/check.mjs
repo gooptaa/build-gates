@@ -181,6 +181,8 @@ async function verifyFormats() {
     assert.equal(unchecked(['validate', '--config', 'missing.js', '--target', 'E2'], 'BG004', /does not exist/).file, 'missing.js');
     unchecked(['validate', '--nope'], undefined, /--nope/);
     unchecked(['nope'], undefined, /Unknown command: nope/);
+    unchecked(['list', '--target', 'E9'], 'BG002', /E9/);
+    unchecked(['list', '--name', 'E9', 'src'], undefined, /--name E9 is not a configured/);
     unchecked(['scan', 'formats/empty'], undefined, /nothing to scan/);
     unchecked(['report', '--verify', 'formats/missing.json'], undefined, /no such file/);
     unchecked(['report', '--target', 'E2'], undefined, /--format needs --verify/);
@@ -629,6 +631,46 @@ async function verifyGroups() {
   console.log('cli: with groups, validate and test run environments only, a group is not a target, and --verify catches a membership change');
 }
 
+/** Issue #148: every env() call, and where it is true. */
+async function verifyList() {
+  const configFile = join(root, 'build-gates.config.js');
+  const original = await readFile(configFile, 'utf8');
+  const dir = join(root, 'gates');
+  await mkdir(dir);
+  await writeFile(configFile, configSource(allNames, { EARLY: ['E0', 'E1'], LATE: ['E2', 'E3'] }));
+  await writeFile(join(dir, 'a.ts'), "import { env } from 'build-gates/compile-time';\n" +
+    "export const early = env('EARLY', 'E2'); export const all = env('EARLY', 'LATE');\nexport const last: boolean = env('E3');\n");
+  // An alias, and a local function with the same name: these need scopes.
+  await writeFile(join(dir, 'b.js'), "import { env as on } from 'build-gates/compile-time';\n" +
+    "export const b = on(`E3`);\nexport const c = (on => on('E1'))(x => x);\n");
+  await writeFile(join(dir, 'none.js'), "// build-gates/compile-time\nexport const env = name => name;\nenv('E3');\n");
+  const gates = (args, options) => JSON.parse(cli(['list', '--format', 'json', ...args, 'gates'], options)).gates
+    .map(({ file, line, column, names, environments }) => [`${file}:${line}:${column}`, names.join(), environments.join()]);
+  const early = ['gates/a.ts:2:22', 'EARLY,E2', 'E0,E1,E2'];
+  const all = ['gates/a.ts:2:61', 'EARLY,LATE', 'E0,E1,E2,E3'];
+  const last = ['gates/a.ts:3:30', 'E3', 'E3'];
+  const alias = ['gates/b.js:2:18', 'E3', 'E3'];
+  try {
+    assert.deepEqual(gates([]), [early, all, last, alias]);
+    assert.deepEqual(gates([], { target: 'E0' }), [early, all, last, alias], 'the variable is for builds');
+    assert.deepEqual(gates(['--target', 'E3']), [all, last, alias]);
+    assert.deepEqual(gates(['--name', 'E3']), [last, alias]);
+    assert.deepEqual(gates(['--name', 'EARLY', '--target', 'E3']), [all]);
+    const text = cli(['list', 'gates']);
+    assert.match(text, /^gates\/a\.ts\n {2}2:22 +env\('EARLY', 'E2'\) {2}true for E0, E1, E2\n {2}2:61 +env\('EARLY', 'LATE'\) {2}true for every environment$/m);
+    assert.match(text, /^4 env\(\) calls in 2 modules\. 1 is true for every environment/m);
+    assert.match(cli(['list', '--name', 'E3', 'gates']), /^2 of 4 env\(\) calls in 2 modules\.$/m);
+
+    // The calls that a module's error leaves out are said to be missing.
+    await writeFile(join(dir, 'bad.js'), "import { env } from 'build-gates/compile-time';\nenv('E3'); env('E9');\n");
+    assert.match(cli(['list', 'gates'], { fails: /\[BG102\]/ }), /4 env\(\) calls[\s\S]*leaves out 1 module that does not compile/);
+  } finally {
+    await rm(dir, { recursive: true });
+    await writeFile(configFile, original);
+  }
+  console.log('cli: list shows each env() call and where it is true, by target and by name, and says which modules it leaves out');
+}
+
 async function verifyDoctor() {
   await writeFile(join(root, 'tsconfig.json'),
     JSON.stringify({ compilerOptions: { module: 'esnext', moduleResolution: 'bundler', noEmit: true } }));
@@ -891,6 +933,7 @@ try {
   await verifyTest();
   await verifyReport();
   await verifyGroups();
+  await verifyList();
   await verifyScan();
   await verifyProvenance();
   await verifyDoctor();

@@ -357,11 +357,13 @@ export function referencesCompileTime(source, filename, { runtimeOnly = false } 
  *   resolution: { config: { environments: readonly string[] }, target: string },
  *   sourceMap?: boolean,
  *   stamp?: string,
+ *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }) => void,
  * }} options `resolution` is the result of `resolveBuildGates`. `stamp`, from
- *   `targetStamp`, is appended as a legal comment (ADR 0016).
+ *   `targetStamp`, is appended as a legal comment (ADR 0016). `onCall` gets each
+ *   call it replaces, in no particular order, with the environments where it is true.
  * @returns {{ code: string, map: object | null } | null}
  */
-export function transform(source, { filename, resolution, sourceMap = true, stamp }) {
+export function transform(source, { filename, resolution, sourceMap = true, stamp, onCall }) {
   const { config, target } = resolution;
   const { environments } = config;
   if (!environments.includes(target)) {
@@ -464,6 +466,8 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
         config.groups ? 'environment or group' : 'environment'}. ${configured(config)}`);
     }
     if (unknown.length > 0) return;
+    onCall?.({ names: values, line: call.loc.start.line, column: call.loc.start.column + 1,
+      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) });
     const value = expanded.some(names => names.includes(target));
     edits.overwrite(call.start, call.end, replacement(source, call, value));
   };

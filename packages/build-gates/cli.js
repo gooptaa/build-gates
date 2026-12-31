@@ -34,6 +34,9 @@ Commands:
                          project's tools. Changes no existing file.
   validate [paths...]    Check that every module that uses ${COMPILE_TIME_SPECIFIER}
                          compiles for the target, or for every target.
+  list [paths...]        Show each env() call, and the environments where it is
+                         true. --target shows those that are true for it, and
+                         --name those that name an environment or a group.
   test -- <command>      Run a command once for each target and report each result.
   doctor                 Check the config, target, installed hosts, adapter setup,
                          TypeScript resolution, sources, Nx or Turborepo cache
@@ -57,6 +60,7 @@ Options:
   --target <name>        The target. validate and doctor default to ${TARGET_ENV_VAR};
                          test accepts it more than once.
   --all-targets          Every configured environment (validate and test).
+  --name <name>          The environment or group whose calls list shows.
   --environments <names> The environments for init, separated by commas.
   --config <path>        The config file. Defaults to the nearest one above the
                          working directory.
@@ -154,9 +158,10 @@ const findSources = paths => findFiles(paths, path =>
 /**
  * Compile every module that refers to the compile-time API for each
  * resolution. Returns the modules checked and one entry per distinct error,
- * with the targets it failed for.
+ * with the targets it failed for. `onCalls` gets the env() calls of each module
+ * that compiles.
  */
-async function compileSources(files, resolutions) {
+async function compileSources(files, resolutions, onCalls) {
   const modules = [];
   const failures = new Map();
   for (const file of files) {
@@ -165,7 +170,9 @@ async function compileSources(files, resolutions) {
     modules.push(file);
     for (const resolution of resolutions) {
       try {
-        transform(source, { filename: file, resolution, sourceMap: false });
+        const calls = [];
+        transform(source, { filename: file, resolution, sourceMap: false, onCall: call => calls.push(call) });
+        onCalls?.(file, calls);
       } catch (error) {
         if (!(error instanceof BuildGatesError)) throw error;
         const entry = failures.get(error.message) ?? { error, targets: [] };
@@ -210,6 +217,44 @@ async function validate(args) {
   say(`${all} ${COMPILE_TIME_SPECIFIER} ${modules.length === 1 ? 'compiles' : 'compile'} for ${targets.join(', ')}.`);
   say('This does not run your build or tests: use build-gates test for that.');
   return result;
+}
+
+/** Every env() call under the paths, and the environments where it is true (issue #148). */
+async function list(args) {
+  const { values, positionals } = parse(args, { target: { type: 'string' }, name: { type: 'string' }, config: { type: 'string' } });
+  if (values.help) return help('list [--target <name>] [--name <name>] [--config <path>] [--format <format>] [paths...]');
+  const { config } = readConfig(values.config);
+  const { environments, groups = {} } = config;
+  const { target, name } = values;
+  // The calls are the same for every target. A target in the environment is for builds, so it filters nothing.
+  const resolution = resolveBuildGates({ cli: { target: target ?? environments[0], config: values.config } });
+  if (name !== undefined && !environments.includes(name) && !Object.hasOwn(groups, name)) {
+    throw new UsageError(`--name ${name} is not a configured environment or group. Configured: ${[...environments, ...Object.keys(groups)].join(', ')}.`);
+  }
+  const paths = positionals.length > 0 ? positionals : ['.'];
+  const gates = [];
+  const { modules, failures } = await compileSources(await findSources(paths), [resolution],
+    (file, calls) => gates.push(...calls.sort((a, b) => a.line - b.line || a.column - b.column).map(call => ({ file, ...call }))));
+  const shown = gates.filter(gate => (target === undefined || gate.environments.includes(target)) && (name === undefined || gate.names.includes(name)));
+
+  const { configFile } = resolution;
+  say(`Config: ${display(configFile)}. Environments: ${environments.join(', ')}.`);
+  let last;
+  for (const { file, line, column, names, environments: where } of shown) {
+    if (file !== last) say(`\n${display(file)}`);
+    last = file;
+    say(`  ${`${line}:${column}`.padEnd(8)}env(${names.map(item => `'${item}'`).join(', ')})  ${where.length === environments.length ? 'true for every environment' : `true for ${where.join(', ')}`}`);
+  }
+  const always = shown.filter(gate => gate.environments.length === environments.length).length;
+  const filtered = shown.length === gates.length ? '' : ` of ${gates.length}`;
+  say(`\n${shown.length}${filtered} env() ${shown.length === 1 && !filtered ? 'call' : 'calls'} in ${plural(new Set(shown.map(({ file }) => file)).size, 'module', 'modules')}.${
+    always > 0 ? ` ${always} ${always === 1 ? 'is' : 'are'} true for every environment, so nothing is gated there.` : ''}`);
+  if (failures.length > 0) {
+    printFailures(failures, [resolution.target]);
+    complain(`The list leaves out ${plural(new Set(failures.map(({ error }) => error.file)).size, 'module that does', 'modules that do')} not compile.`);
+  }
+  return { configFile: dataPath(configFile), environments, modules: modules.map(dataPath), gates: shown.map(gate => ({ ...gate, file: dataPath(gate.file) })),
+    problems: failures.flatMap(({ error }) => errorProblems(error)) };
 }
 
 /**
@@ -1005,7 +1050,7 @@ async function scan(args) {
   return result;
 }
 
-const commands = { init, validate, test, doctor, report, scan };
+const commands = { init, validate, list, test, doctor, report, scan };
 
 /** The --format given, even when the other arguments are wrong, so that error is reported in it too. */
 function requestedFormat(args) {

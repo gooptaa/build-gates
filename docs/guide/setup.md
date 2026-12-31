@@ -454,6 +454,7 @@ The `build-gates` command ships with the package.
 | --- | --- |
 | `build-gates init` | Writes the config and prints what to add for each tool. See [above](#start-with-init). |
 | `build-gates validate --all-targets src` | Compiles every module under `src` that uses `env()`, for every environment, without building. Finds errors in files no entry reaches yet. |
+| `build-gates list src` | Shows each `env()` call and the environments where it is true, and counts those that are true everywhere. `--target E3` shows what E3 turns on. `--name E3` shows the calls that name E3: read those before you remove it from the config. |
 | `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
 | `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, sources, Nx or Turborepo cache inputs, and workspace libraries built with a plugin. |
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
