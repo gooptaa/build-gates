@@ -1,0 +1,26 @@
+name: Mutation tests
+
+# Changes the core's code one place at a time, and fails when more of the
+# changes than before go unnoticed by its tests (issue #167). It takes minutes
+# and says more about the tests than about a pull request, so it runs weekly.
+
+on:
+  schedule:
+    - cron: '43 6 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm run test:mutation

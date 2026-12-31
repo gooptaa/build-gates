@@ -176,15 +176,13 @@ function adopt(state, text, file, fs) {
     state.seen = { text, version };
     return adopted;
   }
-  // Another process that built for another target may have replaced any of
-  // this one's outputs. One that built for the same target keeps them, except
-  // a file it replaced without compiled code, which it doesn't list (issue
-  // #180). A file it doesn't list and didn't touch can be one it didn't see.
-  const stamp = targetStamp(manifest);
+  // Another process may have replaced any of this one's outputs. One that it
+  // replaced without compiled code isn't listed (issue #180). A file that it
+  // doesn't list and didn't touch can be one it didn't see, whatever target it
+  // built for: forgetting that would hide the target it holds (issue #167).
   const listed = new Set(manifestRecords(manifest).flatMap(({ outputs }) => outputs));
-  for (const [name, { identities, version }] of state.names) {
-    const replaced = !listed.has(name) && version !== undefined && versionOf(pathOf(file, name), fs) !== version;
-    if (replaced || identities.some(identity => identity.stamp !== stamp)) state.names.delete(name);
+  for (const [name, { version }] of state.names) {
+    if (!listed.has(name) && version !== undefined && versionOf(pathOf(file, name), fs) !== version) state.names.delete(name);
   }
   const at = nextOrder();
   for (const { outputs, ...identity } of manifestRecords(manifest)) {
