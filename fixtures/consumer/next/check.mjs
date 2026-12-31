@@ -113,7 +113,8 @@ async function verifyFailures() {
   assert.ok(!plain.includes('BuildGates') && plain !== config, plain);
   build('qa', { args: [], fails: /Turbopack/ });
   await writeFile(join(root, 'next.config.mjs'), plain);
-  build('qa', { fails: resolutionError });
+  // Without a webpack setting, Next.js builds in a child process. On Windows, the error it printed is lost.
+  build('qa', { fails: process.platform === 'win32' ? /Failed to compile[\s\S]*because of webpack errors/ : resolutionError });
   build('qa', { args: [], fails: resolutionError });
   console.log(`next ${versions.next}: no target, no plugin, and Turbopack, with and without the webpack setting, failed`);
 

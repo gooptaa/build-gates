@@ -4,6 +4,9 @@ Next.js 16 works with Webpack, **not with Turbopack**, its default. Turbopack ha
 plugins, and Build Gates needs one to key caches by environment and to check what gets
 bundled. Without `--webpack`, a build that uses `env()` fails.
 
+On Windows, `next build --webpack` without the plugin can fail with only `Build failed
+because of webpack errors`. If you see that, check that the config adds the plugin.
+
 ```js
 // next.config.mjs
 import { BuildGatesPlugin } from 'build-gates/webpack';

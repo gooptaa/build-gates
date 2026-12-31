@@ -1,41 +1,11 @@
 # Compatibility
 
-What each check proves. Every consumer check installs the packed package in a
-temporary consumer outside the workspace and runs real host commands. Run
-`npm ci` and `npm test` from the repository root; the
-[supported versions](#supported-versions) section lists the matrix CI runs.
+What is supported, and the evidence for it. [Supported versions](#supported-versions) is
+what most readers need. Each section after it says what one check proves, for contributors
+and for anyone who wants to see the details.
 
-The first check, RFC-001, tested whether a declaration-only package entry
-makes a build without Build Gates fail
-([ADR 0001](adr/0001-compile-time-entry-point.md)):
-
-| Profile | RFC-001 result |
-| --- | --- |
-| TypeScript, `bundler` and `nodenext` | `noEmit` accepts the TS and TSX files. ESM and CommonJS transpilation preserve a runtime-visible dependency. |
-| Node, ESM and CommonJS | Direct `import` and `require` exit nonzero with `ERR_PACKAGE_PATH_NOT_EXPORTED`. |
-| Webpack, production mode, Node target | Minified configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
-| esbuild, bundled/minified, Node platform | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
-| Rollup + node-resolve, CommonJS output, fatal unresolved imports | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. A configured watch session rebuilds after a source edit. |
-| Rollup + node-resolve, default warning policy | Omitted integration emits `UNRESOLVED_IMPORT` warnings and writes a bundle with a residual import. This profile fails the contract. |
-| Jest, CommonJS and ESM, cache disabled | Both targets pass with the fixture transformer. Omitting or skipping the Build Gates step fails resolution. Missing and invalid targets fail validation. |
-| Vite, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
-
-Positive bundler cases run the emitted artifact for E2 and E3, check the
-observed marker, and inspect the bundle for a residual import or `env` call. The
-fixture's `flags.ts` also has two TypeScript type-only re-exports of the
-specifier, `export type { env as Env } from` and `export { type env as
-EnvType } from`, which Build Gates removes (#71). Left in place, esbuild fails
-the build with `BG301`: the second reaches module resolution.
-Negative cases distinguish resolution errors from target errors and check that
-the build did not write the unique output file. Exact host options and commands
-are in the [fixture runner](../fixtures/consumer/rfc-001/check.mjs) and
-[bundler profiles](../fixtures/consumer/rfc-001/bundlers.mjs).
-
-All three production bundlers can emit an artifact containing the unresolved
-import if that specifier is explicitly externalized, which is outside the
-contract; aliasing it is not tested. The sections below cover the Vite production build, cache
-isolation, watched configuration changes, browser bundles, Jest transformer
-composition, and the CLI. [Rspack](#rspack) has its own check.
+Every consumer check installs the packed package in a temporary consumer outside the
+workspace and runs real host commands. Run `npm ci` and `npm test` from the repository root.
 
 ## Supported versions
 
@@ -60,7 +30,7 @@ older, since Dependabot waits three days. Dependabot proposes newer releases
 | | Supported | Tested |
 | --- | --- | --- |
 | Node | `^22.18.0 \|\| ^24.11.0 \|\| ^26.13.0` | 22.18.0 (npm 10.9.3), 22.23.5 (npm 10.9.9), 24.11.0 (npm 11.6.1), 24.23.0 (npm 11.21.3), 26.13.0 (npm 11.20.0), 26.15.1 (npm 11.21.3) |
-| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server with Node 24.23.0 and the newest hosts. macOS by hand, not in CI. |
+| Operating system | Linux, macOS and Windows | CI: Ubuntu with every Node and host set, and Windows Server and macOS with Node 24.23.0 and the newest hosts. |
 | Webpack | `^5.101.0`, with webpack-cli 7 or 8 | 5.101.0 with webpack-cli 7.0.0; 5.114.4 with webpack-cli 8.0.0 |
 | Rspack | `^2.2.0`, through the Webpack plugin | 2.2.0 with @rspack/cli 2.2.0; 2.3.7 with @rspack/cli 2.3.7 |
 | Rollup | `^4.0.0 \|\| ^5.0.0` | 4.0.0 with @rollup/plugin-node-resolve 16.0.0; 4.71.1 with 16.1.0; 5.2.1 with 16.1.0, on Node 22.22.0 and later |
@@ -121,6 +91,40 @@ Findings from adding the matrix:
   Vitest floor.
 - **Vite 8.0.0** names `esbuild ^0.27.0` as an optional peer, so the oldest
   set is installed with `--legacy-peer-deps` in the shared workspace.
+
+## RFC-001 a declaration-only entry
+
+The first check, RFC-001, tested whether a declaration-only package entry
+makes a build without Build Gates fail
+([ADR 0001](adr/0001-compile-time-entry-point.md)):
+
+| Profile | RFC-001 result |
+| --- | --- |
+| TypeScript, `bundler` and `nodenext` | `noEmit` accepts the TS and TSX files. ESM and CommonJS transpilation preserve a runtime-visible dependency. |
+| Node, ESM and CommonJS | Direct `import` and `require` exit nonzero with `ERR_PACKAGE_PATH_NOT_EXPORTED`. |
+| Webpack, production mode, Node target | Minified configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
+| esbuild, bundled/minified, Node platform | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. |
+| Rollup + node-resolve, CommonJS output, fatal unresolved imports | Configured builds pass. Omitted, skipped, missing target, and invalid target cases fail without an artifact. A configured watch session rebuilds after a source edit. |
+| Rollup + node-resolve, default warning policy | Omitted integration emits `UNRESOLVED_IMPORT` warnings and writes a bundle with a residual import. This profile fails the contract. |
+| Jest, CommonJS and ESM, cache disabled | Both targets pass with the fixture transformer. Omitting or skipping the Build Gates step fails resolution. Missing and invalid targets fail validation. |
+| Vite, dev server | A configured TS module request returns HTTP 200 with the transformed code. An omitted-integration request fails import analysis with HTTP 500. |
+
+Positive bundler cases run the emitted artifact for E2 and E3, check the
+observed marker, and inspect the bundle for a residual import or `env` call. The
+fixture's `flags.ts` also has two TypeScript type-only re-exports of the
+specifier, `export type { env as Env } from` and `export { type env as
+EnvType } from`, which Build Gates removes (#71). Left in place, esbuild fails
+the build with `BG301`: the second reaches module resolution.
+Negative cases distinguish resolution errors from target errors and check that
+the build did not write the unique output file. Exact host options and commands
+are in the [fixture runner](../fixtures/consumer/rfc-001/check.mjs) and
+[bundler profiles](../fixtures/consumer/rfc-001/bundlers.mjs).
+
+All three production bundlers can emit an artifact containing the unresolved
+import if that specifier is explicitly externalized, which is outside the
+contract; aliasing it is not tested. The sections below cover the Vite production build, cache
+isolation, watched configuration changes, browser bundles, Jest transformer
+composition, and the CLI. [Rspack](#rspack) has its own check.
 
 ## RFC-002 config and target controls
 
@@ -750,8 +754,9 @@ versions are in `fixtures/consumer/tools/package.json`.
 ## Next.js
 
 `npm run test:next` builds an app with the config in the
-[setup guide](guide/nextjs.md) and Next.js 16.5.3 (#152). It runs on Linux and
-macOS, with the newest hosts.
+[setup guide](guide/nextjs.md) and Next.js 16.5.3 (#152). It runs on Linux, macOS
+and Windows, with the newest hosts. On Windows, Next.js loses the message of a build
+without the plugin, which fails all the same (#211).
 
 | Case | Result |
 | --- | --- |

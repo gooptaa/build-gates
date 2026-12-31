@@ -41,5 +41,10 @@ same path at once, as tsup does. The plugin rewrites it when the process exits
 normally, so a watch session, or a script that bundles the library in the same
 process, can see an incomplete one before that.
 
+**Don't run a one-off build into a directory that a watch session writes to.** With a tool
+that writes the files itself, such as tsup, the session can record a file as it built it,
+after another process replaced it. An app that bundles the file then fails with `BG302`,
+though the file is right. Clean the directory and build again.
+
 The manifest contains no timestamps, so the same build into a clean directory
 produces the same file.
