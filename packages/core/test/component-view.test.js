@@ -152,6 +152,8 @@ describe('env() in Vue and Svelte components (#151)', () => {
     }
     const renamed = "import { env as GateCheck } from 'build-gates/compile-time';";
     for (const tag of ['GateCheck', 'gate-check', 'gateCheck']) fails(vue(`<${tag} />`, renamed), 'A.vue', 'BG103');
+    const directive = "import { env as vGate } from 'build-gates/compile-time';";
+    for (const use of ['v-gate', 'v-gate:a.b="1"']) fails(vue(`<p ${use} />`, directive), 'A.vue', 'BG103');
     assert.equal(markup(vue, '<env-badge />'), '<env-badge />');
   });
 
