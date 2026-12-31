@@ -30,6 +30,15 @@ const isModule = cwd => {
   return false;
 };
 
+/**
+ * Whether an existing config is CommonJS. One with neither an import nor an
+ * export, such as `exports.mode = 'production'`, is, unless its name or its
+ * package makes it an ES module. A tool that bundles its config, such as Vite,
+ * takes ES syntax in any package, so the file's own syntax comes first.
+ */
+const isCommonJs = (cwd, file, text) => /\.c[jt]s$/.test(file) || (text.trim() !== '' && !/\.m[jt]s$/.test(file)
+  && !/^\s*(?:import\b(?!\s*[(.])|export\b)/m.test(text) && !(file.endsWith('.js') && isModule(cwd)));
+
 /** The config to write: its name, which has to load as an ES module whatever the package's type, and its text. */
 export const newConfig = (cwd, environments) => ({
   name: isModule(cwd) ? 'build-gates.config.js' : 'build-gates.config.mjs',
@@ -107,7 +116,7 @@ export function adapterSteps(cwd, repository) {
         done.push({ tool: tool.name, file });
         continue;
       }
-      const commonjs = /\.cjs$|\.cts$/.test(file ?? '') || /\bmodule\.exports\b/.test(text);
+      const commonjs = isCommonJs(cwd, file ?? '', text);
       const code = file === 'package.json' ? `"jest": ${jestJson(known)}`
         : file?.endsWith('.json') ? jestJson(known)
         : snippet(tool, file, commonjs, known);
@@ -141,7 +150,8 @@ export function runnerSteps(cwd, configFiles) {
     const root = [...upwards(cwd)].find(isRoot);
     if (!root) return [];
     const named = configFiles.filter(item => isInside(root, item));
-    const inputs = named.map(item => `, ${JSON.stringify(isInside(cwd, item) ? own + path(cwd, item) : workspace + path(root, item))}`);
+    // At the root, the inputs are for the projects below, whose own directory is another.
+    const inputs = named.map(item => `, ${JSON.stringify(cwd !== root && isInside(cwd, item) ? own + path(cwd, item) : workspace + path(root, item))}`);
     return [{ tool, check, file: file && path(cwd, join(root, file)), exists: true, code: code(inputs.join('')), note,
       complete: named.length === configFiles.length }];
   });
