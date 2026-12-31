@@ -30,7 +30,8 @@ import { manifestRecords, targetStamp } from './provenance.js';
  *   `promised` on an output is when that was.
  * - `seen`: the manifest's text, and the version of its file, when `names` last
  *   took it into account. Another process can write the same text again after it
- *   replaced an output.
+ *   replaced an output. Only the file's time tells, so two processes that do
+ *   this within one step of the clock can't be told apart.
  * - `pending`: the records of manifests generated here that have not settled.
  *   `names` can be newer than these, so finding one on disk adds nothing. Those
  *   of a promise are its `pending`, until its caller has written its outputs.
@@ -42,14 +43,40 @@ const elsewhere = new WeakMap();
 let order = 0;
 const nextOrder = () => ++order;
 
-/** Which file is at a path, and which version of it; undefined when there is none. */
-function versionOf(file, fs) {
+/**
+ * How old a file has to be before its time can tell a later change. Clocks move
+ * in steps, such as 16 ms on Windows and 2 seconds on FAT, and a file written
+ * twice within one keeps its time.
+ */
+const CLOCK_STEP = 2000;
+/** The digest of each file that is old enough, with the time and size it had. */
+const digests = new WeakMap();
+
+/** Which file is at a path, by its time and size; undefined when there is none. */
+function statOf(file, fs) {
   try {
     const { dev, ino, mtimeMs, size } = fs.statSync(file);
-    return `${dev} ${ino} ${mtimeMs} ${size}`;
+    return { mtimeMs, text: `${dev} ${ino} ${mtimeMs} ${size}` };
   } catch {
     return undefined;
   }
+}
+
+/** Which file is at a path, and which version of it, by its contents too; undefined when there is none. */
+function versionOf(file, fs) {
+  const stat = statOf(file, fs);
+  if (stat === undefined) return undefined;
+  if (!digests.has(fs)) digests.set(fs, new Map());
+  const known = digests.get(fs).get(file);
+  if (known?.text === stat.text) return known.version;
+  let version;
+  try {
+    version = `${stat.text} ${digestOf(fs.readFileSync(file))}`;
+  } catch {
+    return undefined;
+  }
+  if (Date.now() - stat.mtimeMs > CLOCK_STEP) digests.get(fs).set(file, { text: stat.text, version });
+  return version;
 }
 
 /**
@@ -58,7 +85,8 @@ function versionOf(file, fs) {
  */
 function stateFor(file, fs) {
   let states = onDisk;
-  if (fs !== nodeFs && (versionOf(file, fs) === undefined || versionOf(file, fs) !== versionOf(file, nodeFs))) {
+  const stat = fs === nodeFs ? undefined : statOf(file, fs);
+  if (fs !== nodeFs && (stat === undefined || stat.text !== statOf(file, nodeFs)?.text)) {
     if (!elsewhere.has(fs)) elsewhere.set(fs, new Map());
     states = elsewhere.get(fs);
   }
