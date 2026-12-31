@@ -1,6 +1,6 @@
 // An optional ESLint plugin (ADR 0012). The compiler enforces correctness;
 // these rules give the same feedback in an editor, and flag gates that nesting
-// makes always true or always false.
+// makes always true or always false, and values a bundler may not follow.
 import { createRequire } from 'node:module';
 import { extname } from 'node:path';
 
@@ -212,12 +212,48 @@ const noRedundantGate = nestingRule({
   message: '{{call}} is always true here: this code is built for {{scope}}.',
 });
 
+const typeWrappers = new Set(['TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
+const tests = new Set(['IfStatement', 'ConditionalExpression', 'WhileStatement', 'DoWhileStatement', 'ForStatement']);
+
+/** Whether a condition uses the value of `node`, so that nothing passes it on. */
+function decidesHere(node) {
+  for (let child = node, { parent } = node; ; child = parent, { parent } = parent) {
+    if (tests.has(parent.type) && child === parent.test) return true;
+    // The left side decides whether the right side runs.
+    if (parent.type === 'LogicalExpression' && parent.operator !== '??' && child === parent.left) return true;
+    if (parent.type === 'ExpressionStatement') return true;
+    const passes = typeWrappers.has(parent.type) || parent.type === 'LogicalExpression' || parent.type === 'ConditionalExpression'
+      || (parent.type === 'UnaryExpression' && parent.operator === '!');
+    if (!passes) return false;
+  }
+}
+
+const noIndirectGate = {
+  meta: {
+    type: 'suggestion',
+    docs: { description: 'Disallow passing the value of env() on, which can keep the gated code in the build', url: `${docs}#no-indirect-gate` },
+    schema: [],
+    messages: { indirect: '{{call}} is passed on instead of deciding here, so your bundler may keep the code that depends on it in every build. Use it in the condition itself.' },
+  },
+  create(context) {
+    return {
+      Program(program) {
+        if (!mentionsSpecifier(context.sourceCode.text)) return;
+        for (const { node } of envCalls(context, program)) {
+          if (!decidesHere(node)) context.report({ node, messageId: 'indirect', data: { call: context.sourceCode.getText(node) } });
+        }
+      },
+    };
+  },
+};
+
 const plugin = {
   meta: { name: 'build-gates', version },
   rules: {
     'valid-gates': validGates,
     'no-unreachable-gate': noUnreachableGate,
     'no-redundant-gate': noRedundantGate,
+    'no-indirect-gate': noIndirectGate,
   },
   configs: {},
 };

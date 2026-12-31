@@ -5,8 +5,8 @@ the build enforces correctness on its own, and the plugin never replaces it.
 It reports what the compiler would reject, and gates whose value is fixed by
 the gates around them.
 
-Supported: ESLint `^9.0.0 || ^10.0.0`, flat config. CI tests ESLint 9.0.0 and
-10.16.0. See the [example](../../examples/eslint/README.md).
+Supported: ESLint `^9.0.0 || ^10.0.0`, flat config. CI tests the oldest and
+the newest in [compatibility](../compatibility.md). See the [example](../../examples/eslint/README.md).
 
 ```js
 // eslint.config.js
@@ -41,6 +41,7 @@ for your `.ts` and `.tsx` files; the rules work with it.
 | [`build-gates/valid-gates`](#valid-gates) | error | What the compiler would reject: `BG101` to `BG104`, and config problems. |
 | [`build-gates/no-unreachable-gate`](#no-unreachable-gate) | error | An `env()` call that is false in every build that can reach it. |
 | [`build-gates/no-redundant-gate`](#no-redundant-gate) | warn | An `env()` call that is true in every build that can reach it. |
+| [`build-gates/no-indirect-gate`](#no-indirect-gate) | off | An `env()` call whose value is passed on instead of deciding something where it is. |
 
 ### valid-gates
 
@@ -85,6 +86,35 @@ A gate that names every configured environment is always true anywhere.
 Both rules read a [group](setup.md#groups) as its environments: with
 `E3: ['E3-A', 'E3-B']`, `env('DEV')` inside `if (env('E3'))` is always false,
 and `env('E3-A', 'E3-B')` there is always true.
+
+### no-indirect-gate
+
+Bundlers remove the other environments' code when `env()` is in the condition itself. When
+its value goes through other code first, [some or all of them keep
+it](semantics.md#how-gated-code-is-written). Nothing fails, and the code ships.
+
+```js
+export const isProd = env('PROD');           // reported: a Vue template would keep both sides
+const features = { search: env('PROD') };    // reported
+function run(on = env('PROD')) { /* … */ }   // reported: every bundler keeps the code
+
+if (env('PROD')) { /* … */ }                 // fine, and so are ? : and && and ||
+const title = env('PROD') ? 'New' : 'Old';   // fine: the condition is here
+```
+
+It isn't in the recommended config, because passing a value on isn't wrong when nothing
+secret or large depends on it. Turn it on for your application code, and leave out tests,
+where `describe.runIf(env('PROD'))` is fine:
+
+```js
+export default [
+  buildGates.configs.recommended,
+  { files: ['src/**'], ignores: ['**/*.test.*'], rules: { 'build-gates/no-indirect-gate': 'error' } },
+];
+```
+
+It reads one call at a time, so it doesn't know what depends on the value. For proof that
+code is gone, check the output with `build-gates scan --forbid`.
 
 ## What the nesting rules understand
 

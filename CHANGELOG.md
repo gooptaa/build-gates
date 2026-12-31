@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
+  passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
+  environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).
 - `build-gates list` shows each `env()` call and the environments where it is true, with
   `--target`, `--name` and `--format json` (#148).
 - New command: `build-gates init` writes the config and prints the code to add for each

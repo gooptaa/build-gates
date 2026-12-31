@@ -424,6 +424,7 @@ TSX, and JSX sources, and the [browser checks](#browser-checks) cover `serve`.
 | The example, with the `eslint` command | No problems. Cases with problems exit non-zero. |
 | Compiler diagnostics, JavaScript and TypeScript | `BG101` and `BG102` at the compiler's line and column, with its message, through an aliased import. |
 | Nested gates | Always-false calls under `if`, `else`, `?:`, `&&`, `\|\|`, `!`, and TypeScript `as`; always-true calls, including one naming every environment. Calls inside code no target reaches are not reported again. Conditions with non-gate parts narrow nothing. |
+| `no-indirect-gate` | Off in the recommended config. Reports 12 ways to pass the value on, including those that the [removal cases](guide/semantics.md#how-gated-code-is-written) show kept, and none of 10 conditions (#168). |
 | Config | The `build-gates.config` setting selects another config. A missing config is one `BG004` on the import, and the nesting rules report nothing. |
 | A file that only mentions the specifier | No problems. |
 
