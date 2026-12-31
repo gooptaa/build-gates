@@ -770,7 +770,7 @@ keys, the watched config and the check for code compiled for another target all 
 | Vue, an imported boolean in the template (`v-if`) | **Every environment ships both.** The guide warns about it. |
 | Svelte, an imported boolean in `{#if}` | Each environment ships only its own. |
 | `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
-| The guide's code without the plugin | The build fails. |
+| Each of the Vue and Svelte builds above without the plugin | The build fails. |
 
 ## Optimizer
 

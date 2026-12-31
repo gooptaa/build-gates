@@ -68,7 +68,9 @@ try {
       // If this changes, the guide can stop warning about it.
       assert.deepEqual(await build('src/flag-entry.js', target), ['NEW_PANEL', 'OLD_PANEL']);
     }
-    await build('src/guide.js', 'qa', { env: { NO_PLUGIN: '1' }, fails: resolutionError });
+    for (const entry of ['src/guide.js', 'src/flag-entry.js', 'svelte/flag-entry.js']) {
+      await build(entry, 'qa', { env: { NO_PLUGIN: '1' }, fails: resolutionError });
+    }
     await build('src/inside-entry.js', 'qa', { fails: /BG301/ });
     await build('svelte/inside-entry.js', 'qa', { fails: /BG301/ });
     console.log(`components: with Vue ${versions.vue}, a component chosen in a module shipped alone, and one chosen by a boolean in a template shipped with the other; ` +
