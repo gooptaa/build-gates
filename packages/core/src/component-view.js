@@ -285,6 +285,9 @@ function vueExpressions(text, { start, end, html }, mentions, quiet) {
       if ([camel, camel[0].toUpperCase() + camel.slice(1)].some(mentions)) found.push({ start: at + 1, end: at + 1 + name.length, component: true });
       for (const { name: attribute, value, start: from, end: to } of tag.attributes) {
         if (!/^(?:v-|[:@#.])/.test(attribute)) continue;
+        // `v-gate` is the directive that the setup script calls `vGate`.
+        const directive = /^v-[\w-]+/.exec(attribute)?.[0].replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+        if (directive && mentions(directive)) found.push({ start: from, end: to, component: true });
         // `:[expression]`, up to the last bracket.
         const dynamic = attribute.indexOf('[');
         if (dynamic >= 0) found.push({ start: from + dynamic + 1, end: Math.max(from + attribute.lastIndexOf(']'), from + dynamic + 1) });
