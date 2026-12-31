@@ -76,9 +76,9 @@ jobs:
       fail-fast: false
       matrix:
         suites:
-          - release core consumer cli init docs eslint groups recipes optimizer typescript7 previous
+          - release core consumer cli init docs eslint groups missing recipes optimizer typescript7 previous
           - webpack rspack federation contract pnpm yarn-pnp
-          - rollup rollup5 performance vite esbuild vitest jest bun nx turborepo
+          - rollup rollup5 performance vite esbuild vitest jest bun nx turborepo tools
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

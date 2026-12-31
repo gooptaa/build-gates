@@ -351,6 +351,139 @@ await esbuild.build({
 `bundle: true` is required. Put `buildGates()` before plugins that load
 JavaScript or TypeScript files.
 
+## Next.js
+
+Next.js 16 works with Webpack, **not with Turbopack**, its default. Turbopack has no
+plugins, and Build Gates needs one to key caches by environment and to check what gets
+bundled. Without `--webpack`, a build that uses `env()` fails.
+
+```js
+// next.config.mjs
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+const target = process.env.BUILD_GATES_TARGET;
+
+export default {
+  distDir: target ? `.next/${target}` : '.next',
+  webpack(config) {
+    config.plugins.push(new BuildGatesPlugin());
+    return config;
+  },
+};
+```
+
+```sh
+BUILD_GATES_TARGET=qa npx next build --webpack
+BUILD_GATES_TARGET=qa npx next start
+```
+
+`env()` works in server and client components, routes, the `pages` directory, the edge
+runtime and `proxy.ts`, and with `next dev --webpack`.
+
+**Give each environment its own `distDir`,** as above, and set `BUILD_GATES_TARGET` for
+`next start` too, so that it finds the build. Next.js keeps the results of `fetch` and
+`unstable_cache` in `cache` under that directory, and reuses them in the next build. In
+one shared directory, a `prod` build can ship **data that `qa` code computed**, and
+neither the build nor `build-gates scan` can tell. If your host needs `.next`, or your CI
+restores `.next/cache`, use a separate cache for each environment.
+
+To check a build, pass its whole directory:
+`npx build-gates scan .next/qa --target qa --allow-map-sources`. Next.js runs three
+compilers, for the browser, Node.js and the edge runtime, and each one writes its own
+`build-gates.json`. `--allow-map-sources` is for the source maps of edge code, which
+stay on the server.
+
+## Rsbuild, Rslib, Rolldown, tsdown and tsup
+
+These run a supported bundler, so its plugin works in them. Set the environment with
+`BUILD_GATES_TARGET`.
+
+**Rsbuild** and **Rslib** run Rspack:
+
+```js
+// rsbuild.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default {
+  source: { entry: { index: './src/index.ts' } },
+  tools: {
+    rspack: { plugins: [new BuildGatesPlugin()] },
+  },
+};
+```
+
+```js
+// rslib.config.js
+import { BuildGatesPlugin } from 'build-gates/webpack';
+
+export default {
+  lib: [{ format: 'esm' }, { format: 'cjs' }],
+  tools: {
+    rspack: { plugins: [new BuildGatesPlugin()] },
+  },
+};
+```
+
+**Rolldown** and **tsdown** run Rollup plugins:
+
+```js
+// rolldown.config.js
+import { buildGates } from 'build-gates/rollup';
+
+export default {
+  input: 'src/index.ts',
+  plugins: [buildGates()],
+};
+```
+
+```js
+// tsdown.config.js
+import { buildGates } from 'build-gates/rollup';
+
+export default {
+  entry: ['src/index.ts'],
+  format: ['esm', 'cjs'],
+  plugins: [buildGates()],
+};
+```
+
+**tsup** runs esbuild:
+
+```js
+// tsup.config.js
+import { buildGates } from 'build-gates/esbuild';
+
+export default {
+  entry: ['src/index.ts'],
+  format: ['esm', 'cjs'],
+  minify: true, // Or treeshake: true. See below.
+  esbuildPlugins: [buildGates()],
+};
+```
+
+Without `minify` or `treeshake`, tsup keeps the other environment's code in an
+expression such as `env('qa') ? a : b`, as `true ? a : b`.
+
+**Keep `build-gates` in `devDependencies` if you compile with a plugin.** Rslib, tsdown
+and tsup build libraries, and leave the imports of `dependencies` and
+`peerDependencies` in the output. If `build-gates` is one of those and the plugin is
+missing, **the build passes and ships the import**, which only fails when something
+loads it. As a dev dependency, a missing plugin fails the build. If you can't move it,
+make the tool bundle the import:
+
+| Tool | Setting |
+| --- | --- |
+| Rslib | `autoExternal: false`, in each entry of `lib`. It bundles every other dependency too. |
+| tsdown | `deps: { alwaysBundle: ['build-gates/compile-time'] }` |
+| tsup | `noExternal: ['build-gates/compile-time']` |
+
+Rslib with `bundle: false` never resolves imports, so there nothing fails without the
+plugin. Check that output with `build-gates scan dist`.
+
+A library that publishes its `env()` calls for each app to compile is the other way
+around: it has no plugin, and leaving the import in is right. See
+[sharing gated libraries](libraries.md).
+
 ## Jest
 
 ```js
@@ -380,20 +513,37 @@ column can be off.
 Build Gates compiles JavaScript and TypeScript modules. It does not compile code
 inside a `.vue`, `.svelte`, `.astro` or `.mdx` file: a build with `env()` in one
 fails, and `build-gates validate` and `doctor` report the file. Put the gated
-code in a `.js` or `.ts` module that the component imports:
+code in a `.js` or `.ts` module that the component imports. **Choose whole
+components there too:**
 
 ```js
-// src/checkout.js
+// src/panel.js
 import { env } from 'build-gates/compile-time';
+import NewPanel from './NewPanel.vue';
+import OldPanel from './OldPanel.vue';
 
-export const title = env('E3') ? 'New checkout' : 'Checkout';
+export const Panel = env('qa') ? NewPanel : OldPanel;
 ```
 
 ```vue
+<!-- src/App.vue -->
 <script setup>
-import { title } from './checkout.js';
+import { Panel } from './panel.js';
 </script>
+
+<template>
+  <Panel />
+</template>
 ```
+
+**In Vue, don't export a boolean and test it in the template.** With
+`export const isQa = env('qa')` and `<NewPanel v-if="isQa" />`, the page looks right, but
+**every build ships both components**, and markup in the template too: Vue's compiled
+template reads the value when it runs, so the bundler can't remove anything. To show
+nothing for the other environments, export `null` in place of the component, and use
+`<component :is="Panel" v-if="Panel" />`.
+
+In Svelte, `{#if isQa}` with an imported boolean does remove the other side.
 
 ## TypeScript
 

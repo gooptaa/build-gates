@@ -93,6 +93,14 @@ The checks also use these tools, at one version each:
 | Nx | 24.2.1 |
 | Turborepo | 2.11.17 |
 | `@module-federation/runtime-tools`, for Rspack Module Federation | 2.9.7 |
+| Rsbuild | 2.3.10 |
+| Rslib | 1.1.4 |
+| Rolldown | 1.6.0 |
+| tsdown | 0.23.13 |
+| tsup | 9.0.0 |
+| Next.js, with React | 16.5.3 |
+| Vue, with `@vitejs/plugin-vue` | 3.5.48 |
+| Svelte, with `@sveltejs/vite-plugin-svelte` | 5.63.0 |
 
 The browser checks run on Node 24.23.0 with the newest hosts.
 
@@ -724,6 +732,56 @@ builds it.
 | Vite with the target from `--mode` | The gated page, component, stylesheet and image are only in their targets' builds. A mode that is not an environment fails with `BG002`, and the build with the plugin removed fails to resolve the import. |
 | A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
 | `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
+
+## Tools that run a supported bundler
+
+`npm run test:tools` builds with the configs in the
+[setup guide](guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154). The
+versions are in `fixtures/consumer/tools/package.json`.
+
+| Case | Result |
+| --- | --- |
+| Rsbuild, Rslib, Rolldown, tsdown and tsup, for two environments | Each output has only its environment's code, in every format, and the manifest lists every file. No target fails with `BG001`. |
+| The same without the plugin, with `build-gates` as a dev dependency | Every build fails. |
+| Rslib, tsdown and tsup without the plugin, with `build-gates` as a peer dependency | **The build passes and leaves the import in.** It fails with `autoExternal: false`, `deps.alwaysBundle` and `noExternal`. The guide says so. |
+| Rslib with `bundle: false`, without the plugin | The build passes and leaves the import in. |
+| tsup without `minify` or `treeshake` | Both branches of `env() ? a : b` stay in the output. |
+
+## Next.js
+
+`npm run test:next` builds an app with the config in the
+[setup guide](guide/setup.md#nextjs) and Next.js 16.5.3 (#152). It runs on Linux and
+macOS, with the newest hosts.
+
+| Case | Result |
+| --- | --- |
+| `next build --webpack` for two environments, one after the other | The output and the served pages have only their own environment's code: server and client components, a module they share, a route handler, an edge page, the `pages` directory and `proxy.ts`. The three manifests name the target, and `scan --target` passes. |
+| `next dev --webpack` | Compiles an edit, answers 500 with `BG002` when the config drops the target, and recovers. |
+| No target; no plugin; Turbopack, with and without the `webpack` setting | Every build fails. |
+| Two environments in one `distDir` | **The second build ships data that the first one's code computed,** from `unstable_cache`. The guide gives each its own. |
+
+Turbopack isn't supported: it runs Webpack loaders but has no plugins, and the cache
+keys, the watched config and the check for code compiled for another target all need one.
+
+## Vue and Svelte components
+
+`npm run test:components` builds with Vite and the code in the
+[setup guide](guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+
+| Case | Result |
+| --- | --- |
+| Vue, a component chosen in a module | Each environment ships only its own. |
+| Vue, an imported boolean in the template (`v-if`) | **Every environment ships both.** The guide warns about it. |
+| Svelte, an imported boolean in `{#if}` | Each environment ships only its own. |
+| `env()` inside a `.vue` or `.svelte` file | The build fails with `BG301`. |
+| Each of the Vue and Svelte builds above without the plugin | The build fails. |
+
+## Missing plugin messages
+
+`npm run test:missing` runs Webpack, Rspack, Rollup, Vite (a browser and a server
+build), Vitest, esbuild, Jest and Node.js on an app without the plugin. Every one
+fails, on the newest and the oldest hosts, with the message that the
+[errors guide](guide/errors.md#missing-integration) quotes (#146).
 
 ## Build time
 

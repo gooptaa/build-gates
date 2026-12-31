@@ -6,25 +6,33 @@ carry the file, line, and column of each problem in the module.
 
 ## Missing integration
 
-Build Gates is built to fail when it is not running, rather than let `env()`
-fall back to some runtime behavior. `build-gates/compile-time` has no runtime
-module, so if the plugin is missing, resolving it fails:
+If a build or a test run can't resolve `build-gates/compile-time`, **the Build Gates
+plugin isn't running there.** The package isn't broken. Each tool says it in its own
+words:
 
 | Tool | The failure |
 | --- | --- |
 | Webpack | `Module not found: Error: "./compile-time" is not exported under the conditions [...] from package .../build-gates` |
 | Rspack | `Package subpath './compile-time' is not defined by "exports" in .../build-gates/package.json` |
-| Rollup | `"build-gates/compile-time" is imported by "src/checkout.js", but could not be resolved`, an error only with `onwarn: failOnUnresolvedImport` |
+| Rollup | `"build-gates/compile-time" is imported by "src/checkout.js", but could not be resolved` |
 | Vite, Vitest | `"./compile-time" is not exported under the conditions [...] from package .../build-gates` |
 | esbuild | `Could not resolve "build-gates/compile-time"` |
-| Jest | `Cannot find module 'build-gates/compile-time' from 'src/checkout.js'` |
+| Jest | `Cannot find module 'build-gates/compile-time' from 'src/checkout.jest.cjs'` |
+| Node.js, running the source | `Package subpath './compile-time' is not defined by "exports" in .../build-gates/package.json` |
 
-**Fix:** add the plugin for your tool, as [setup](setup.md) shows. With Rollup,
-also keep `onwarn: failOnUnresolvedImport`, or Rollup writes the bundle anyway.
+**Fix:** add the plugin for your tool to the config that this command uses, as
+[setup](setup.md) shows. A project often has more than one: a separate config for
+tests, for the server build, or for Storybook. If the plugin is there already, check
+that the file isn't left out by its `include` and `exclude` options.
 
-Do not mark the specifier external, alias it to a module of your own, or mock
-it in tests to make the error go away. The build would then succeed without
-Build Gates, which is the failure this design exists to prevent.
+- **Rollup** only warns, and writes the bundle anyway, unless you keep
+  `onwarn: failOnUnresolvedImport`.
+- **Node.js** can't run source that uses `env()`. Run the built output instead.
+
+**Don't make the error go away** by marking the specifier external, aliasing it to a
+module of your own, or mocking it in tests. The build would then succeed without Build
+Gates. The package has no such module on purpose, so that a build without the plugin
+fails instead of shipping the wrong code.
 
 ## Config and target: `BG0xx`
 

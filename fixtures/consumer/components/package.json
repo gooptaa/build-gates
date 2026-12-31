@@ -1,0 +1,11 @@
+{
+  "name": "build-gates-components-check",
+  "private": true,
+  "description": "The versions the components consumer check installs, beside the workspace's Vite. Dependabot updates this file.",
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@vitejs/plugin-vue": "6.1.2",
+    "svelte": "5.63.0",
+    "vue": "3.5.48"
+  }
+}
