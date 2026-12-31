@@ -37,13 +37,13 @@ describe('env() in Vue and Svelte components (#151)', () => {
   test('in template expressions', () => {
     for (const [wrap, before, after] of [
       [vue, "<A v-if=\"env('qa')\" /><B v-else-if='env(\"prod\")' />", '<A v-if="true" /><B v-else-if=\'false\' />'],
-      [vue, "{{ env('qa') ? 'x' : 'y' }}{{env('prod')}} env('qa')", "{{ true ? 'x' : 'y' }}{{false}} env('qa')"],
+      [vue, "{{ env('qa') ? 'x' : 'y' }}{{env('prod')}} env(qa)", "{{ true ? 'x' : 'y' }}{{false}} env(qa)"],
       [vue, "<A :a=\"{ b: env('qa'), c: 1 }\" @x=\"a = 1; b(env('prod'))\" @y=\"() => env('qa')\" />", '<A :a="{ b: true, c: 1 }" @x="a = 1; b(false)" @y="() => true" />'],
-      [vue, "<A v-for=\"(x, i) in env('qa') ? a : b\" :key=\"x\" title=\"env('qa')\" />", '<A v-for="(x, i) in true ? a : b" :key="x" title="env(\'qa\')" />'],
+      [vue, "<A v-for=\"(x, i) in env('qa') ? a : b\" :key=\"x\" title=\"env\" />", '<A v-for="(x, i) in true ? a : b" :key="x" title="env" />'],
       [vue, "<template #a><A v-if=env('qa') /></template><template v-if=\"env('prod')\"/>", '<template #a><A v-if=true /></template><template v-if="false"/>'],
       [vue, "<!-- {{ env('qa') }} --><p style=\"padding: env(safe-area-inset-top)\">a < b {{ x.env }}{{ env('qa') }}</p>", "<!-- {{ env('qa') }} --><p style=\"padding: env(safe-area-inset-top)\">a < b {{ x.env }}{{ true }}</p>"],
       [svelte, "{#if env('qa')}<A />{:else if env('prod')}<B />{/if}", '{#if true}<A />{:else if false}<B />{/if}'],
-      [svelte, "it's {env('qa')}{env('prod')} env('qa') <!-- {env('qa')} -->", "it's {true}{false} env('qa') <!-- {env('qa')} -->"],
+      [svelte, "it's {env('qa')}{env('prod')} env <!-- {env('qa')} -->", "it's {true}{false} env <!-- {env('qa')} -->"],
       [svelte, "<A a={env('qa')} b=\"x {env('prod') ? '}' : `{${1}`}\" {...env('qa') ? c : d} style={{ e: env('qa'), f: 1 }} />", "<A a={true} b=\"x {false ? '}' : `{${1}`}\" {...true ? c : d} style={{ e: true, f: 1 }} />"],
       [svelte, "{#each env('qa') ? a : b as { id, name }, i (id)}{@html env('prod')}{@const y = env('qa')}{/each}", '{#each true ? a : b as { id, name }, i (id)}{@html false}{@const y = true}{/each}'],
       [svelte, "<button onclick={() => { if (env('qa')) go(); }}>x</button><style>p { top: env(safe-area-inset-top) }</style>", '<button onclick={() => { if (true) go(); }}>x</button><style>p { top: env(safe-area-inset-top) }</style>'],
@@ -127,5 +127,41 @@ describe('env() in Vue and Svelte components (#151)', () => {
         try { compile(wrap('') + text, file); } catch (error) { assert.match(error.code ?? error.stack, /^BG/); }
       }
     }
+  });
+
+  test('after a spread, a comment, and closing tags that close nothing', () => {
+    for (const [wrap, before, after] of [
+      [vue, "{{ [...env('qa') ? a : b] }}", '{{ [...true ? a : b] }}'],
+      [svelte, "{[...env('qa') ? a : b]}", '{[...true ? a : b]}'],
+      [vue, "<p title=\"</template>\">{{ '</template>' }}{{ env('qa') }}</p>", "<p title=\"</template>\">{{ '</template>' }}{{ true }}</p>"],
+    ]) assert.equal(markup(wrap, before), after);
+    const script = `<script setup>${IMPORT} // it's`;
+    assert.equal(compile(`${script}</script><template>{{ env('qa') }}</template>`, 'A.vue').code, "<script setup>; // it's</script><template>{{ true }}</template>");
+    assert.equal(compile(`<script>${IMPORT} // it's</script>{env('qa')}`, 'A.svelte').code, "<script>; // it's</script>{true}");
+    const later = `<script>// it's</script><script setup>${IMPORT}\n// it's\nconst a = env('qa');</script><template>{{ env('qa') }}</template>`;
+    assert.equal(compile(later, 'A.vue').code, later.replace(IMPORT, ';').replaceAll("env('qa')", 'true'));
+    const both = `<script>import { ref } from 'vue';\n${IMPORT}\nexport default {};</script><script setup>import { ref } from 'vue';\n${IMPORT}\nref(env('qa'));</script>`;
+    assert.equal(compile(both, 'A.vue').code, both.replaceAll(IMPORT, ';').replace("env('qa')", 'true'));
+    const css = `<style>/* v-bind("env('old')") */ // v-bind("env('old')")\na { b: v-bind("env('qa')") }</style>`;
+    assert.ok(compile(`${vue('')}${css}`, 'A.vue').code.endsWith(css.replace("env('qa')", 'true')));
+  });
+
+  test('used as a component or a directive, which is an error', () => {
+    for (const [wrap, text] of [[svelte, '<p use:env />'], [svelte, '<p transition:env|local={{}} />'], [svelte, '<p in:env />'], [svelte, '<env.x />'], [vue, '<env />']]) {
+      fails(wrap(text), wrap === vue ? 'A.vue' : 'A.svelte', 'BG103');
+    }
+  });
+
+  test('a script that does not parse is an error', () => {
+    fails(vue('<p />', `${IMPORT}\nconst = 1;`), 'A.vue', 'BG104', 3);
+  });
+
+  test('a call outside of what is read as code is an error, not a missed call', () => {
+    fails(vue("\n<p>Write env('qa')</p>"), 'A.vue', 'BG103', 5, 10);
+    fails(vue("<p title=\"env('qa')\" />"), 'A.vue', 'BG103');
+    fails(svelte("<p>env('qa')</p>"), 'A.svelte', 'BG103');
+    fails(`${vue('')}<docs>env('qa')</docs>`, 'A.vue', 'BG103');
+    // CSS's own env(), and text that isn't shown as code.
+    for (const text of ['<p style="top: env(x)">env()</p>', "<p v-pre>{{ env('qa') }}</p>", "<!-- env('qa') -->"]) assert.equal(markup(vue, text), text);
   });
 });
