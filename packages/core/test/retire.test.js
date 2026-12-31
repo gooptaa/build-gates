@@ -44,6 +44,13 @@ describe('retire (#148)', () => {
     assert.equal(after("x = env('g') && env('old');", false, { keeps: true }), "x = env('g') && false;");
   });
 
+  test('a name that is not declared, one that is escaped, and an import in both scripts', () => {
+    assert.equal(after("x = typeof (env('old') && y);", true), 'x = typeof (0, y);');
+    assert.equal(after("if (env('old')) { const foo = 1; }\nx = \\u0066oo;", true), '{ const foo = 1; }\nx = \\u0066oo;');
+    const both = `<script>\n${IMPORT}export default {};\n</script>\n<script setup>\n${IMPORT}go(env('old'));\n</script>\n`;
+    assert.equal(change(both, true, 'A.vue').code.replace(IMPORT, ''), '<script>\nexport default {};\n</script>\n<script setup>\ngo(true);\n</script>\n');
+  });
+
   test('keeps the file a module, and changes no comment', () => {
     assert.equal(change("go(env('old'));", true).code, 'export {};\ngo(true);');
     assert.equal(change("import a from 'a';\ngo(env('old'));", true).code, "import a from 'a';\ngo(true);");

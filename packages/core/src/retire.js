@@ -151,7 +151,9 @@ export function retire(source, { filename, resolution, names, value }) {
     const text = withParentheses(kept, parent);
     // `(on ? a.b : c)()` calls a function without `this`; `(a.b)()` would pass it `a`. And `delete` would delete.
     const usesPlace = node === parent.callee && parent.type !== 'NewExpression' || node === parent.tag || parent.operator === 'delete';
-    if (usesPlace && (/Member/.test(kept.type) || kept.name === 'eval')) return node.extra?.parenthesized ? `0, ${text}` : `(0, ${text})`;
+    // `typeof x` allows a name that nothing declares.
+    const lenient = parent.operator === 'typeof' && kept.type === 'Identifier';
+    if (lenient || (usesPlace && (/Member/.test(kept.type) || kept.name === 'eval'))) return node.extra?.parenthesized ? `0, ${text}` : `(0, ${text})`;
     if (kept.extra?.parenthesized || node.extra?.parenthesized) return text;
     // An object as an arrow's body or a statement's start would be a block.
     const starts = /^(?:\{|function\b|class\b|async\b|let\b)/.test(text) && (parent.type === 'ExpressionStatement' || parent.type === 'ArrowFunctionExpression'
@@ -176,6 +178,8 @@ export function retire(source, { filename, resolution, names, value }) {
     if (block.directives?.length > 0) return undefined;
     // `using` cleans up at the brace.
     if (block.body.some(({ kind }) => kind === 'using' || kind === 'await using')) return undefined;
+    // An escaped name isn't among the words that are counted.
+    if (block.body.some(({ type }) => /Declaration$/.test(type)) && source.includes('\\u')) return undefined;
     const count = countWords();
     const text = source.slice(block.start, block.end);
     for (const name of declaredNames(block.body)) {
@@ -364,5 +368,6 @@ function withoutImport(code, filename) {
     const whole = rest && text.slice(from, start).trim() === '';
     text = text.slice(0, whole ? from : start) + (joins ? ';' : '') + text.slice(whole ? end + rest[0].length : end);
   }
-  return text;
+  // A component's second script can import it again, which its view leaves out while the first does.
+  return scripts && imports.length > 0 ? withoutImport(text, filename) : text;
 }
