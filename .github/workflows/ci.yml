@@ -114,6 +114,25 @@ jobs:
         env:
           SUITES: ${{ matrix.suites }}
 
+  # The generated tests of the core (issues #160 and #167) on new seeds each
+  # week. npm test runs the same few seeds every time. A failure prints the seed.
+  explore:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: |
+          seed=$((GITHUB_RUN_NUMBER * 100000))
+          PROPERTY_SEED=$seed PROPERTY_RUNS=20000 PROPERTY_MODULES=10000 MODEL_SEED=$seed MODEL_RUNS=10000 npm run test:core
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

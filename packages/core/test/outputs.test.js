@@ -515,6 +515,22 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(readOutputs(file), ['a.js', 'b.js']);
   });
 
+  test('a manifest that another process removes at any point does not break the build', () => {
+    for (let last = 1; last <= 12; last++) {
+      const file = newManifest();
+      build(file, E3, ['a.js']);
+      let calls = 0;
+      const same = separate(path => path);
+      const { statSync } = same;
+      same.statSync = path => {
+        const stats = statSync(path);
+        if (path === file && ++calls === last) rmSync(file);
+        return stats;
+      };
+      generate(file, E3, ['b.js'], { fs: same }).finish();
+    }
+  });
+
   test('a host file system without the needed methods lists only the build\'s own outputs', () => {
     const file = newManifest();
     build(file, E3, ['lib.mjs']);
