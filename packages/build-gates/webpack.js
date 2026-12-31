@@ -253,14 +253,15 @@ export class BuildGatesPlugin {
         const own = targetStamp(state.resolution);
         for (const module of modules) {
           // Compiled by this build, whatever later loaders did to the comment.
-          if (module.buildInfo?.buildGatesStamp === own) compiledAny = true;
+          const compiled = module.buildInfo?.buildGatesStamp === own;
+          if (compiled) compiledAny = true;
           const file = typeof module.resource === 'string' ? module.resource.split('?', 1)[0] : undefined;
           if (!file || !isAbsolute(file)) continue;
           const code = module.originalSource?.()?.source?.();
           if (typeof code !== 'string') continue;
           const result = check.outdated(file, code, {
             readStamp: module.buildInfo?.buildGatesLibraryStamp, unchanged: module.loaders?.length === 0,
-          }) ?? check(file, code);
+          }) ?? check(file, code, { compiled });
           if (result === 'own') compiledAny = true;
           else if (result) compilation.errors.push(result);
         }

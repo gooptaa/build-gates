@@ -722,6 +722,20 @@ builds it.
 | A stylesheet or image imported at the top of a file, or an image through `new URL()`, used only by a removed branch | Vite keeps it in the output, as the guide warns. |
 | `build-gates test --all-targets -- vitest run` | The test file passes for every target, and `describe.runIf(env('prod'))` runs only in production. |
 
+## Build time
+
+`npm run test:performance` builds a generated app of 2,000 modules with every
+bundler: 200 use `env()`, and 40 only mention the specifier in a comment. It counts
+the modules that Build Gates parses (#159).
+
+| Case | Result |
+| --- | --- |
+| First build with Webpack, Rspack, Rollup, esbuild and Vite | 240 modules parsed: each that names the specifier, once. |
+| Rebuild with Webpack, Rspack, Rollup and esbuild | After an edit to a module with `env()`, that module only. After an edit to another, none. |
+
+`npm run bench` also measures the time. The [guide](guide/performance.md) has the
+results.
+
 ## Optimizer
 
 `npm run test:optimizer` builds [one entry](../fixtures/consumer/optimizer/src)

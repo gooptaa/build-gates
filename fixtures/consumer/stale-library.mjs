@@ -4,7 +4,7 @@
 // before, for another target, beside a build-gates.json that names this one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -70,6 +70,19 @@ export async function verifyStaleLibrary({ host, root, bundler, cache }) {
   await library('E3');
   const afterFailure = assertNotStale(await app('failed'), `${host}: after a failed build`);
 
+  // While the library is compiled again, its manifest can be missing or half
+  // written: a module restored from before is still the other target's.
+  await library('E2');
+  assert.match(await app('partial'), /\[BG302\][^]*compiled by Build Gates for "E2"/);
+  await library('E3');
+  const whole = await readFile(manifest, 'utf8');
+  for (const partial of ['', whole.slice(0, whole.length / 2)]) {
+    await writeFile(manifest, partial);
+    const result = await app('partial');
+    if (result !== 'lib for E3') assert.match(result, /\[BG302\][^]*from before the library lost the build-gates\.json/, `${host}: a half-written manifest`);
+  }
+  await writeFile(manifest, whole);
+
   // The same after a build that passed because the library had no manifest.
   await library('E2');
   await rm(manifest);
@@ -102,7 +115,10 @@ export async function verifyStaleLibrary({ host, root, bundler, cache }) {
     await library('E3');
     const seen = results.length;
     await writeFile(appEntry, "import { text } from '@acme/stale';\nconsole.log(text()); // edited\n");
-    inWatch = assertNotStale(await next(seen + 1) ?? 'timed out', `${host}: in a watch session`);
+    // The watcher can also build while the library is being written.
+    let result = await next(seen + 1) ?? 'timed out';
+    if (/from before the library lost the build-gates\.json/.test(result)) result = await next(seen + 2) ?? 'timed out';
+    inWatch = assertNotStale(result, `${host}: in a watch session`);
   } finally {
     await new Promise(resolve => { watching.close(resolve); });
   }

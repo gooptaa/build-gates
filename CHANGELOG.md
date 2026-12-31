@@ -11,6 +11,13 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 - New command: `build-gates init` writes the config and prints the code to add for each
   of your tools. See [setup](docs/guide/setup.md#start-with-init) (#147).
+- With Rspack, or Webpack in watch mode, a build that ran while a library's
+  `build-gates.json` was missing or half written could keep the library's code for
+  another target from the cache. It now fails with `BG302`.
+- Build Gates adds about half as much time to a build with most bundlers. It no longer parses a
+  module twice, compiles a module without working out scopes when nothing else in it
+  is named `env`, and with esbuild compiles only the edited module in a rebuild. See
+  [what it costs](docs/guide/performance.md) (#159).
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).

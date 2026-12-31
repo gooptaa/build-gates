@@ -141,6 +141,8 @@ CI tests the oldest and newest of each range; see the
 - [Sharing gated libraries](docs/guide/libraries.md): publish a library with its
   `env()` calls, and compile it in each app.
 - [Build Gates in CI](docs/guide/ci.md): a workflow, exit codes and JSON output.
+- [What it costs at build time](docs/guide/performance.md): measurements for each
+  build tool.
 - [Stability and support](docs/guide/stability.md): what a version number
   promises, and how long Node and tool versions are supported.
 - [ESLint plugin](docs/guide/eslint.md): the same errors, and gates that can
