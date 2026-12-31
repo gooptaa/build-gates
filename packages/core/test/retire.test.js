@@ -59,6 +59,10 @@ describe('retire (#148)', () => {
     assert.ok(change(vue, true, 'A.vue').code.includes('<p :a="true ? &quot;x&quot; : &quot;y&quot;" />'));
   });
 
+  test('removes the import when the last calls went with a branch', () => {
+    assert.equal(after("if (env('old')) { env('qa') && go(); }\nb();", false), 'b();');
+  });
+
   test('keeps the file a module, and changes no comment', () => {
     assert.equal(change("go(env('old'));", true).code, 'export {};\ngo(true);');
     assert.equal(change("import a from 'a';\ngo(env('old'));", true).code, "import a from 'a';\ngo(true);");
