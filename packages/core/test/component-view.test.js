@@ -152,6 +152,12 @@ describe('env() in Vue and Svelte components (#151)', () => {
     }
   });
 
+  test('a name written with an escape', () => {
+    assert.equal(markup(vue, "{{ \\u0065nv('qa') }}<A :a=\"e\\u{6e}v('prod')\" />"), '{{ true }}<A :a="false" />');
+    assert.equal(markup(svelte, "{\\u0065nv('qa')}"), '{true}');
+    fails(svelte("{#each \\u0065nv('qa') ? a : b as c}{/each}"), 'A.svelte', 'BG103');
+  });
+
   test('a script that does not parse is an error', () => {
     fails(vue('<p />', `${IMPORT}\nconst = 1;`), 'A.vue', 'BG104', 3);
   });
