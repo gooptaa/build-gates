@@ -146,6 +146,9 @@ export function retire(source, { filename, resolution, names, value }) {
   /** An expression in place of a larger one that had `parent`. */
   function inPlace(node, kept, parent) {
     const text = withParentheses(kept, parent);
+    // `(on ? a.b : c)()` calls a function without `this`; `(a.b)()` would pass it `a`. And `delete` would delete.
+    const usesPlace = node === parent.callee && parent.type !== 'NewExpression' || node === parent.tag || parent.operator === 'delete';
+    if (usesPlace && (/Member/.test(kept.type) || kept.name === 'eval')) return node.extra?.parenthesized ? `0, ${text}` : `(0, ${text})`;
     if (kept.extra?.parenthesized || node.extra?.parenthesized) return text;
     // An object as an arrow's body or a statement's start would be a block.
     const starts = /^(?:\{|function\b|class\b|async\b|let\b)/.test(text) && (parent.type === 'ExpressionStatement' || parent.type === 'ArrowFunctionExpression'
@@ -192,7 +195,7 @@ export function retire(source, { filename, resolution, names, value }) {
       end = comment;
     }
     const before = end > 0 ? source[end - 1] : undefined;
-    return before === undefined || ';{}'.includes(before) || !/^[[(`+\-/<]/.test(text);
+    return before === undefined || ';{'.includes(before) || !/^[[(`+\-/<]/.test(text);
   }
 
   /** A statement's text with a semicolon where what follows `at` would join it. */
@@ -305,13 +308,21 @@ export function retire(source, { filename, resolution, names, value }) {
 
 /** The module without its static import of `env`, which nothing uses any more. */
 function withoutImport(code, filename) {
-  const imports = parseSource(code, filename).ast.program.body.filter(node => node.type === 'ImportDeclaration' && node.source.value === COMPILE_TIME_SPECIFIER);
+  const { body, directives } = parseSource(code, filename).ast.program;
+  const statements = [...directives, ...body];
+  const imports = body.filter(node => node.type === 'ImportDeclaration' && node.source.value === COMPILE_TIME_SPECIFIER);
   let text = code;
-  for (const { start, end } of imports.reverse()) {
+  for (const node of imports.reverse()) {
+    const { start, end } = node;
+    // The import can be what keeps the statements around it apart.
+    const at = statements.indexOf(node);
+    const before = statements[at - 1];
+    const after = statements[at + 1];
+    const joins = before && after && code[before.end - 1] !== ';' && /[[(`+\-/<]/.test(code[after.start]);
     const from = lineStart(text, start);
     const rest = /^[ \t]*(?:\r?\n|$)/.exec(text.slice(end));
     const whole = rest && text.slice(from, start).trim() === '';
-    text = text.slice(0, whole ? from : start) + text.slice(whole ? end + rest[0].length : end);
+    text = text.slice(0, whole ? from : start) + (joins ? ';' : '') + text.slice(whole ? end + rest[0].length : end);
   }
   return text;
 }

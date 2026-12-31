@@ -54,6 +54,12 @@ describe('retire (#148)', () => {
     assert.equal(after("if (env('old')) { var a = 1; }\nlog(a);", false), 'if (false) { var a = 1; }\nlog(a);');
     assert.equal(after("const a = 1;\nif (env('old')) { const a = 2; go(a); }", true), 'const a = 1;\n{ const a = 2; go(a); }');
     assert.equal(after("a()\nif (env('old')) [b].forEach(c)", true), 'a()\n{ [b].forEach(c) }');
+    assert.equal(after("a = {}\nif (env('old')) [b].forEach(c)", true), 'a = {}\n{ [b].forEach(c) }');
+    assert.equal(after("(env('old') ? a.b : c)(1); new (env('old') ? a.b : c)(); (env('old') && a.b)`x`; delete (env('old') && a.b);", true),
+      '(0, a.b)(1); new (a.b)(); (0, a.b)`x`; delete (0, a.b);');
+    const options = { filename: 'a.js', resolution, names: new Set(['old']), value: true };
+    assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\n;[b].forEach(c)');
+    assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\n// Why.\ngo(true)");
     for (const kind of ['using', 'await using']) assert.equal(after(`if (env('old')) { ${kind} r = open(); r.go(); }\nb();`, true), `{ ${kind} r = open(); r.go(); }\nb();`);
   });
 

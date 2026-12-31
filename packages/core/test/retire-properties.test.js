@@ -27,6 +27,7 @@ function program(seed) {
     () => `${operand(depth)} + ${operand(depth)}`, () => `[${expression(depth + 1)}][0]`, () => `(${operand(depth)} ? { a: ${expression(depth + 1)} } : {}).a`,
     () => `\`t\${${expression(depth + 1)}}\``, () => `(g = ${expression(depth + 1)})`, () => `(${operand(depth)} ?? ${operand(depth)})`,
     () => `${gate()} ? g = ${expression(depth + 1)} : v(1)`, () => `(${gate()} && (() => ${next(5)}))`, () => `typeof ${operand(depth)}`,
+    () => `(${gate()} ? o.m : o.n)()`, () => `(${gate()} && o.m || o.n)\`x\``, () => `delete (${gate()} ? o.x : o.y)`,
   ])());
   const operand = depth => { const text = expression(depth + 1); return /^(?:v\(\d\)|env\([^)]*\)|\d)$/.test(text) ? text : `(${text})`; };
   const body = (depth, pad) => pick([() => `{\n${statements(depth + 1, `${pad}  `)}${pad}}`, () => `{\n${statements(depth + 1, `${pad}  `)}${pad}}`,
@@ -41,6 +42,7 @@ function program(seed) {
     () => `if (${gate()}) {\n${pad}  const c${++names} = 1;\n${pad}  v(c${names});\n${pad}}`, () => `if (${gate()}) { var h = 1; }\n${pad}v(typeof h);`,
     () => `for (const i of [1, 2]) ${body(depth, pad)}`, () => `if (v(1)) if (${gate()}) ${body(depth, pad)} else ${body(depth, pad)}`,
     () => `switch (1) { case 1: ${statement(depth + 1, pad)} default: ${statement(depth + 1, pad)} }`, () => `v(0)\n${pad}${gate()} && v(3)\n${pad}[4].forEach(v)`,
+    () => `g = {}\n${pad}if (${gate()}) [7].forEach(v)`,
     () => `v(0)\n${pad}if (${gate()}) [5].forEach(v)\n${pad}else (v)(6)`, () => `function f${++names}() {\n${statements(depth + 1, `${pad}  `)}${pad}  return ${expression(2)};\n${pad}}\n${pad}v(f${names}());`,
   ])());
   const statements = (depth, pad) => Array.from({ length: 1 + next(3) }, () => `${pad}${pick(['', '', '// note\n'.concat(pad)])}${statement(depth, pad)}\n`).join('');
@@ -50,7 +52,7 @@ function program(seed) {
 /** Everything a program does, with `env` as it is after the change. */
 function run(code, target, value) {
   const log = [];
-  const sandbox = { g: 0, v: x => { log.push(typeof x === 'function' ? 'function' : JSON.stringify(x)); return x; },
+  const sandbox = { o: { x: 1, y: 2, m() { return this === undefined ? 'none' : typeof this.x; }, n() { return this === undefined; } }, g: 0, v: x => { log.push(typeof x === 'function' ? 'function' : JSON.stringify(x)); return x; },
     env: (...names) => names.some(name => (name === 'old' ? value : name === target)) };
   try {
     vm.runInNewContext(`(function () { 'use strict';\n${code}\n})()`, sandbox, { timeout: 1000 });
