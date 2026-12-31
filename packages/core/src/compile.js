@@ -94,9 +94,21 @@ function excerpt(source, node) {
 /** `assert {` after a static import's or re-export's module specifier. */
 const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
 
+/** The static imports of the compile-time module in a component's script. One that doesn't parse has none, and fails later. */
+function importsOf(script, filename) {
+  if (!mentionsSpecifier(script)) return [];
+  try {
+    return parseModule(script, filename).program.body
+      .filter(node => node.type === 'ImportDeclaration' && isSpecifierLiteral(node.source))
+      .map(({ start, end, specifiers }) => ({ start, end, names: specifiers.map(({ local }) => local.name) }));
+  } catch {
+    return [];
+  }
+}
+
 /** What to parse for a file: a component's view as one module, or the source itself. */
 const viewOf = (source, filename) => (isCompiledComponent(filename)
-  ? viewComponent(source, filename, mentionsSpecifier) : { text: source, filename, repeated: [] });
+  ? viewComponent(source, filename, importsOf) : { text: source, filename, repeated: [] });
 
 /** `kind`: a file name whose extension says how to parse, when the file's own does not. */
 function parseModule(source, filename, kind = filename) {

@@ -17,6 +17,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "exported-const",
           "function-wrapper",
           "object-property",
@@ -50,6 +51,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "exported-const",
           "function-wrapper",
           "object-property",
@@ -70,6 +72,7 @@
       "minified": {
         "kept": [
           "switch",
+          "while",
           "default-parameter"
         ],
         "output": [
@@ -85,6 +88,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "default-parameter"
         ],
         "output": [
@@ -101,6 +105,7 @@
     "esbuild": {
       "minified": {
         "kept": [
+          "while",
           "local-const",
           "function-wrapper",
           "object-property",
@@ -124,6 +129,7 @@
           "early-return",
           "callback",
           "switch",
+          "while",
           "local-const",
           "exported-const",
           "function-wrapper",
@@ -156,6 +162,7 @@
       },
       "readable": {
         "kept": [
+          "while",
           "function-wrapper",
           "object-property",
           "default-parameter"
@@ -189,6 +196,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "local-const",
           "exported-const",
           "function-wrapper",
@@ -223,6 +231,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "exported-const",
           "function-wrapper",
           "object-property",
@@ -243,6 +252,7 @@
       "minified": {
         "kept": [
           "switch",
+          "while",
           "default-parameter"
         ],
         "output": [
@@ -258,6 +268,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "default-parameter"
         ],
         "output": [
@@ -274,6 +285,7 @@
     "esbuild": {
       "minified": {
         "kept": [
+          "while",
           "local-const",
           "function-wrapper",
           "object-property",
@@ -297,6 +309,7 @@
           "early-return",
           "callback",
           "switch",
+          "while",
           "local-const",
           "exported-const",
           "function-wrapper",
@@ -333,6 +346,7 @@
       "readable": {
         "kept": [
           "switch",
+          "while",
           "function-wrapper",
           "object-property",
           "default-parameter"

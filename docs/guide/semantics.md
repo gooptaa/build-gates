@@ -132,6 +132,7 @@ check fails if a bundler changes them:
 | `if (!env('E3')) return;` in a function | removed | removed | removed | minified only | removed |
 | A gate inside a callback | removed | removed | removed | minified only | removed |
 | `switch (env('E3'))` | minified only | minified only | **kept** | minified only | removed |
+| `while (env('E3')) { … }`, and `for` | minified only | minified only | **kept** | **kept** | minified only |
 | **The value passed through code first** | | | | | |
 | `const on = env('E3'); if (on)` | removed | removed | removed | **kept** | removed |
 | `export const on = env('E3')`, imported by another module | minified only | minified only | removed | minified only | removed |

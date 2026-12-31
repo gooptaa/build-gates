@@ -7,6 +7,22 @@ export const isCompiledComponent = filename => compiledComponents.includes(extna
 
 const space = character => character === ' ' || character === '\t' || character === '\n' || character === '\r' || character === '\f';
 
+/** Where a regular expression that starts at `at` ends, or `at` when the slash there divides. */
+function regexEnd(text, at, from, end) {
+  const before = text.slice(from, at).trimEnd();
+  // `{/if}` closes a Svelte block, and in `{#if /a/}` the expression starts after the word.
+  if (before === '' && /^\/[a-z]+\s*\}/.test(text.slice(at, at + 20))) return at;
+  if (before !== '' && !/^(?:[#:@][a-z]+(?:\s+if)?|\.\.\.)$/.test(before) && !/(?:[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|void|delete|do|else))$/.test(before)) return at;
+  let set = false;
+  for (let index = at + 1; index < end && text[index] !== '\n'; index += 1) {
+    if (text[index] === '\\') index += 1;
+    else if (text[index] === '[') set = true;
+    else if (text[index] === ']') set = false;
+    else if (text[index] === '/' && !set) return index;
+  }
+  return at;
+}
+
 /** Where a JavaScript expression that opened before `at` with a brace ends: its closing brace, or -1. */
 function closingBrace(text, at, end) {
   let depth = 0;
@@ -27,6 +43,8 @@ function closingBrace(text, at, end) {
     } else if (text.startsWith('/*', index)) {
       index = text.indexOf('*/', index + 2) + 1;
       if (index <= 0) return -1;
+    } else if (character === '/') {
+      index = regexEnd(text, index, at, end);
     } else if (character === '{') {
       depth += 1;
     } else if (character === '}') {
@@ -103,6 +121,31 @@ function rawEnd(text, name, from) {
   return pattern.exec(text)?.index ?? text.length;
 }
 
+/** Where the element's content ends whose start tag, a `name` tag, ends at `from`. */
+function closingTag(text, name, from, end, braces) {
+  let depth = 1;
+  for (let at = text.indexOf('<', from); at >= 0 && at < end; at = text.indexOf('<', at)) {
+    if (text.startsWith('<!--', at)) {
+      const close = text.indexOf('-->', at + 4);
+      if (close < 0) break;
+      at = close + 3;
+    } else if (text[at + 1] === '/' && nameAt(text, at + 2) === name) {
+      depth -= 1;
+      if (depth === 0) return at;
+      at += 2;
+    } else if (nameAt(text, at + 1) === name) {
+      const tag = readTag(text, at + 1 + name.length, end, { braces });
+      if (tag && !tag.empty) depth += 1;
+      at = tag?.end ?? at + 1;
+    } else {
+      at += 1;
+    }
+  }
+  return end;
+}
+
+const voidElements = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
 const attributeOf = (text, { attributes }, name) => {
   const value = attributes.find(attribute => attribute.name === name)?.value;
   return value && text.slice(value.start, value.end);
@@ -140,26 +183,7 @@ function readVue(text) {
     }
     const lang = attributeOf(text, tag, 'lang');
     const html = name === 'template' && (lang === undefined || lang === 'html');
-    let end = html ? tag.end : rawEnd(text, name, tag.end);
-    if (html) {
-      // Templates nest, so take the closing tag that matches.
-      const nested = /<!--[\s\S]*?-->|<template(?=[\s/>])|<\/template(?=[\s>])/g;
-      nested.lastIndex = tag.end;
-      for (let depth = 1; depth > 0;) {
-        const match = nested.exec(text);
-        if (!match) {
-          end = text.length;
-          break;
-        }
-        if (match[0].startsWith('</')) depth -= 1;
-        else if (match[0] === '<template') {
-          const inner = readTag(text, nested.lastIndex, text.length, { braces: false });
-          if (inner) nested.lastIndex = inner.end;
-          if (!inner?.empty) depth += 1;
-        }
-        end = match.index;
-      }
-    }
+    const end = html ? closingTag(text, name, tag.end, text.length, false) : rawEnd(text, name, tag.end);
     if (name === 'script') {
       const script = scriptOf(text, tag, end);
       if (script) scripts.push(script);
@@ -195,15 +219,29 @@ function vueExpressions(text, { start, end, html }, mentions) {
       at = close < 0 ? end : close + 3;
     } else if (text.startsWith('{{', at)) {
       const close = text.indexOf('}}', at + 2);
-      if (close < 0 || close > end) break;
+      if (close < 0 || close > end) {
+        found.push({ start: at + 2, end, opaque: true });
+        break;
+      }
       found.push({ start: at + 2, end: close });
       at = close + 2;
     } else if (text[at] === '<' && nameAt(text, at + 1)) {
       const name = nameAt(text, at + 1);
       const tag = readTag(text, at + 1 + name.length, end, { braces: false });
-      if (!tag) break;
+      if (!tag) {
+        found.push({ start: at + 1, end, opaque: true });
+        break;
+      }
+      // Vue shows an element with v-pre, and all it contains, as it is written.
+      if (tag.attributes.some(attribute => attribute.name === 'v-pre')) {
+        at = tag.empty || voidElements.has(name) ? tag.end : Math.min(closingTag(text, name, tag.end, end, false) + 1, end);
+        continue;
+      }
       for (const { name: attribute, value, start: from, end: to } of tag.attributes) {
         if (!/^(?:v-|[:@#.])/.test(attribute)) continue;
+        // `:[expression]`, up to the last bracket.
+        const dynamic = attribute.indexOf('[');
+        if (dynamic >= 0) found.push({ start: from + dynamic + 1, end: Math.max(from + attribute.lastIndexOf(']'), from + dynamic + 1) });
         if (!value) {
           // `:env` is short for `:env="env"`.
           const argument = /^(?::|v-bind:|\.)([\w$]+)/.exec(attribute);
@@ -246,6 +284,8 @@ function readSvelte(text) {
       at = close;
     }
   };
+  /** The rest of the file, when it can't be read: a mention of the name in it is an error. */
+  const giveUp = at => expressions.push({ start: at + 1, end: text.length, opaque: true });
   let head = false;
   for (let at = 0; at < text.length;) {
     if (text.startsWith('<!--', at)) {
@@ -256,13 +296,19 @@ function readSvelte(text) {
       at += 2;
     } else if (text[at] === '{') {
       const close = closingBrace(text, at + 1, text.length);
-      if (close < 0) break;
+      if (close < 0) {
+        giveUp(at);
+        break;
+      }
       add(at + 1, close);
       at = close + 1;
     } else if (text[at] === '<' && nameAt(text, at + 1)) {
       const name = nameAt(text, at + 1);
       const tag = readTag(text, at + 1 + name.length, text.length, { braces: true });
-      if (!tag) break;
+      if (!tag) {
+        giveUp(at);
+        break;
+      }
       if (name === 'svelte:head' && !tag.empty) head = true;
       for (const attribute of tag.attributes) {
         if (attribute.value) inside(attribute.value.start, attribute.value.end);
@@ -287,9 +333,6 @@ function readSvelte(text) {
   return { scripts, expressions };
 }
 
-const importedAs = /(?:\benv|["']env["'])\s+as\s+([\p{ID_Start}$_][\p{ID_Continue}$]*)/gu;
-const plainImport = /import\s*\{\s*env\s*,?\s*\}\s*from\s*(["'])build-gates\/compile-time\1/g;
-
 /**
  * A component as one JavaScript module with every position unchanged: its
  * scripts, and the template expressions that name an import from the
@@ -299,37 +342,35 @@ const plainImport = /import\s*\{\s*env\s*,?\s*\}\s*from\s*(["'])build-gates\/com
  *
  * @param {string} source
  * @param {string} filename
- * @param {(text: string) => boolean} usesModule whether a script may import the compile-time module
- * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[], scripts: { start: number, end: number }[] }}
+ * @param {(script: string) => { start: number, end: number, names: string[] }[]} importsOf the static
+ *   imports of the compile-time module in a script, with the names they bind
+ * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[] }}
  *   `filename` says how to parse it, `end` is where the last script ends, and
  *   `repeated` are imports that an earlier script already has.
  */
-export function viewComponent(source, filename, usesModule) {
+export function viewComponent(source, filename, importsOf) {
   const vue = extname(filename).toLowerCase() === '.vue';
   const { scripts, templates, styles, expressions } = vue ? readVue(source) : readSvelte(source);
   const text = source.split('');
   const view = text.map(character => (/[\n\r\u2028\u2029]/.test(character) ? character : ' '));
   const show = (from, to) => { for (let index = from; index < to; index += 1) view[index] = text[index]; };
+  const lang = scripts.some(script => /^[jt]sx$/.test(script.lang ?? '')) ? 'tsx' : 'ts';
   const repeated = [];
-  let imported = false;
+  const names = new Set();
   for (const { start, end } of scripts) {
     show(start, end);
     if (end < view.length) view[end] = ';';
-    for (const match of source.slice(start, end).matchAll(plainImport)) {
-      if (imported) {
-        const from = start + match.index;
-        const to = from + match[0].length;
-        repeated.push({ start: from, end: to });
-        for (let index = from; index < to; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' ';
+    for (const declaration of importsOf(source.slice(start, end), `component.${lang}`)) {
+      if (declaration.names.length > 0 && declaration.names.every(name => names.has(name))) {
+        const range = { start: start + declaration.start, end: start + declaration.end };
+        repeated.push(range);
+        for (let index = range.start; index < range.end; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' ';
       }
-      imported = true;
+      for (const name of declaration.names) names.add(name);
     }
   }
-  const code = scripts.map(({ start, end }) => source.slice(start, end)).join('\n');
-  const lang = scripts.some(script => /^[jt]sx$/.test(script.lang ?? '')) ? 'tsx' : 'ts';
-  if (usesModule(code)) {
-    const names = new Set(['env', ...[...code.matchAll(importedAs)].map(match => match[1])]);
-    const list = [...names].map(name => name.replace(/\$/g, '\\$')).join('|');
+  if (names.size > 0) {
+    const list = [...names].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const name = new RegExp(`(?<![\\p{ID_Continue}$.])(?:${list})(?![\\p{ID_Continue}$])`, 'gu');
     const mentions = value => value.search(name) >= 0;
     const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions)),

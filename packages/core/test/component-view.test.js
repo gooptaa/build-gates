@@ -13,7 +13,7 @@ const markup = (wrap, text, script) => {
   const file = wrap === vue ? 'A.vue' : 'A.svelte';
   const { code } = compile(wrap(text, script), file);
   assert.ok(!code.includes('build-gates'), code);
-  return wrap === vue ? /<template>([\s\S]*)<\/template>/.exec(code)[1] : code.slice(code.indexOf('</script>') + 10, -1);
+  return wrap === vue ? code.slice(code.indexOf('<template>') + 10, code.lastIndexOf('</template>')) : code.slice(code.indexOf('</script>') + 10, -1);
 };
 const fails = (source, file, code, line, column) => assert.throws(() => compile(source, file), error => {
   assert.equal(error.code, code, error.message);
@@ -77,10 +77,35 @@ describe('env() in Vue and Svelte components (#151)', () => {
     fails(`<script setup>${IMPORT}</script>\n<template lang="pug">\np(v-if="env('qa')")\n</template>`, 'A.vue', 'BG103');
   });
 
+  test('what Vue shows as written stays as written', () => {
+    for (const text of ["<div v-pre :a=\"env('no')\">{{ env('no') }}<div>{{ env(x) }}</div></div>", '<br v-pre>', "<p v-pre />", "<p v-pre><!-- </p> -->{{ env }}</p>"]) {
+      assert.equal(markup(vue, `${text}{{ env('qa') }}`), `${text}{{ true }}`);
+    }
+  });
+
+  test('a regular expression with braces or quotes, and dynamic arguments', () => {
+    assert.equal(markup(svelte, "{/\\{['\"/]/.test(a)}{a / 2}{b /2}{#if env('qa')}x{/if}"), "{/\\{['\"/]/.test(a)}{a / 2}{b /2}{#if true}x{/if}");
+    assert.equal(markup(vue, "<p :[env('qa')?'a':'b']=\"c\" @[d]=\"e\" />"), "<p :[true?'a':'b']=\"c\" @[d]=\"e\" />");
+    fails(vue('<p :[env()]="c" />'), 'A.vue', 'BG101', 4);
+    fails(vue('<p @[env]="c" />'), 'A.vue', 'BG103', 4);
+  });
+
+  test('imports are read as JavaScript, not as text', () => {
+    assert.equal(markup(vue, "{{ gate('qa') }}", "import { env /* c */ as gate } from 'build-gates/compile-time';"), '{{ true }}');
+    assert.equal(markup(vue, "{{ gate('qa') }}", 'import { "env" as gate } from "build-gates/compile-time";'), '{{ true }}');
+    const help = `${IMPORT}\nconst help = "${IMPORT}"; // ${IMPORT}`;
+    assert.equal(compile(vue('', help), 'A.vue').code, vue('', help.replace(IMPORT, ';')));
+  });
+
+  test('markup that cannot be read to its end is an error if it could use the name', () => {
+    fails(svelte("{a {#if env('qa')}x{/if}"), 'A.svelte', 'BG103');
+    fails(vue("{{ a <p v-if=\"env('qa')\" />"), 'A.vue', 'BG103');
+  });
+
   test('two scripts are one module', () => {
     const both = `<script>${IMPORT} export const a = env('qa');</script>\n<script setup lang="ts">${IMPORT}\nconst b: boolean = env('prod');</script>\n`;
     for (const file of ['A.vue', 'A.svelte']) {
-      assert.equal(compile(both, file).code, '<script>; export const a = true;</script>\n<script setup lang="ts">;;\nconst b: boolean = false;</script>\n');
+      assert.equal(compile(both, file).code, '<script>; export const a = true;</script>\n<script setup lang="ts">;\nconst b: boolean = false;</script>\n');
     }
     const shared = `<script module>${IMPORT}</script>\n<script>const b = env('prod');</script>\n`;
     assert.equal(compile(shared, 'A.svelte').code, '<script module>;</script>\n<script>const b = false;</script>\n');

@@ -696,9 +696,7 @@ npx build-gates retire new-search src --as true      # the group's code now ship
 -  } else {
 -    track();
 -  }
--  const title = env('new-search', 'qa') ? 'Search' : 'Find';
 +  track();
-+  const title = env('new-search', 'qa') ? 'Search' : 'Find';
 ```
 
 - `--as false`, the default for an environment, removes the gated code. `--as true` keeps it
