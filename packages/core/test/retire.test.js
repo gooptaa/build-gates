@@ -54,9 +54,16 @@ describe('retire (#148)', () => {
   test('what would join into something that is not JavaScript, and entities in a template', () => {
     assert.equal(after("let a = 1\nif (env('old')) {}\n/foo/.test(a)", false), 'let a = 1\n;/foo/.test(a)');
     assert.equal(after("x = env('old')in y;", true), 'x = true in y;');
+    assert.equal(after("const f = () => { return!env('old'); };\nconst g = () => { return!env('old')||a; };", true), 'const f = () => { return false; };\nconst g = () => { return a; };');
     assert.equal(after("(() => { delete (env('old') && x); })();", true, { filename: 'a.js' }), '(() => { delete (0, x); })();');
     const vue = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old') ? &quot;x&quot; : &quot;y&quot;" /></template>`;
+    const several = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old', &quot;qa&quot;, &#39;prod&#39;) &amp;&amp; b" /></template>`;
+    assert.ok(change(several, false, 'A.vue').code.includes('<p :a="env(&quot;qa&quot;, &quot;prod&quot;) &amp;&amp; b" />'));
     assert.ok(change(vue, true, 'A.vue').code.includes('<p :a="true ? &quot;x&quot; : &quot;y&quot;" />'));
+  });
+
+  test('removes the import when the last calls went with a branch', () => {
+    assert.equal(after("if (env('old')) { env('qa') && go(); }\nb();", false), 'b();');
   });
 
   test('keeps the file a module, and changes no comment', () => {
@@ -91,6 +98,7 @@ describe('retire (#148)', () => {
     assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\nexport {};\n[b].forEach(c)');
     assert.equal(retire(`import a from 'a'\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, "import a from 'a'\n;[b].forEach(c)");
     assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\nexport {};\n// Why.\ngo(true)");
+    assert.equal(after("if (env('old')) { const foo = 1; }\nx = eval('fo' + 'o');", true), "{ const foo = 1; }\nx = eval('fo' + 'o');");
     for (const kind of ['using', 'await using']) assert.equal(after(`if (env('old')) { ${kind} r = open(); r.go(); }\nb();`, true), `{ ${kind} r = open(); r.go(); }\nb();`);
   });
 

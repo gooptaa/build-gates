@@ -526,6 +526,30 @@ describe('outputs of builds that share a manifest (#129)', () => {
     assert.deepEqual(readOutputs(file), ['a.js', 'b.js']);
   });
 
+  test('a build that writes the manifest while another looks for its state loses no output', () => {
+    const lost = [];
+    for (let last = 1; last <= 12; last++) {
+      const file = newManifest();
+      build(file, E3, ['a.js']);
+      const other = generate(file, E3, ['c.js']);
+      const partly = readFileSync(file, 'utf8');
+      let calls = 0;
+      const same = separate(path => path);
+      const { statSync } = same;
+      same.statSync = path => {
+        const stats = statSync(path);
+        // The other build has opened the file and not written it yet.
+        if (path === file && ++calls === last) writeFileSync(file, '');
+        return stats;
+      };
+      generate(file, E3, ['b.js'], { fs: same }).finish();
+      if (last % 2) writeFileSync(file, partly);
+      other.finish();
+      if (readOutputs(file).join() !== 'a.js,b.js,c.js') lost.push([last, readOutputs(file)]);
+    }
+    assert.deepEqual(lost, []);
+  });
+
   test('a manifest that another process removes at any point does not break the build', () => {
     for (let last = 1; last <= 12; last++) {
       const file = newManifest();

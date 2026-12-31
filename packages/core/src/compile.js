@@ -107,7 +107,9 @@ function readScript(script, filename) {
     all.imports = ast.program.body
       .filter(node => node.type === 'ImportDeclaration')
       .map(({ start, end, source, specifiers }) => ({ start, end, own: isSpecifierLiteral(source),
-        bound: specifiers.map(({ local, start: from, end: to }) => ({ name: local.name, start: from, end: to })) }));
+        bound: specifiers.map(({ type, local, imported, start: from, end: to }) => ({
+          name: local.name, of: JSON.stringify([source.value, type, imported?.name ?? imported?.value]), start: from, end: to,
+        })) }));
   } catch {
     // Reported when the whole component is parsed.
   }
@@ -183,12 +185,21 @@ function tooDeep(filename, cause) {
     + 'Split the deepest expression into named parts.', { file: filename, cause });
 }
 
-/** Run a Babel traversal, naming a stack overflow as too deep a nesting. */
+/**
+ * Run a Babel traversal, naming a stack overflow as too deep a nesting, and a
+ * name declared twice, which the TypeScript parser leaves to the traversal. A
+ * component's two scripts are read as one module, so they can't share a name either.
+ */
 function walkModule(ast, visitor, filename) {
   try {
     traverse(ast, visitor);
   } catch (error) {
     if (error instanceof RangeError) throw tooDeep(filename, error);
+    if (error.message.startsWith('Duplicate declaration ')) {
+      throw new BuildGatesError(codes.PARSE_FAILED, `could not read the module: ${error.message}.`, {
+        file: filename, cause: error,
+        hint: isCompiledComponent(filename) ? 'Two scripts of a component, or one script twice, declare this name. Rename one of them.' : 'Rename one of them.' });
+    }
     throw error;
   }
 }
@@ -425,7 +436,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   for (const at of view.missed) {
     const lines = source.slice(0, at).split(/\r\n|[\n\r\u2028\u2029]/);
     problems.push({ code: codes.UNSUPPORTED_USE, file: filename, line: lines.length, column: lines.at(-1).length + 1,
-      message: 'this call is outside of the code that Build Gates reads in a component. If it is text, show it from a string, as in {{ "text" }}.' });
+      message: 'this is outside of the code that Build Gates reads in a component, or uses the import as a component. If it is text, show it from a string, as in {{ "text" }}.' });
   }
   const edits = new MagicString(source, { filename });
 

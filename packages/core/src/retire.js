@@ -63,18 +63,11 @@ function declaredNames(statements) {
 export function retire(source, { filename, resolution, names, value }) {
   /** Each call by its start: a constant, or the arguments it keeps. */
   const calls = new Map();
-  let others = 0;
   transform(source, { filename, resolution, sourceMap: false, onCall: ({ names: named }, call) => {
-    if (!named.some(name => names.has(name))) {
-      others += 1;
-      return;
-    }
+    if (!named.some(name => names.has(name))) return;
     const kept = call.arguments.filter((_, index) => !names.has(named[index]));
     if (value || kept.length === 0) calls.set(call.start, { constant: value });
-    else {
-      others += 1;
-      calls.set(call.start, { kept });
-    }
+    else calls.set(call.start, { kept, keptNames: named.filter(name => !names.has(name)) });
   } });
   if (calls.size === 0) return null;
 
@@ -124,8 +117,7 @@ export function retire(source, { filename, resolution, names, value }) {
 
   const leave = (node, constant) => {
     left.push({ line: node.loc.start.line, column: node.loc.start.column + 1, value: constant });
-    // `env('a')in b`
-    return `${constant}${/[\p{ID_Continue}$]/u.test(source[node.end] ?? '') ? ' ' : ''}`;
+    return String(constant);
   };
 
   /** A node's text after the change, whatever becomes of it. */
@@ -179,8 +171,8 @@ export function retire(source, { filename, resolution, names, value }) {
     if (block.directives?.length > 0) return undefined;
     // `using` cleans up at the brace.
     if (block.body.some(({ kind }) => kind === 'using' || kind === 'await using')) return undefined;
-    // An escaped name isn't among the words that are counted.
-    if (block.body.some(({ type }) => /Declaration$/.test(type)) && source.includes('\\u')) return undefined;
+    // An escaped name isn't among the words that are counted, and `eval` can make one.
+    if (block.body.some(({ type }) => /Declaration$/.test(type)) && /\\u|\beval\b/.test(source)) return undefined;
     const count = countWords();
     const text = source.slice(block.start, block.end);
     for (const name of declaredNames(block.body)) {
@@ -246,8 +238,12 @@ export function retire(source, { filename, resolution, names, value }) {
   /** A node's text after the change. `null` for a statement that goes. */
   function replaced(node, parent) {
     if (node.type === 'CallExpression' && calls.has(node.start) && node.callee.type === 'Identifier') {
-      const { constant, kept } = calls.get(node.start);
+      const { constant, kept, keptNames } = calls.get(node.start);
       if (constant !== undefined) return leave(node, constant);
+      // Positions inside an entity in a Vue template aren't the text's, so write those names again.
+      if (!inScript(node) && /&[#\w]+;/.test(source.slice(node.start, node.end))) {
+        return `${source.slice(node.callee.start, node.callee.end)}(${keptNames.map(name => JSON.stringify(name).replaceAll('&', '&amp;').replaceAll('"', '&quot;')).join(', ')})`;
+      }
       return `${source.slice(node.callee.start, node.callee.end)}(${kept.map(argument => source.slice(argument.start, argument.end)).join(', ')})`;
     }
     if (node.type === 'IfStatement' && constantOf(node.test) !== undefined && inScript(node)) {
@@ -285,6 +281,13 @@ export function retire(source, { filename, resolution, names, value }) {
     return undefined;
   }
 
+  /** Text in place of `source` from `start` to `end`, apart from a word on either side, as in `return!env('a')` and `env('a')in b`. */
+  function spaced(text, start, end) {
+    const word = /[\p{ID_Continue}$]/u;
+    const before = word.test(source[start - 1] ?? '') && word.test(text[0] ?? '') ? ' ' : '';
+    return `${before}${text}${word.test(source[end] ?? '') && word.test(text.at(-1) ?? '') ? ' ' : ''}`;
+  }
+
   /** A node's own text, with what changed inside it. */
   function render(node) {
     const pieces = [];
@@ -302,7 +305,7 @@ export function retire(source, { filename, resolution, names, value }) {
           end += rest[0].length;
         }
       }
-      pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : text ?? '', edge);
+      pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : spaced(text ?? '', start, end), edge);
       at = end;
     }
     pieces.push(source.slice(at, node.end));
@@ -311,7 +314,10 @@ export function retire(source, { filename, resolution, names, value }) {
 
   const { program } = ast;
   let code = apart(source.slice(0, program.start) + render(program) + source.slice(program.end), mark, filename);
-  if (others === 0) code = withoutImport(code, filename);
+  // Those left can have been in code that went.
+  let calling = false;
+  transform(code, { filename, resolution, sourceMap: false, onCall: () => { calling = true; } });
+  if (!calling) code = withoutImport(code, filename);
   // Nothing is reported for a change that is not JavaScript any more.
   parseSource(code, filename);
   left.sort((a, b) => a.line - b.line || a.column - b.column);
