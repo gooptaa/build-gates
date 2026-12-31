@@ -418,12 +418,21 @@ export function viewComponent(source, filename, readScript) {
   if (names.size > 0) {
     const list = [...names].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const name = new RegExp(`(?<![\\p{ID_Continue}$]|(?<!\\.\\.)\\.)(?:${list})(?![\\p{ID_Continue}$])`, 'gu');
-    const mentions = value => value.search(name) >= 0;
+    // `\u0065nv` is `env` too.
+    const unescaped = value => value.replace(/\\u(?:\{0*([\da-f]{1,6})\}|([\da-f]{4}))/gi, (escape, braced, four) => {
+      const point = parseInt(braced ?? four, 16);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : escape;
+    });
+    const mentions = value => unescaped(value).search(name) >= 0;
     const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions, quiet)),
       ...styles.flatMap(style => styleExpressions(source, style, quiet))] : expressions;
     for (const { start, end, statements, declares, opaque } of all) {
       const value = source.slice(start, end);
       if (!mentions(value)) continue;
+      if (value.search(name) < 0 && (opaque || declares)) {
+        missed.push(start);
+        continue;
+      }
       const before = start - 1;
       // A name that the template declares, or an expression in a language
       // that is not read: show the name alone, which is not a call, so the

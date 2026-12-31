@@ -57,6 +57,14 @@ describe('retire (#148)', () => {
     assert.equal(after("a = {}\nif (env('old')) [b].forEach(c)", true), 'a = {}\n{ [b].forEach(c) }');
     assert.equal(after("(env('old') ? a.b : c)(1); new (env('old') ? a.b : c)(); (env('old') && a.b)`x`; delete (env('old') && a.b);", true),
       '(0, a.b)(1); new (a.b)(); (0, a.b)`x`; delete (0, a.b);');
+    assert.equal(after("if (env('old')) {\n  a = {}\n}\n(b)", true), 'a = {};\n(b)');
+    assert.equal(after("a = {}\nif (env('old')) go()\n// Why.\nif (env('old')) go()\n// Next.\n(b)", false), 'a = {};\n// Why.\n// Next.\n(b)');
+    assert.equal(after("if (x) {\n  if (env('old')) {\n    a = 'b\\\n      c';\n  }\n}", true), "if (x) {\n  a = 'b\\\n      c';\n}");
+    let nested = 'a();';
+    for (let depth = 0; depth < 40; depth += 1) nested = `if (env('old')) { const x = 1; ${nested} go(x); }`;
+    assert.equal(after(nested, true).match(/\{/g).length, 39);
+    assert.equal(after("if (env('old')) { a = {} } b();", true), 'a = {}; b();');
+    assert.equal(after("if (env('old')) {\n  if (a) { b(); }\n}\nc();", true), 'if (a) { b(); }\nc();');
     const options = { filename: 'a.js', resolution, names: new Set(['old']), value: true };
     assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\n;[b].forEach(c)');
     assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\n// Why.\ngo(true)");

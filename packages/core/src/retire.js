@@ -83,6 +83,9 @@ export function retire(source, { filename, resolution, names, value }) {
   const inScript = node => !scripts || scripts.some(({ start, end }) => start <= node.start && node.end <= end);
   const commentsByEnd = new Map(ast.comments.map(({ start, end }) => [end, start]));
   const left = [];
+  // Put at both ends of each statement that changed, until `apart` has looked at it.
+  let mark = '\uE000';
+  while (source.includes(mark)) mark = String.fromCharCode(mark.charCodeAt(0) + 1);
   const words = new Map();
   const countWords = () => {
     if (words.size === 0) for (const [word] of source.matchAll(/[\p{ID_Start}$_][\p{ID_Continue}$]*/gu)) words.set(word, (words.get(word) ?? 0) + 1);
@@ -161,13 +164,14 @@ export function retire(source, { filename, resolution, names, value }) {
 
   /** Text moved from one indentation to another. */
   function reindent(text, from, to) {
-    if (from === to || text.includes('`')) return text;
+    // The lines of a template literal, or of a string that goes on after a backslash, are its value.
+    if (from === to || /`|\\[\r\n]/.test(text)) return text;
     return text.split('\n').map((line, index) => (index > 0 && line.startsWith(from) ? to + line.slice(from.length) : line)).join('\n');
   }
 
-  /** A block's statements without the braces, or undefined if they have to stay. */
-  function unwrapped(block, at) {
-    const inner = render(block).slice(1, -1).trim();
+  /** A block's statements without the braces, or undefined if they have to stay. `rendered` is its text. */
+  function unwrapped(block, rendered, at) {
+    const inner = rendered.slice(1, -1).split(mark).map((text, index, all) => (all.length === 1 ? text.trim() : index === 0 ? text.trimStart() : index === all.length - 1 ? text.trimEnd() : text)).join(mark);
     if (inner === '') return '';
     if (block.directives?.length > 0) return undefined;
     // `using` cleans up at the brace.
@@ -199,7 +203,13 @@ export function retire(source, { filename, resolution, names, value }) {
   }
 
   /** A statement's text with a semicolon where what follows `at` would join it. */
-  const terminated = (at, text) => (/[;}]$/.test(text) || /^[ \t]*\r?\n\s*(?![[(`+\-/*<,.?%&|^=\s])|^\s*(?:\}|$)/.test(source.slice(at)) ? text : `${text};`);
+  function terminated(at, text) {
+    if (text.endsWith(';')) return text;
+    const next = source.slice(at).replace(/^(?:\s|\/\/.*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)+/, '');
+    // A brace can end a block, or an object that what follows would join.
+    if (text.endsWith('}')) return /^[[(`+\-/<]/.test(next) || /^[ \t]*(?!else\b|while\b)[^\s}/]/.test(source.slice(at)) ? `${text};` : text;
+    return /^[ \t]*\r?\n\s*(?![[(`+\-/*<,.?%&|^=\s])|^\s*(?:\}|$)/.test(source.slice(at)) ? text : `${text};`;
+  }
 
   /** An `if` whose test became a constant: its text, or null when nothing is left. */
   function renderIf(node, parent) {
@@ -223,10 +233,10 @@ export function retire(source, { filename, resolution, names, value }) {
       if (text === null) return null;
       return separate(node.start, text) ? reindent(text, indentAt(source, taken.start), indentAt(source, node.start)) : `{ ${text} }`;
     }
-    const text = unwrapped(taken, node.start);
+    const rendered = render(taken);
+    const text = unwrapped(taken, rendered, node.start);
     if (text === '') return null;
-    if (text !== undefined && separate(node.start, text)) return text;
-    return render(taken);
+    return text !== undefined && separate(node.start, text) ? text : rendered;
   }
 
   /** A node's text after the change. `null` for a statement that goes. */
@@ -276,6 +286,7 @@ export function retire(source, { filename, resolution, names, value }) {
     for (const child of childrenOf(node)) {
       const text = replaced(child, node);
       let { start, end } = child;
+      const edge = text !== undefined && lists.test(node.type) && inScript(child) ? mark : '';
       if (text === null) {
         // Take the line with the statement, if it has it to itself.
         const from = lineStart(source, start);
@@ -285,12 +296,12 @@ export function retire(source, { filename, resolution, names, value }) {
           end += rest[0].length;
         }
         if (start === child.start && !separate(start, source.slice(end).trimStart())) {
-          pieces.push(source.slice(at, start), ';');
+          pieces.push(source.slice(at, start), ';', edge);
           at = end;
           continue;
         }
       }
-      pieces.push(source.slice(at, start), text === undefined ? render(child) : text ?? '');
+      pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : text ?? '', edge);
       at = end;
     }
     pieces.push(source.slice(at, node.end));
@@ -298,12 +309,38 @@ export function retire(source, { filename, resolution, names, value }) {
   }
 
   const { program } = ast;
-  let code = source.slice(0, program.start) + render(program) + source.slice(program.end);
+  let code = apart(source.slice(0, program.start) + render(program) + source.slice(program.end), mark, filename);
   if (others === 0) code = withoutImport(code, filename);
   // Nothing is reported for a change that is not JavaScript any more.
   parseSource(code, filename);
   left.sort((a, b) => a.line - b.line || a.column - b.column);
   return { code, calls: calls.size, left };
+}
+
+/**
+ * The code without its marks. Where one was, a statement has to start or end: without a
+ * semicolon, what is left on both sides can join, as `a = {}` and `(b)` on the next line do.
+ */
+function apart(marked, mark, filename) {
+  const marks = [];
+  let code = marked.split(mark).reduce((text, piece) => {
+    marks.push(text.length);
+    return text + piece;
+  });
+  let { ast } = parseSource(code, filename);
+  const inComment = position => ast.comments.find(({ start, end }) => start <= position && position < end);
+  for (let index = marks.length - 1; index >= 0; index -= 1) {
+    let before = marks[index];
+    let after = marks[index];
+    for (let comment; before > 0 && ((comment = inComment(before - 1)) || /\s/.test(code[before - 1]));) before = comment ? comment.start : before - 1;
+    for (let comment; after < code.length && ((comment = inComment(after)) || /\s/.test(code[after]));) after = comment ? comment.end : after + 1;
+    let around = ast.program;
+    for (let next = around; next; next = childrenOf(around).find(({ start, end }) => start < after && after < end)) around = next;
+    if (code[after] === ';' || lists.test(around.type) || around.type === 'SwitchStatement') continue;
+    code = `${code.slice(0, before)};${code.slice(before)}`;
+    ({ ast } = parseSource(code, filename));
+  }
+  return code;
 }
 
 /** The module without its static import of `env`, which nothing uses any more. */
