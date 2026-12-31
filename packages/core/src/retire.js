@@ -1,4 +1,4 @@
-import { COMPILE_TIME_SPECIFIER, parseSource, transform } from './compile.js';
+import { COMPILE_TIME_SPECIFIER, moduleSyntax, parseSource, transform } from './compile.js';
 
 const lineStart = (text, at) => text.lastIndexOf('\n', at - 1) + 1;
 const indentAt = (text, at) => /^[ \t]*/.exec(text.slice(lineStart(text, at), at))[0];
@@ -252,7 +252,7 @@ export function retire(source, { filename, resolution, names, value }) {
     if (node.type === 'IfStatement' && node.alternate?.type === 'IfStatement' && constantOf(node.alternate.test) !== undefined && inScript(node)) {
       const { alternate } = node;
       const taken = constantOf(alternate.test) ? alternate.consequent : alternate.alternate;
-      if (!taken && !hoists(alternate.consequent)) return source.slice(node.start, node.consequent.start).replace(source.slice(node.test.start, node.test.end), () => textOf(node.test, node)) + (textOf(node.consequent, node) ?? '{}');
+      if (!taken && !hoists(alternate.consequent)) return source.slice(node.start, node.test.start) + textOf(node.test, node) + source.slice(node.test.end, node.consequent.start) + (textOf(node.consequent, node) ?? '{}');
     }
     if (node.type === 'ExpressionStatement' && inScript(node) && !node.expression.extra?.parenthesized
       && /^(?:Logical|Conditional)/.test(node.expression.type) && constantOf(node.expression) !== undefined
@@ -339,9 +339,18 @@ function apart(marked, mark, filename) {
 
 /** The module without its static import of `env`, which nothing uses any more. */
 function withoutImport(code, filename) {
-  const { body, directives } = parseSource(code, filename).ast.program;
+  const { ast, scripts } = parseSource(code, filename);
+  const { body, directives } = ast.program;
   const statements = [...directives, ...body];
   const imports = body.filter(node => node.type === 'ImportDeclaration' && node.source.value === COMPILE_TIME_SPECIFIER);
+  // As when compiling: without any import or export, a host can take the file for a script,
+  // which has no strict mode. A component's script is always a module.
+  const staysModule = scripts || body.some(node => !imports.includes(node) && moduleSyntax.has(node.type)
+    && node.importKind !== 'type' && node.exportKind !== 'type');
+  if (!staysModule) {
+    const { start, end } = imports.shift();
+    return withoutImport(`${code.slice(0, start)}export {};${code.slice(end)}`, filename);
+  }
   let text = code;
   for (const node of imports.reverse()) {
     const { start, end } = node;

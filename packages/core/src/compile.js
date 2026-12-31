@@ -583,7 +583,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   };
 }
 
-const moduleSyntax = new Set([
+export const moduleSyntax = new Set([
   'ImportDeclaration', 'ExportNamedDeclaration', 'ExportDefaultDeclaration', 'ExportAllDeclaration',
   'TSExportAssignment', 'TSImportEqualsDeclaration',
 ]);
