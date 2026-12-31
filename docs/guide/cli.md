@@ -87,5 +87,8 @@ npx build-gates retire new-search src --as true      # the group's code now ship
   **lists the place for you to look at**.
 - It doesn't remove imports and variables that nothing uses any more. Run your linter,
   formatter and tests after it.
+- Two things can change with it: `const f = env('staging') ? () => a : () => b` becomes
+  `const f = () => b`, so the function's own `name` is now `f`. And a file whose only import
+  was `env` gets `export {}`, so that it stays a module.
 - Run it before you change the config, because every module has to compile. Then take the
   name out of the config, and update CI and hosting that set the target.
