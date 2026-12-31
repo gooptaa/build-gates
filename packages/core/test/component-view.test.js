@@ -163,6 +163,11 @@ describe('env() in Vue and Svelte components (#151)', () => {
       [svelte, "{#await env('qa') ? a : b then data}{data}{/await}{#await env('prod') ? a : b catch { message }}{/await}{#await env('qa')}{/await}", '{#await true ? a : b then data}{data}{/await}{#await false ? a : b catch { message }}{/await}{#await true}{/await}'],
       [svelte, "{#each env('qa') ? a : b as [x, y = 1], i (f(x))}{/each}{#each env('qa') ? a : b}{/each}", '{#each true ? a : b as [x, y = 1], i (f(x))}{/each}{#each true ? a : b}{/each}'],
     ]) assert.equal(markup(wrap, before), after);
+    for (const other of ["import { env } from './runtime.js';", "import env from './runtime.js';", 'const env = () => 1;']) {
+      for (const scripts of [[IMPORT, other], [other, IMPORT]]) {
+        fails(`<script module>${scripts[0]}</script><script>${scripts[1]}</script>{env('qa')}`, 'A.svelte', 'BG104');
+      }
+    }
     const css = "<style>p { color: v-bind(env('qa') ? f('(') : 'blue'); top: v-bind( 'env(\"prod\")' ) }</style>";
     assert.ok(compile(vue('') + css, 'A.vue').code.endsWith(css.replace("env('qa')", 'true').replace('env("prod")', 'false')));
     const shared = `<script>import { ref } from 'vue';</script><script setup>${IMPORT}import x, { ref, computed } from 'vue';ref(env('qa'))</script>`;

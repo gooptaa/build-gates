@@ -435,7 +435,7 @@ function readSvelte(text) {
  *
  * @param {string} source
  * @param {string} filename
- * @param {(script: string, filename: string) => { imports: { start: number, end: number, own: boolean, bound: { name: string, start: number, end: number }[] }[], code: number }} readScript
+ * @param {(script: string, filename: string) => { imports: { start: number, end: number, own: boolean, bound: { name: string, of: string, start: number, end: number }[] }[], code: number }} readScript
  *   the static imports of a script, with the names they bind and whether they are of the
  *   compile-time module, and where its code ends: before a comment that would hide what follows it here
  * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[], missed: number[] }}
@@ -454,26 +454,28 @@ export function viewComponent(source, filename, readScript) {
   const repeated = [];
   const missed = [];
   const names = new Set();
-  const imported = new Set();
+  // What each name is bound to. The same name for something else stays, and is an error.
+  const imported = new Map();
+  const again = ({ name, of }) => imported.get(name) === of;
   for (const { start, end } of scripts) {
     const { imports, code } = readScript(source.slice(start, end), `component.${lang}`);
     show(start, start + code);
     if (end < view.length) view[end] = ';';
     const blank = (from, to) => { for (let index = from; index < to; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' '; };
     for (const { bound: specifiers, own, ...at } of imports) {
-      const bound = specifiers.map(({ name }) => name);
       // Vue lets both scripts import the same thing.
-      if (bound.length > 0 && bound.every(name => imported.has(name))) {
+      if (specifiers.length > 0 && specifiers.every(again)) {
         const range = { start: start + at.start, end: start + at.end };
         if (own) repeated.push(range);
         blank(range.start, range.end);
       } else {
-        for (const { name, start: from, end: to } of specifiers) {
-          if (imported.has(name)) blank(start + from, start + to + (/^\s*,/.exec(source.slice(start + to))?.[0].length ?? 0));
+        for (const specifier of specifiers) {
+          const { start: from, end: to } = specifier;
+          if (again(specifier)) blank(start + from, start + to + (/^\s*,/.exec(source.slice(start + to))?.[0].length ?? 0));
         }
       }
-      for (const name of bound) {
-        imported.add(name);
+      for (const { name, of } of specifiers) {
+        if (!imported.has(name)) imported.set(name, of);
         if (own) names.add(name);
       }
     }
