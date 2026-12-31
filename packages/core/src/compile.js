@@ -195,7 +195,7 @@ function walkModule(ast, visitor, filename) {
     traverse(ast, visitor);
   } catch (error) {
     if (error instanceof RangeError) throw tooDeep(filename, error);
-    if (/^Duplicate declaration /.test(error?.message)) {
+    if (error.message.startsWith('Duplicate declaration ')) {
       throw new BuildGatesError(codes.PARSE_FAILED, `could not read the module: ${error.message}.`, {
         file: filename, cause: error,
         hint: isCompiledComponent(filename) ? 'Two scripts of a component, or one script twice, declare this name. Rename one of them.' : 'Rename one of them.' });
