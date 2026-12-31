@@ -51,6 +51,14 @@ describe('retire (#148)', () => {
     assert.equal(change(both, true, 'A.vue').code.replace(IMPORT, ''), '<script>\nexport default {};\n</script>\n<script setup>\ngo(true);\n</script>\n');
   });
 
+  test('what would join into something that is not JavaScript, and entities in a template', () => {
+    assert.equal(after("let a = 1\nif (env('old')) {}\n/foo/.test(a)", false), 'let a = 1\n;/foo/.test(a)');
+    assert.equal(after("x = env('old')in y;", true), 'x = true in y;');
+    assert.equal(after("(() => { delete (env('old') && x); })();", true, { filename: 'a.js' }), '(() => { delete (0, x); })();');
+    const vue = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old') ? &quot;x&quot; : &quot;y&quot;" /></template>`;
+    assert.ok(change(vue, true, 'A.vue').code.includes('<p :a="true ? &quot;x&quot; : &quot;y&quot;" />'));
+  });
+
   test('keeps the file a module, and changes no comment', () => {
     assert.equal(change("go(env('old'));", true).code, 'export {};\ngo(true);');
     assert.equal(change("import a from 'a';\ngo(env('old'));", true).code, "import a from 'a';\ngo(true);");
