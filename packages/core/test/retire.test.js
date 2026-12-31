@@ -54,6 +54,7 @@ describe('retire (#148)', () => {
   test('what would join into something that is not JavaScript, and entities in a template', () => {
     assert.equal(after("let a = 1\nif (env('old')) {}\n/foo/.test(a)", false), 'let a = 1\n;/foo/.test(a)');
     assert.equal(after("x = env('old')in y;", true), 'x = true in y;');
+    assert.equal(after("const f = () => { return!env('old'); };\nconst g = () => { return!env('old')||a; };", true), 'const f = () => { return false; };\nconst g = () => { return a; };');
     assert.equal(after("(() => { delete (env('old') && x); })();", true, { filename: 'a.js' }), '(() => { delete (0, x); })();');
     const vue = `<script setup>\n${IMPORT}</script>\n<template><p :a="env('old') ? &quot;x&quot; : &quot;y&quot;" /></template>`;
     assert.ok(change(vue, true, 'A.vue').code.includes('<p :a="true ? &quot;x&quot; : &quot;y&quot;" />'));
