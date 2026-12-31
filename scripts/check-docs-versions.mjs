@@ -123,7 +123,8 @@ for (const example of await readdir(url('examples/'))) {
   const pkg = JSON.parse(original);
   let text = original;
   for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) {
-    if (version.startsWith('file:') || version === newest[name]) continue;
+    // The starter installs the published package.
+    if (version.startsWith('file:') || version === newest[name] || (name === 'build-gates' && version === 'beta')) continue;
     if (fix && newest[name]) {
       text = text.replace(`"${name}": "${version}"`, `"${name}": "${newest[name]}"`);
       fixed.push(`${path}: ${name} ${version} -> ${newest[name]}`);

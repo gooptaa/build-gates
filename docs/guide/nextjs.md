@@ -25,7 +25,8 @@ BUILD_GATES_TARGET=qa npx next start
 ```
 
 `env()` works in server and client components, routes, the `pages` directory, the edge
-runtime and `proxy.ts`, and with `next dev --webpack`.
+runtime and `proxy.ts`, and with `next dev --webpack`. See the
+[example](../../examples/nextjs/README.md).
 
 **Give each environment its own `distDir`,** as above, and set `BUILD_GATES_TARGET` for
 `next start` too, so that it finds the build. Next.js keeps the results of `fetch` and

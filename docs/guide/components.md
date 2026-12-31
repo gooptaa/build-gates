@@ -32,7 +32,9 @@ import OldPanel from './OldPanel.svelte';
 {/if}
 ```
 
-A `qa` build ships only `NewPanel`. The same goes for markup in the template, for
+A `qa` build ships only `NewPanel`. Both are complete projects:
+[examples/vue](../../examples/vue/README.md) and
+[examples/svelte](../../examples/svelte/README.md). The same goes for markup in the template, for
 `{{ env('qa') ? 'a' : 'b' }}`, and for a boolean that the component's own script declares.
 
 **Two forms in Vue show the right thing but ship both sides:**

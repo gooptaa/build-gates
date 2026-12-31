@@ -2,12 +2,12 @@
 // place that env() can be in a component, in browser and server builds, the dev
 // server and Vitest, and the forms the guide warns about, which ship both sides.
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { hostSetName, spec } from '../hosts.mjs';
-import { cleanEnv, createRoot, prepareConsumer, removeRoot, resolutionError, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, prepareConsumer, removeRoot, repo, resolutionError, runIn } from '../support.mjs';
 
 const root = await createRoot('components');
 const run = runIn(root, { ...cleanEnv(), NO_COLOR: '1' });
@@ -160,6 +160,18 @@ try {
       run([join(root, 'node_modules/vitest/vitest.mjs'), 'run'], { env: { BUILD_GATES_TARGET: target } });
     }
     run([join(root, 'node_modules/vitest/vitest.mjs'), 'run'], { env: { BUILD_GATES_TARGET: 'qa', NO_PLUGIN: '1' }, fails: resolutionError });
+    // The examples, as they are.
+    for (const [name, extension] of [['vue', 'vue'], ['svelte', 'svelte']]) {
+      const cwd = join(root, `example-${name}`);
+      await cp(join(repo, 'examples', name), cwd, { recursive: true, filter: path => !/[\\/](?:node_modules|dist)$/.test(path) });
+      assert.equal(await readFile(join(cwd, `src/App.${extension}`), 'utf8'), shown[`src/App.${extension}`], `examples/${name} shows other code than the guide`);
+      for (const [target, panel, other] of [['qa', 'new', 'old'], ['prod', 'old', 'new']]) {
+        runIn(cwd, { ...cleanEnv(), NO_COLOR: '1' })([join(root, 'node_modules/vite/bin/vite.js'), 'build'], { env: { BUILD_GATES_TARGET: target } });
+        const assets = await readdir(join(cwd, 'dist/assets'));
+        const code = (await Promise.all(assets.map(asset => readFile(join(cwd, 'dist/assets', asset), 'utf8')))).join('');
+        assert.ok(code.includes(`The ${panel} panel`) && !code.includes(`The ${other} panel`), `examples/${name}, ${target}`);
+      }
+    }
     // Last: it changes the files.
     run(['dev.mjs'], { env: { BUILD_GATES_TARGET: 'qa' } });
     console.log(`components: Vue ${versions.vue} and Svelte ${versions.svelte}: env() in scripts, templates and styles shipped one side, in browser and ` +

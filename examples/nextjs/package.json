@@ -1,0 +1,18 @@
+{
+  "name": "build-gates-example-nextjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "BUILD_GATES_TARGET=qa next dev --webpack",
+    "build:qa": "BUILD_GATES_TARGET=qa next build --webpack",
+    "build:prod": "BUILD_GATES_TARGET=prod next build --webpack",
+    "start:qa": "BUILD_GATES_TARGET=qa next start",
+    "start:prod": "BUILD_GATES_TARGET=prod next start"
+  },
+  "devDependencies": {
+    "build-gates": "file:../../packages/build-gates",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

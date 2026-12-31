@@ -66,7 +66,8 @@ Name the environment for each build:
 BUILD_GATES_TARGET=prod npx vite build
 ```
 
-On Windows, or to set it another way, see [the target](docs/guide/setup.md#the-target).
+[Try it in your browser](https://stackblitz.com/github/gooptaa/build-gates/tree/main/examples/starter?file=src%2Fmain.js),
+with nothing to install. On Windows, or to set the target another way, see [the target](docs/guide/setup.md#the-target).
 Then `npx build-gates doctor` checks the setup.
 
 ## Try to break it
@@ -94,6 +95,7 @@ it. Leave out the target, or write `env('prd')`, and the build fails too:
 | Rspack | 2.2 and later 2.x, through the Webpack plugin | [examples/rspack](examples/rspack/README.md) |
 | Rollup | 4.x and 5.x | [examples/rollup](examples/rollup/README.md) |
 | Vite | 7.x and 8.x | [examples/vite](examples/vite/README.md) |
+| Vue and Svelte components, with Vite | Vue 3 and Svelte 5 | [examples/vue](examples/vue/README.md), [examples/svelte](examples/svelte/README.md) |
 | Vitest | 5.1.2 and later 5.x, through the Vite plugin | [examples/vite](examples/vite/README.md) |
 | esbuild | 0.25.x to 0.28.x | [examples/esbuild](examples/esbuild/README.md) |
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |

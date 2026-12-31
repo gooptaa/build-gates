@@ -4,13 +4,13 @@
 // environment can reuse, so the config gives each one a directory of its own.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { hostSetName, toolSpec } from '../hosts.mjs';
-import { cleanEnv, createRoot, installedBin, prepareConsumer, removeRoot, resolutionError, runIn } from '../support.mjs';
+import { cleanEnv, createRoot, installedBin, prepareConsumer, removeRoot, repo, resolutionError, runIn } from '../support.mjs';
 
 const root = await createRoot('next');
 const env = { ...cleanEnv(), NO_COLOR: '1', NEXT_TELEMETRY_DISABLED: '1' };
@@ -128,6 +128,19 @@ async function verifyFailures() {
   await writeFile(join(root, 'next.config.mjs'), config);
 }
 
+/** examples/nextjs, as it is. */
+async function verifyExample() {
+  const cwd = join(root, 'example');
+  await cp(join(repo, 'examples/nextjs'), cwd, { recursive: true, filter: path => !/[\\/](?:node_modules|\.next)$/.test(path) });
+  assert.ok(config.endsWith(await readFile(join(cwd, 'next.config.mjs'), 'utf8')), 'examples/nextjs has another config than the guide');
+  for (const [target, text, other] of [['qa', 'New checkout', 'Classic checkout'], ['prod', 'Classic checkout', 'New checkout']]) {
+    runIn(cwd, env)([next, 'build', '--webpack'], { env: { BUILD_GATES_TARGET: target } });
+    const { text: output } = await outputOf(join('example/.next', target));
+    assert.ok(output.includes(text) && !output.includes(other), `examples/nextjs, ${target}`);
+  }
+  console.log(`next ${versions.next}: examples/nextjs ships one checkout to each environment`);
+}
+
 async function verifyDev() {
   const until = async (get, accept) => {
     let last;
@@ -162,6 +175,7 @@ try {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), text);
     }
+    await verifyExample();
     await verifyBuilds();
     await verifyDev();
     await verifyFailures();

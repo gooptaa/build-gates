@@ -16,6 +16,7 @@ const codeIn = text => Object.fromEntries([...text.matchAll(/^```js\n\/\/ (\S+)\
 const shown = codeIn(readme);
 assert.deepEqual(Object.keys(shown), ['src/main.js', 'build-gates.config.js', 'vite.config.js']);
 assert.deepEqual(codeIn(packageReadme), shown, 'the npm README shows other code than the README');
+for (const [path, code] of Object.entries(shown)) assert.equal(await read(`examples/starter/${path}`), code, `examples/starter/${path} differs from the README`);
 /** The error lines that the README shows, with `[...]` and `...` for any text. */
 const quoted = [...readme.matchAll(/^```console\n([\s\S]*?)^```$/gm)].flatMap(([, text]) => text.split('\n')).filter(line => line && !line.startsWith('$'));
 const pattern = line => new RegExp(line.split(/\[\.\.\.\]|\.\.\./).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\\n]*'));
@@ -34,14 +35,14 @@ try {
   const files = {
     ...shown,
     'index.html': '<!doctype html>\n<script type="module" src="/src/main.js"></script>\n',
-    'src/debug-panel.js': "export function showDebugPanel() {\n  document.body.append('DEBUG_PANEL');\n}\n",
+    'src/debug-panel.js': await read('examples/starter/src/debug-panel.js'),
   };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
   }
-  assert.match(await output('qa'), /DEBUG_PANEL/);
-  assert.doesNotMatch(await output('prod'), /DEBUG_PANEL/);
+  assert.match(await output('qa'), /debug panel/);
+  assert.doesNotMatch(await output('prod'), /debug panel/);
 
   assert.equal(quoted.length, 3, quoted.join('\n'));
   build(undefined, { fails: pattern(noTarget) });
