@@ -76,7 +76,7 @@ test(`${runs} random programs do the same after a name is retired`, () => {
       if (!result) continue;
       compared += 1;
       assert.ok(!/env\([^)]*'old'/.test(result.code), `seed ${seed}, ${value}: a call still names it\n${code}\n=>\n${result.code}`);
-      const after = result.code.replace(IMPORT, '');
+      const after = result.code.replace(IMPORT, '').replace(/^export \{\};\n/, '');
       for (const target of ['qa', 'prod']) {
         assert.deepEqual(run(after, target, value), run(code, target, value), `RETIRE_SEED=${seed}, ${value}, for ${target}\n${code}\n=>\n${after}`);
       }
