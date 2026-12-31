@@ -412,6 +412,18 @@ describe('resolveBuildGatesFresh', () => {
     assert.equal(result.stdout.trim(), 'E3');
   });
 
+  test('loads a config under node --watch, and one that sends messages', async () => {
+    const dir = project({ 'build-gates.config.mjs':
+      "import { parentPort } from 'node:worker_threads'; parentPort?.postMessage(null); export default { environments: ['E3'] };" });
+    assert.equal((await resolveBuildGatesFresh({ cwd: dir, options: { target: 'E3' }, env: {} })).target, 'E3');
+    const plain = project({ 'build-gates.config.mjs': "export default { environments: ['E3'] };" });
+    writeFileSync(join(plain, 'build.mjs'), `const { resolveBuildGatesFresh } = await import(${JSON.stringify(new URL('../src/index.js', import.meta.url).href)});
+      try { console.log((await resolveBuildGatesFresh({ cwd: import.meta.dirname, options: { target: 'E3' }, env: {} })).target); }
+      finally { process.kill(process.ppid); }`);
+    const { stdout, stderr } = spawnSync(process.execPath, ['--watch', join(plain, 'build.mjs')], { encoding: 'utf8', timeout: 30_000 });
+    assert.match(stdout, /^E3$/m, stderr);
+  });
+
   test('lists the config alone for a package.json config, and on a validation error', async () => {
     const dir = project({ 'package.json': { 'build-gates': { environments: ['E3'] } } });
     assert.deepEqual((await resolveBuildGatesFresh({ cwd: dir, options: { target: 'E3' }, env: {} })).dependencies,

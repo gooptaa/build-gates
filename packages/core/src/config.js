@@ -195,8 +195,10 @@ function loadInWorker(file) {
     // dynamic import is valid string input of either type.
     const entry = `import(${JSON.stringify(new URL('./config-worker.js', import.meta.url).href)});`;
     const worker = new Worker(entry, { eval: true, workerData: file });
-    worker.once('message', message => {
-      resolvePromise(message);
+    // `node --watch` makes the worker report each file it imports, before the result.
+    worker.on('message', message => {
+      if (message?.buildGatesConfig === undefined) return;
+      resolvePromise(message.buildGatesConfig);
       void worker.terminate();
     });
     worker.once('error', reject);
