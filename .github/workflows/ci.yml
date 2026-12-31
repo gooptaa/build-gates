@@ -182,6 +182,10 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: npm run test:docs
+      # The site, which site.yml publishes from main.
+      - run: npm ci && npm run build
+      - run: npm ci && npm run build
+        working-directory: site
 
   # Known vulnerabilities in the workspace lockfile and in build-gates as a
   # consumer installs it (issue #27, scripts/check-audit.mjs).

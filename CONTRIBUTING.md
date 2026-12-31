@@ -85,6 +85,14 @@ changing the lockfile, then select it:
 `npm ci` restores the newest set. CI runs the suite on Node 22.18.0, 22.23.5,
 24.11.0, 24.23.0, 26.13.0, and 26.15.1 ([ADR 0010](docs/adr/0010-supported-versions.md)).
 
+## The documentation site
+
+[The site](https://gooptaa.github.io/build-gates/) is built from `docs/guide` by
+`site/build.mjs`, and published when `main` changes. After `npm ci && npm run build` in the
+root, run `npm ci && npm run dev` in `site/` to see your change. A new page needs a place in
+`site/pages.js`. A new error code needs a row in [errors](docs/guide/errors.md): every
+message links to it.
+
 ## Keeping up with host releases
 
 The newest host versions every check runs against are the root

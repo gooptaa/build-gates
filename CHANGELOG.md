@@ -9,6 +9,8 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- The docs are now a [website](https://gooptaa.github.io/build-gates/), with search (#205).
+  Each error ends with a link to its entry there (#207).
 - The setup guide is now a short page with [one page for each tool](docs/guide/setup.md)
   (#204), and there are [instructions for coding agents](docs/guide/agents.md) to paste
   into a project (#206).

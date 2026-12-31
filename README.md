@@ -33,6 +33,8 @@ It works the same in Vite, Webpack, Rspack, Rollup and esbuild, and in Vitest an
 
 **Status:** beta. The API may change before 1.0.0. See the [changelog](CHANGELOG.md).
 
+**Docs:** https://gooptaa.github.io/build-gates/
+
 ## Quick start
 
 ```sh

@@ -16,7 +16,7 @@
     "jest",
     "dead-code-elimination"
   ],
-  "homepage": "https://github.com/gooptaa/build-gates#readme",
+  "homepage": "https://gooptaa.github.io/build-gates/",
   "bugs": {
     "url": "https://github.com/gooptaa/build-gates/issues"
   },

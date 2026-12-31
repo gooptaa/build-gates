@@ -23,6 +23,9 @@ export const codes = Object.freeze({
   MISMATCHED_OUTPUT: 'BG302',
 });
 
+/** The page that explains each code; `site/build.mjs` gives each its anchor. */
+const docs = 'https://gooptaa.github.io/build-gates/errors.html';
+
 function location({ file, line, column }) {
   if (!file) return '';
   return line === undefined ? ` (${file})` : ` (${file}:${line}:${column})`;
@@ -56,7 +59,7 @@ export class BuildGatesError extends Error {
   constructor(code, message, { file, line, column, hint, cause, diagnostics } = {}) {
     const more = (diagnostics ?? []).slice(1)
       .map(item => `\n  [${item.code}] ${item.message}${location(item)}`).join('');
-    const remedy = hint ? `\n${hint}` : '';
+    const remedy = `${hint ? `\n${hint}` : ''}\n${docs}#${code.toLowerCase()}`;
     super(`[${code}] Build Gates: ${message}${location({ file, line, column })}${more}${remedy}`,
       { cause });
     this.name = 'BuildGatesError';
