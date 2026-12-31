@@ -10,7 +10,8 @@ const change = (code, value, filename = 'a.tsx') => retire(IMPORT + code, { file
 function after(code, value, { keeps = false, filename } = {}) {
   const result = change(code, value, filename);
   assert.equal(result.code.startsWith(IMPORT), keeps, result.code);
-  return result.code.replace(IMPORT, '');
+  // What keeps it a module, where nothing else does.
+  return result.code.replace(IMPORT, '').replace(/^export \{\};\n/, '');
 }
 
 describe('retire (#148)', () => {
@@ -43,6 +44,12 @@ describe('retire (#148)', () => {
     assert.equal(after("x = env('g') && env('old');", false, { keeps: true }), "x = env('g') && false;");
   });
 
+  test('keeps the file a module, and changes no comment', () => {
+    assert.equal(change("go(env('old'));", true).code, 'export {};\ngo(true);');
+    assert.equal(change("import a from 'a';\ngo(env('old'));", true).code, "import a from 'a';\ngo(true);");
+    assert.equal(after("if (/* env('old') || b */ env('old') || b) a(); else if (env('old')) c();", false), "if (/* env('old') || b */ b) a();");
+  });
+
   test('lists what stays for a person to look at', () => {
     assert.deepEqual(change("const on = env('old');\nwhile (env('old')) a();", false).left, [
       { line: 2, column: 12, value: false }, { line: 3, column: 8, value: false },
@@ -66,8 +73,9 @@ describe('retire (#148)', () => {
     assert.equal(after("if (env('old')) { a = {} } b();", true), 'a = {}; b();');
     assert.equal(after("if (env('old')) {\n  if (a) { b(); }\n}\nc();", true), 'if (a) { b(); }\nc();');
     const options = { filename: 'a.js', resolution, names: new Set(['old']), value: true };
-    assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\n;[b].forEach(c)');
-    assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\n// Why.\ngo(true)");
+    assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\nexport {};\n[b].forEach(c)');
+    assert.equal(retire(`import a from 'a'\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, "import a from 'a'\n;[b].forEach(c)");
+    assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\nexport {};\n// Why.\ngo(true)");
     for (const kind of ['using', 'await using']) assert.equal(after(`if (env('old')) { ${kind} r = open(); r.go(); }\nb();`, true), `{ ${kind} r = open(); r.go(); }\nb();`);
   });
 
