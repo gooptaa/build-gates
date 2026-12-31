@@ -106,7 +106,8 @@ function readScript(script, filename) {
     if (comment?.end === script.length) all.code = comment.start;
     all.imports = ast.program.body
       .filter(node => node.type === 'ImportDeclaration')
-      .map(({ start, end, source, specifiers }) => ({ start, end, own: isSpecifierLiteral(source), names: specifiers.map(({ local }) => local.name) }));
+      .map(({ start, end, source, specifiers }) => ({ start, end, own: isSpecifierLiteral(source),
+        bound: specifiers.map(({ local, start: from, end: to }) => ({ name: local.name, start: from, end: to })) }));
   } catch {
     // Reported when the whole component is parsed.
   }

@@ -221,10 +221,29 @@ function styleExpressions(text, { start, end }, quiet) {
     quiet.push({ start: start + at, end: start + at + comment.length });
     return ' '.repeat(comment.length);
   });
-  return [...css.matchAll(/v-bind\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]+))/g)].map(match => {
-    const value = match[1] ?? match[2] ?? match[3];
-    const to = start + match.index + match[0].length - (match[3] === undefined ? 1 : 0);
-    return { start: to - value.length, end: to };
+  return [...css.matchAll(/v-bind\s*\(/g)].flatMap(({ index, 0: opening }) => {
+    let from = index + opening.length;
+    let to = from;
+    let quote;
+    for (let depth = 0; to < css.length; to += 1) {
+      const character = css[to];
+      if (quote) {
+        if (character === quote) quote = undefined;
+      } else if (character === '"' || character === "'") quote = character;
+      else if (character === '(') depth += 1;
+      else if (character === ')') {
+        if (depth === 0) break;
+        depth -= 1;
+      }
+    }
+    while (from < to && space(css[from])) from += 1;
+    while (to > from && space(css[to - 1])) to -= 1;
+    // Vue takes one pair of quotes off.
+    if (to - from > 1 && css[from] === css[to - 1] && /["']/.test(css[from])) {
+      from += 1;
+      to -= 1;
+    }
+    return { start: start + from, end: start + to };
   });
 }
 
@@ -289,6 +308,27 @@ function vueExpressions(text, { start, end, html }, mentions, quiet) {
   return found;
 }
 
+const named = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+
+/**
+ * An expression as Vue reads it, with its HTML entities decoded, in the same number of
+ * characters. The spaces go where they split neither an operator nor a string.
+ */
+function decoded(value) {
+  let quote;
+  return value.replace(/(?:&(?:quot|apos|amp|lt|gt|#\d{1,7}|#x[\da-f]{1,6});)+/gi, (entities, at) => {
+    const text = entities.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (entity, hex, decimal, name) => {
+      const point = hex ? parseInt(hex, 16) : Number(decimal);
+      return name ? named[name.toLowerCase()] : point <= 0xffff ? String.fromCharCode(point) : entity;
+    });
+    const closes = quote !== undefined && text.startsWith(quote);
+    if (closes) quote = undefined;
+    else if (quote === undefined && /["'`]$/.test(text)) quote = text.at(-1);
+    const padding = ' '.repeat(entities.length - text.length);
+    return closes || /[=<>&|!?*+-]/.test(value[at - 1] ?? '') ? text + padding : padding + text;
+  });
+}
+
 // `{#if x}`, `{:else if x}`, `{@html x}`, `{...x}`: what comes before the expression.
 const svelteSigil = /^\s*(?:(?:#[a-z]+|:else\s+if|:[a-z]+|@[a-z]+)(?![\w$])|\.\.\.|(?:const|let)\s)/;
 const svelteDeclares = /^\s*(?:#(?:each|await|snippet)|:then|:catch|const\s|let\s|@const)(?![\w$])/;
@@ -299,7 +339,16 @@ function readSvelte(text) {
   const expressions = [];
   const quiet = [];
   const add = (from, to) => {
-    const sigil = svelteSigil.exec(text.slice(from, to))?.[0] ?? '';
+    const block = text.slice(from, to);
+    const sigil = svelteSigil.exec(block)?.[0] ?? '';
+    // `{#await x then y}` and `{#each x as y, i (key)}`: the expression, and what it declares.
+    const binding = /^\s*#await\b/.test(block) ? /\s(?:then|catch)(?:\s+(?:[\w$]+|[{[][^]*))?\s*$/.exec(block)
+      : /^\s*#each\b/.test(block) ? /^[^]*\s(?=as\s)/.exec(block.replace(/\([^()]*\)\s*$/, key => ' '.repeat(key.length))) : undefined;
+    if (binding) {
+      const cut = from + (binding.index || binding[0].length);
+      expressions.push({ start: from + sigil.length, end: cut }, { start: cut + 1, end: to, declares: true, rest: true });
+      return;
+    }
     expressions.push({ start: from + sigil.length, end: to, declares: svelteDeclares.test(text.slice(from, to)) });
   };
   const inside = (from, to) => {
@@ -378,7 +427,7 @@ function readSvelte(text) {
  *
  * @param {string} source
  * @param {string} filename
- * @param {(script: string, filename: string) => { imports: { start: number, end: number, own: boolean, names: string[] }[], code: number }} readScript
+ * @param {(script: string, filename: string) => { imports: { start: number, end: number, own: boolean, bound: { name: string, start: number, end: number }[] }[], code: number }} readScript
  *   the static imports of a script, with the names they bind and whether they are of the
  *   compile-time module, and where its code ends: before a comment that would hide what follows it here
  * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[], missed: number[] }}
@@ -402,12 +451,18 @@ export function viewComponent(source, filename, readScript) {
     const { imports, code } = readScript(source.slice(start, end), `component.${lang}`);
     show(start, start + code);
     if (end < view.length) view[end] = ';';
-    for (const { names: bound, own, ...at } of imports) {
+    const blank = (from, to) => { for (let index = from; index < to; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' '; };
+    for (const { bound: specifiers, own, ...at } of imports) {
+      const bound = specifiers.map(({ name }) => name);
       // Vue lets both scripts import the same thing.
       if (bound.length > 0 && bound.every(name => imported.has(name))) {
         const range = { start: start + at.start, end: start + at.end };
         if (own) repeated.push(range);
-        for (let index = range.start; index < range.end; index += 1) if (!/[\n\r]/.test(view[index])) view[index] = ' ';
+        blank(range.start, range.end);
+      } else {
+        for (const { name, start: from, end: to } of specifiers) {
+          if (imported.has(name)) blank(start + from, start + to + (/^\s*,/.exec(source.slice(start + to))?.[0].length ?? 0));
+        }
       }
       for (const name of bound) {
         imported.add(name);
@@ -426,7 +481,7 @@ export function viewComponent(source, filename, readScript) {
     const mentions = value => unescaped(value).search(name) >= 0;
     const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions, quiet)),
       ...styles.flatMap(style => styleExpressions(source, style, quiet))] : expressions;
-    for (const { start, end, statements, declares, opaque } of all) {
+    for (const { start, end, statements, declares, opaque, rest } of all) {
       const value = source.slice(start, end);
       if (!mentions(value)) continue;
       if (value.search(name) < 0 && (opaque || declares)) {
@@ -437,7 +492,7 @@ export function viewComponent(source, filename, readScript) {
       // A name that the template declares, or an expression in a language
       // that is not read: show the name alone, which is not a call, so the
       // compiler rejects it where it is.
-      const bare = [...value.matchAll(name)].find(match => opaque || (declares && !/^\s*\(/.test(value.slice(match.index + match[0].length))));
+      const bare = [...value.matchAll(name)].find(match => opaque || rest || (declares && !/^\s*\(/.test(value.slice(match.index + match[0].length))));
       if (bare) {
         view[start + bare.index - 1] = ';';
         show(start + bare.index, start + bare.index + bare[0].length);
@@ -446,11 +501,12 @@ export function viewComponent(source, filename, readScript) {
       }
       view[before] = statements ? '{' : /^\s*(?:\{|function\b|class\b)/.test(value) ? '+' : ';';
       show(start, end);
+      if (vue && value.includes('&')) decoded(value).split('').forEach((character, index) => { view[start + index] = character; });
       if (end < view.length) view[end] = statements ? '}' : ';';
     }
     // CSS has an env() too, whose argument is never in quotes.
     const known = [...scripts, ...all, ...quiet];
-    for (const { index } of source.matchAll(new RegExp(`${name.source}(?=\\s*\\(\\s*['"\`])`, 'gu'))) {
+    for (const { index } of source.matchAll(new RegExp(`${name.source}(?=\\s*\\(\\s*(?:['"\`]|&))`, 'gu'))) {
       if (!known.some(({ start, end }) => start <= index && index < end)) missed.push(index);
     }
   }

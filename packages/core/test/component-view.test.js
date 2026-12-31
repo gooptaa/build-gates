@@ -152,10 +152,24 @@ describe('env() in Vue and Svelte components (#151)', () => {
     }
   });
 
+  test('entities, blocks that declare, unquoted CSS, and imports that share a name', () => {
+    for (const [wrap, before, after] of [
+      [vue, '<p v-if="env(&quot;qa&quot;) &amp;&amp; a &lt;= b" :a="() =&gt; env(&#39;prod&#x27;)" />{{ env(&apos;qa&apos;) }}', '<p v-if="true &amp;&amp; a &lt;= b" :a="() =&gt; false" />{{ true }}'],
+      [svelte, "{#await env('qa') ? a : b then data}{data}{/await}{#await env('prod') ? a : b catch { message }}{/await}{#await env('qa')}{/await}", '{#await true ? a : b then data}{data}{/await}{#await false ? a : b catch { message }}{/await}{#await true}{/await}'],
+      [svelte, "{#each env('qa') ? a : b as [x, y = 1], i (f(x))}{/each}{#each env('qa') ? a : b}{/each}", '{#each true ? a : b as [x, y = 1], i (f(x))}{/each}{#each true ? a : b}{/each}'],
+    ]) assert.equal(markup(wrap, before), after);
+    const css = "<style>p { color: v-bind(env('qa') ? f('(') : 'blue'); top: v-bind( 'env(\"prod\")' ) }</style>";
+    assert.ok(compile(vue('') + css, 'A.vue').code.endsWith(css.replace("env('qa')", 'true').replace('env("prod")', 'false')));
+    const shared = `<script>import { ref } from 'vue';</script><script setup>${IMPORT}import x, { ref, computed } from 'vue';ref(env('qa'))</script>`;
+    assert.equal(compile(shared, 'A.vue').code, shared.replace(IMPORT, ';').replace("env('qa')", 'true'));
+    fails(svelte("{#each a as { b = env('qa') }}{/each}"), 'A.svelte', 'BG103');
+    fails(svelte('{#await a then env}{/await}'), 'A.svelte', 'BG103');
+  });
+
   test('a name written with an escape', () => {
     assert.equal(markup(vue, "{{ \\u0065nv('qa') }}<A :a=\"e\\u{6e}v('prod')\" />"), '{{ true }}<A :a="false" />');
     assert.equal(markup(svelte, "{\\u0065nv('qa')}"), '{true}');
-    fails(svelte("{#each \\u0065nv('qa') ? a : b as c}{/each}"), 'A.svelte', 'BG103');
+    fails(svelte("{#await a then \\u0065nv}{/await}"), 'A.svelte', 'BG103');
   });
 
   test('a script that does not parse is an error', () => {
