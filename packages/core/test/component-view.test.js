@@ -169,6 +169,7 @@ describe('env() in Vue and Svelte components (#151)', () => {
   test('a name written with an escape', () => {
     assert.equal(markup(vue, "{{ \\u0065nv('qa') }}<A :a=\"e\\u{6e}v('prod')\" />"), '{{ true }}<A :a="false" />');
     assert.equal(markup(svelte, "{\\u0065nv('qa')}"), '{true}');
+    for (const text of ['<p v-if="&#101;nv(\'qa\')" />', '<p v-if="env(\'q&#x61;\')" />']) fails(vue(text), 'A.vue', 'BG103');
     fails(svelte("{#await a then \\u0065nv}{/await}"), 'A.svelte', 'BG103');
   });
 

@@ -310,21 +310,25 @@ function vueExpressions(text, { start, end, html }, mentions, quiet) {
 
 const named = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
 
+const entities = () => /(?:&(?:quot|apos|amp|lt|gt|#\d{1,7}|#x[\da-f]{1,6});)+/gi;
+
+const decodeEntities = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(quot|apos|amp|lt|gt));/gi, (entity, hex, decimal, name) => {
+  const point = hex ? parseInt(hex, 16) : Number(decimal);
+  return name ? named[name.toLowerCase()] : point <= 0xffff ? String.fromCharCode(point) : entity;
+});
+
 /**
  * An expression as Vue reads it, with its HTML entities decoded, in the same number of
  * characters. The spaces go where they split neither an operator nor a string.
  */
 function decoded(value) {
   let quote;
-  return value.replace(/(?:&(?:quot|apos|amp|lt|gt|#\d{1,7}|#x[\da-f]{1,6});)+/gi, (entities, at) => {
-    const text = entities.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (entity, hex, decimal, name) => {
-      const point = hex ? parseInt(hex, 16) : Number(decimal);
-      return name ? named[name.toLowerCase()] : point <= 0xffff ? String.fromCharCode(point) : entity;
-    });
+  return value.replace(entities(), (encoded, at) => {
+    const text = decodeEntities(encoded);
     const closes = quote !== undefined && text.startsWith(quote);
     if (closes) quote = undefined;
     else if (quote === undefined && /["'`]$/.test(text)) quote = text.at(-1);
-    const padding = ' '.repeat(entities.length - text.length);
+    const padding = ' '.repeat(encoded.length - text.length);
     return closes || /[=<>&|!?*+-]/.test(value[at - 1] ?? '') ? text + padding : padding + text;
   });
 }
@@ -478,13 +482,15 @@ export function viewComponent(source, filename, readScript) {
       const point = parseInt(braced ?? four, 16);
       return point <= 0x10ffff ? String.fromCodePoint(point) : escape;
     });
-    const mentions = value => unescaped(value).search(name) >= 0;
+    const mentions = value => unescaped(vue ? decodeEntities(value) : value).search(name) >= 0;
     const all = vue ? [...templates.flatMap(template => vueExpressions(source, template, mentions, quiet)),
       ...styles.flatMap(style => styleExpressions(source, style, quiet))] : expressions;
     for (const { start, end, statements, declares, opaque, rest } of all) {
       const value = source.slice(start, end);
       if (!mentions(value)) continue;
-      if (value.search(name) < 0 && (opaque || declares)) {
+      // A name or a string with a letter written as an entity has no place to put the padding.
+      const spelledOut = vue && (value.match(entities()) ?? []).some(encoded => /[^\s"'`&|<>=!?:;,.+\-*/%()[\]{}\\]/.test(decodeEntities(encoded)));
+      if (spelledOut || (value.search(name) < 0 && (opaque || declares))) {
         missed.push(start);
         continue;
       }
