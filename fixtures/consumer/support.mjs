@@ -44,7 +44,15 @@ let replacements = 0;
 export async function replaceFile(path, text) {
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${replacements++}.tmp`);
   await writeFile(temporary, text);
-  await rename(temporary, path);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(temporary, path);
+    } catch (error) {
+      // Windows refuses while another process, such as the watcher, reads the file.
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt === 20) throw error;
+      await new Promise(done => { setTimeout(done, 50); });
+    }
+  }
 }
 
 /**

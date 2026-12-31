@@ -9,6 +9,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 
 ## Unreleased
 
+- When a watcher and another process built for different targets into one directory at the
+  same time, the watcher could forget a file it had built. A build for the other target
+  could then bundle that file (#167).
 - ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
   passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
   environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).
