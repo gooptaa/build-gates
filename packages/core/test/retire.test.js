@@ -98,6 +98,7 @@ describe('retire (#148)', () => {
     assert.equal(retire(`a()\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, 'a()\nexport {};\n[b].forEach(c)');
     assert.equal(retire(`import a from 'a'\n${IMPORT}if (env('old')) [b].forEach(c)`, options).code, "import a from 'a'\n;[b].forEach(c)");
     assert.equal(retire(`'use client'\n${IMPORT}// Why.\ngo(env('old'))`, options).code, "'use client'\nexport {};\n// Why.\ngo(true)");
+    assert.equal(after("if (env('old')) { const foo = 1; }\nx = eval('fo' + 'o');", true), "{ const foo = 1; }\nx = eval('fo' + 'o');");
     for (const kind of ['using', 'await using']) assert.equal(after(`if (env('old')) { ${kind} r = open(); r.go(); }\nb();`, true), `{ ${kind} r = open(); r.go(); }\nb();`);
   });
 
