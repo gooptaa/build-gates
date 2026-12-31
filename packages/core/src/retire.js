@@ -117,8 +117,7 @@ export function retire(source, { filename, resolution, names, value }) {
 
   const leave = (node, constant) => {
     left.push({ line: node.loc.start.line, column: node.loc.start.column + 1, value: constant });
-    // `env('a')in b`
-    return `${constant}${/[\p{ID_Continue}$]/u.test(source[node.end] ?? '') ? ' ' : ''}`;
+    return String(constant);
   };
 
   /** A node's text after the change, whatever becomes of it. */
@@ -278,6 +277,13 @@ export function retire(source, { filename, resolution, names, value }) {
     return undefined;
   }
 
+  /** Text in place of `source` from `start` to `end`, apart from a word on either side, as in `return!env('a')` and `env('a')in b`. */
+  function spaced(text, start, end) {
+    const word = /[\p{ID_Continue}$]/u;
+    const before = word.test(source[start - 1] ?? '') && word.test(text[0] ?? '') ? ' ' : '';
+    return `${before}${text}${word.test(source[end] ?? '') && word.test(text.at(-1) ?? '') ? ' ' : ''}`;
+  }
+
   /** A node's own text, with what changed inside it. */
   function render(node) {
     const pieces = [];
@@ -295,7 +301,7 @@ export function retire(source, { filename, resolution, names, value }) {
           end += rest[0].length;
         }
       }
-      pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : text ?? '', edge);
+      pieces.push(source.slice(at, start), edge, text === undefined ? render(child) : spaced(text ?? '', start, end), edge);
       at = end;
     }
     pieces.push(source.slice(at, node.end));
