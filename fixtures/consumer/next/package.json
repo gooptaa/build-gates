@@ -1,0 +1,10 @@
+{
+  "name": "build-gates-next-check",
+  "private": true,
+  "description": "The versions the Next.js consumer check installs. They stay out of the workspace, as Next.js brings its own Webpack. Dependabot updates this file.",
+  "devDependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

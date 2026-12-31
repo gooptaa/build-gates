@@ -12,6 +12,14 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - When a watcher and another process built for different targets into one directory at the
   same time, the watcher could forget a file it had built. A build for the other target
   could then bundle that file (#167).
+- The setup guide shows how to gate a whole Vue component, and warns about a form that
+  ships both sides: a gated boolean in a template. See
+  [setup](docs/guide/setup.md#vue-svelte-astro-and-mdx-files) (#151).
+- Tested and documented: Next.js 16 with `--webpack`, and why each environment needs its
+  own `distDir`. Turbopack isn't supported. See [setup](docs/guide/setup.md#nextjs)
+  (#152).
+- Tested and documented: Rsbuild, Rslib, Rolldown, tsdown and tsup. See
+  [setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup) (#154).
 - ESLint: `build-gates/no-indirect-gate`, off by default, reports an `env()` whose value is
   passed on, such as `export const isProd = env('PROD')`. Bundlers can then keep the other
   environment's code. See [the ESLint plugin](docs/guide/eslint.md#no-indirect-gate) (#168).
@@ -32,6 +40,9 @@ See [ADR 0011](docs/adr/0011-release-and-distribution.md).
 - After a build failed, or while one was still writing, the manifest could lose a file
   that another process had built into the same directory for the same target. A later
   build for another target could then bundle that file (#167).
+- The errors guide says what each tool prints when the plugin is missing, in the tool's
+  exact words, and what to check. See [missing
+  integration](docs/guide/errors.md#missing-integration) (#146).
 - Windows is supported and tested. Three things failed there (#150): the Vite dev
   server could miss an edit to the Build Gates config and go on serving the code
   compiled for the old one, `build-gates test` could not start `npm` or a package's

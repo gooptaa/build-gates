@@ -29,6 +29,18 @@ strict profile, including the build with the Build Gates adapter removed.
 - A real runtime fallback could mask configuration mistakes and silently ship
   the wrong target.
 
+- A `default` target that only explains the failure, so that the error says to add
+  the plugin (#146). Tested in December 2026 with the newest hosts:
+  - A file with that text, which no tool can parse. Webpack, Rspack, Vite and esbuild
+    point at the line. But a Vite server build then succeeds: Vite can resolve the
+    package, so it leaves the import to Node. Without a target, that build fails.
+  - A path that doesn't exist, with the message as its name. Every build failed, but
+    only Rollup and Node print the name. The messages of Webpack, Rspack and Vite no
+    longer say that the package doesn't export the path.
+
+  The [errors guide](../guide/errors.md#missing-integration) quotes each tool's own
+  message instead, and `npm run test:missing` checks that they are right.
+
 ## Consequences
 
 Explicit externalization can bypass resolution even with the strict Rollup

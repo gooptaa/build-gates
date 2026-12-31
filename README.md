@@ -118,6 +118,10 @@ it only warns. See [errors](docs/guide/errors.md).
 | Jest | 29.x and 30.2 and later 30.x, before `babel-jest`, `@swc/jest`, or another transformer | [examples/jest](examples/jest/README.md) |
 | ESLint (optional, editor feedback) | 9.x and 10.x, flat config | [examples/eslint](examples/eslint/README.md) |
 
+Rsbuild, Rslib, Rolldown, tsdown and tsup run one of these, and work with its plugin: see
+[setup](docs/guide/setup.md#rsbuild-rslib-rolldown-tsdown-and-tsup).
+[Next.js 16](docs/guide/setup.md#nextjs) works with `--webpack`, and not with Turbopack.
+
 On Node 22.18 and later 22.x, 24.11 and later 24.x, and 26.13 and later 26.x, on
 Linux, macOS and Windows.
 CI tests the oldest and newest of each range; see the
