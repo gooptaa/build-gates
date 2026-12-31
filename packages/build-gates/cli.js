@@ -640,8 +640,7 @@ async function init(args) {
   const { steps, done } = adapterSteps(cwd, findUpDir(cwd, dir => existsSync(join(dir, '.git'))));
   const checks = await checkSetup();
   const covered = name => checks.some(check => check.name === name && check.status === 'ok');
-  const { steps: runnerInputs, outside } = runnerSteps(cwd, await configFiles(configFile));
-  const runners = runnerInputs.filter(({ tool }) => !covered(tool === 'Nx' ? 'nx inputs' : 'turborepo inputs'));
+  const runners = runnerSteps(cwd, await configFiles(configFile)).filter(({ check }) => !covered(check));
   for (const { tool, file } of done) say(`${file} has the plugin for ${tool}.`);
   if (steps.length === 0 && done.length === 0) {
     say('\nNo supported build or test tool is in package.json. See https://github.com/gooptaa/build-gates/blob/main/docs/guide/setup.md');
@@ -653,7 +652,7 @@ async function init(args) {
 
   // What the steps above don't already say.
   const stepped = /^(?:target|hosts|.* adapter)$/;
-  const isStep = name => stepped.test(name) || (/^(?:nx|turborepo) inputs$/.test(name) && outside.length === 0);
+  const isStep = name => stepped.test(name) || runners.some(({ check, complete }) => check === name && complete);
   const found = checks.filter(({ name, status }) => (status === 'fail' || status === 'warn') && !isStep(name));
   if (found.length > 0) {
     say('\nbuild-gates doctor also found:\n');

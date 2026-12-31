@@ -1,7 +1,7 @@
 // What `build-gates init` writes and prints (issue #147): the config, and the
 // code that each of the project's tools needs. It edits no existing file.
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 const configExtensions = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'];
 const quote = name => (/['\\\n\r\u2028\u2029]/.test(name) ? JSON.stringify(name) : `'${name}'`);
@@ -117,33 +117,32 @@ export function adapterSteps(cwd, repository) {
   return { steps, done };
 }
 
+const runners = [
+  { tool: 'Nx', check: 'nx inputs', isRoot: dir => existsSync(join(dir, 'nx.json')), own: '{projectRoot}/', workspace: '{workspaceRoot}/',
+    code: inputs => `"inputs": ["default", { "env": "BUILD_GATES_TARGET" }${inputs}]`,
+    note: 'Add these to each target that builds or tests, or Nx can restore a build for another environment.' },
+  { tool: 'Turborepo', check: 'turborepo inputs', file: 'turbo.json', own: '', workspace: '$TURBO_ROOT$/',
+    // One that extends another belongs to a package.
+    isRoot: dir => existsSync(join(dir, 'turbo.json')) && !/"extends"\s*:/.test(readFileSync(join(dir, 'turbo.json'), 'utf8')),
+    code: inputs => `"env": ["BUILD_GATES_TARGET"],\n"inputs": ["$TURBO_DEFAULT$"${inputs}]`,
+    note: 'Add these to each task that builds or tests, and write each environment to its own output directory.' },
+];
+
 /**
- * The cache inputs for Nx or Turborepo, if the project is in such a workspace:
- * the config and the local files it imports. `outside` has those that no input
- * can name, as they aren't in the workspace.
+ * The cache inputs for Nx and Turborepo, for each whose workspace the project is
+ * in: the config and the local files it imports. `check` is doctor's for the
+ * same, and `complete` is false when a file is outside the workspace, where no
+ * input can name it.
  */
 export function runnerSteps(cwd, configFiles) {
   const path = (from, to) => relative(from, to).split(sep).join('/');
   const isInside = (dir, file) => !/^(?:\.\.\/|\.\.$|[A-Za-z]:|\/)/.test(path(dir, file));
-  for (const dir of upwards(cwd)) {
-    const turbo = join(dir, 'turbo.json');
-    const hasTurbo = existsSync(turbo) && !/"extends"\s*:/.test(readFileSync(turbo, 'utf8'));
-    const hasNx = existsSync(join(dir, 'nx.json'));
-    if (!hasTurbo && !hasNx) continue;
-    const inputs = (own, workspace) => configFiles.filter(file => isInside(dir, file))
-      .map(file => `, ${JSON.stringify(isInside(cwd, file) ? own + path(cwd, file) : workspace + path(dir, file))}`).join('');
-    const steps = [];
-    if (hasNx) {
-      steps.push({ tool: 'Nx', exists: true,
-        code: `"inputs": ["default", { "env": "BUILD_GATES_TARGET" }${inputs('{projectRoot}/', '{workspaceRoot}/')}]`,
-        note: 'Add these to each target that builds or tests, or Nx can restore a build for another environment.' });
-    }
-    if (hasTurbo) {
-      steps.push({ tool: 'Turborepo', file: path(cwd, turbo) || basename(turbo), exists: true,
-        code: `"env": ["BUILD_GATES_TARGET"],\n"inputs": ["$TURBO_DEFAULT$"${inputs('', '$TURBO_ROOT$/')}]`,
-        note: 'Add these to each task that builds or tests, and write each environment to its own output directory.' });
-    }
-    return { steps, outside: configFiles.filter(file => !isInside(dir, file)) };
-  }
-  return { steps: [], outside: [] };
+  return runners.flatMap(({ tool, check, file, isRoot, own, workspace, code, note }) => {
+    const root = [...upwards(cwd)].find(isRoot);
+    if (!root) return [];
+    const named = configFiles.filter(item => isInside(root, item));
+    const inputs = named.map(item => `, ${JSON.stringify(isInside(cwd, item) ? own + path(cwd, item) : workspace + path(root, item))}`);
+    return [{ tool, check, file: file && path(cwd, join(root, file)), exists: true, code: code(inputs.join('')), note,
+      complete: named.length === configFiles.length }];
+  });
 }

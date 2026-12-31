@@ -174,6 +174,16 @@ async function verifyRunners() {
     assert.match(output, /ok {4}turborepo inputs/);
     assert.deepEqual(init(app).steps, []);
   }
+  // An Nx workspace inside a Turborepo one: each has its own root.
+  const nested = join(esbuildRoot, 'nested');
+  const inner = join(nested, 'inner');
+  await mkdir(join(nested, '.git'), { recursive: true });
+  await mkdir(inner);
+  await writeFile(join(nested, 'turbo.json'), '{ "tasks": { "build": {} } }');
+  await writeFile(join(inner, 'package.json'), '{ "name": "inner", "type": "module", "scripts": { "build": "x" } }');
+  await writeFile(join(inner, 'nx.json'), '{}');
+  assert.deepEqual(init(inner, ['--environments', 'qa,prod']).steps.map(({ tool, file }) => [tool, file]), [['Nx', undefined], ['Turborepo', '../turbo.json']]);
+
   // No input can name a file outside the workspace: doctor's warning stays.
   const app = join(esbuildRoot, 'own/apps/shop');
   await writeFile(join(esbuildRoot, 'names.js'), "export default ['qa', 'prod'];\n");
