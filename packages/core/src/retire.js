@@ -171,8 +171,8 @@ export function retire(source, { filename, resolution, names, value }) {
     if (block.directives?.length > 0) return undefined;
     // `using` cleans up at the brace.
     if (block.body.some(({ kind }) => kind === 'using' || kind === 'await using')) return undefined;
-    // An escaped name isn't among the words that are counted.
-    if (block.body.some(({ type }) => /Declaration$/.test(type)) && source.includes('\\u')) return undefined;
+    // An escaped name isn't among the words that are counted, and `eval` can make one.
+    if (block.body.some(({ type }) => /Declaration$/.test(type)) && /\\u|\beval\b/.test(source)) return undefined;
     const count = countWords();
     const text = source.slice(block.start, block.end);
     for (const name of declaredNames(block.body)) {
