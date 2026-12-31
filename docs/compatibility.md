@@ -153,6 +153,7 @@ both.
 | Webpack, esbuild, strict Rollup, Jest CommonJS and ESM | All RFC-001 and RFC-002 cases still pass with compiler output. With a config that omits `E3`, the sources' `env('E3')` call fails each host with `BG102` and no artifact. Webpack and Rollup receive the compiler's source map. |
 | Vite dev server | The configured request serves compiler output with `true ? "marker-E3"`. |
 | Compiler unit tests (`npm run test:core`) | Binding resolution, aliases, shadowing, JSX and TSX, value contexts, every `BG101`–`BG104` form, and source-map positions after edits pass. |
+| Generated modules (`compile-properties.test.js`, #160) | 800 JavaScript and TypeScript modules, made of shadowed and hoisted names, missing semicolons, tokens that touch the call, and type positions, compile for two targets. Each does what its source does with an ordinary `env()`, nothing else in it changes, and its map gives the original positions. 400 modules with one unsupported use fail. Up to 300 modules from this repository and its dependencies keep every byte. `npm test` repeats the same seeds, and CI tries new ones each week. |
 
 The [contract](#contract-checks) and [browser](#browser-checks) checks verify
 each host's source maps.
