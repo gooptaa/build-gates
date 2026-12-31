@@ -79,14 +79,36 @@ function versionOf(file, fs) {
   return version;
 }
 
+/** The nearest path at or above `file` that a file system has, with what identifies it; it stays the same while a build writes to it. */
+function placeOf(file, fs) {
+  for (let path = file; ; path = dirname(path)) {
+    try {
+      const { dev, ino } = fs.statSync(path);
+      return { path, id: `${dev} ${ino}` };
+    } catch {
+      if (dirname(path) === path) return undefined;
+    }
+  }
+}
+
+/** Whether a host's file system object reaches the disk at `file`. A file can come or go meanwhile, so look again then. */
+function reachesDisk(file, fs) {
+  for (let tries = 0; tries < 3; tries += 1) {
+    const place = placeOf(file, fs);
+    const disk = placeOf(file, nodeFs);
+    if (place?.path === disk?.path && place?.id === disk?.id) return place !== undefined;
+  }
+  return false;
+}
+
 /**
  * The state for `file` in the file system that holds it. Hosts reach the disk
  * through different objects, such as graceful-fs, so compare the file itself.
+ * Not its time or size: another build can be writing it.
  */
 function stateFor(file, fs) {
   let states = onDisk;
-  const stat = fs === nodeFs ? undefined : statOf(file, fs);
-  if (fs !== nodeFs && (stat === undefined || stat.text !== statOf(file, nodeFs)?.text)) {
+  if (fs !== nodeFs && !reachesDisk(file, fs)) {
     if (!elsewhere.has(fs)) elsewhere.set(fs, new Map());
     states = elsewhere.get(fs);
   }
