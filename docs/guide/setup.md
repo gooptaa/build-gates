@@ -554,6 +554,8 @@ A `qa` build ships only `NewPanel`. The same goes for markup in the template, fo
 
 Some limits:
 
+- Text that looks like a call, such as `<p>env('qa')</p>`, is an error in a component that
+  imports `env`. Show it from a string: `{{ "env('qa')" }}`.
 - The component must import `env` itself, once, in a `<script>` block, not in a file that
   `src` names.
 - Templates in another language, such as Pug, can't use `env()`. The script can.

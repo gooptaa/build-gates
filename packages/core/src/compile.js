@@ -94,21 +94,30 @@ function excerpt(source, node) {
 /** `assert {` after a static import's or re-export's module specifier. */
 const assertAttributes = /(\b(?:from|import)\s*(["'])[^"'\n]*\2\s*)assert(\s*\{)/g;
 
-/** The static imports of the compile-time module in a component's script. One that doesn't parse has none, and fails later. */
-function importsOf(script, filename) {
-  if (!mentionsSpecifier(script)) return [];
+/**
+ * The static imports of the compile-time module in a component's script, and where its code
+ * ends: before a `//` comment on its last line. A script that doesn't parse fails later.
+ */
+function readScript(script, filename) {
+  const all = { imports: [], code: script.length };
+  const lastLine = script.slice(Math.max(...['\n', '\r', '\u2028', '\u2029'].map(character => script.lastIndexOf(character))) + 1);
+  if (!mentionsSpecifier(script) && !lastLine.includes('//')) return all;
   try {
-    return parseModule(script, filename).program.body
+    const ast = parseModule(script, filename);
+    const comment = ast.comments.at(-1);
+    if (comment?.type === 'CommentLine' && comment.end === script.length) all.code = comment.start;
+    all.imports = ast.program.body
       .filter(node => node.type === 'ImportDeclaration' && isSpecifierLiteral(node.source))
       .map(({ start, end, specifiers }) => ({ start, end, names: specifiers.map(({ local }) => local.name) }));
   } catch {
-    return [];
+    // Reported when the whole component is parsed.
   }
+  return all;
 }
 
 /** What to parse for a file: a component's view as one module, or the source itself. */
 const viewOf = (source, filename) => (isCompiledComponent(filename)
-  ? viewComponent(source, filename, importsOf) : { text: source, filename, repeated: [] });
+  ? viewComponent(source, filename, readScript) : { text: source, filename, repeated: [], missed: [] });
 
 /** `kind`: a file name whose extension says how to parse, when the file's own does not. */
 function parseModule(source, filename, kind = filename) {
@@ -414,6 +423,11 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
   const report = (code, node, message) => problems.push({
     code, message, file: filename, line: node.loc.start.line, column: node.loc.start.column + 1,
   });
+  for (const at of view.missed) {
+    const lines = source.slice(0, at).split(/\r\n|[\n\r\u2028\u2029]/);
+    problems.push({ code: codes.UNSUPPORTED_USE, file: filename, line: lines.length, column: lines.at(-1).length + 1,
+      message: 'this call is outside of the code that Build Gates reads in a component. If it is text, show it from a string, as in {{ "text" }}.' });
+  }
   const edits = new MagicString(source, { filename });
 
   const imports = ast.program.body.filter(node => node.type === 'ImportDeclaration'

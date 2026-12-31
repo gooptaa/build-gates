@@ -167,6 +167,8 @@ export function retire(source, { filename, resolution, names, value }) {
     const inner = render(block).slice(1, -1).trim();
     if (inner === '') return '';
     if (block.directives?.length > 0) return undefined;
+    // `using` cleans up at the brace.
+    if (block.body.some(({ kind }) => kind === 'using' || kind === 'await using')) return undefined;
     const count = countWords();
     const text = source.slice(block.start, block.end);
     for (const name of declaredNames(block.body)) {

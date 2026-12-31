@@ -54,6 +54,7 @@ describe('retire (#148)', () => {
     assert.equal(after("if (env('old')) { var a = 1; }\nlog(a);", false), 'if (false) { var a = 1; }\nlog(a);');
     assert.equal(after("const a = 1;\nif (env('old')) { const a = 2; go(a); }", true), 'const a = 1;\n{ const a = 2; go(a); }');
     assert.equal(after("a()\nif (env('old')) [b].forEach(c)", true), 'a()\n{ [b].forEach(c) }');
+    for (const kind of ['using', 'await using']) assert.equal(after(`if (env('old')) { ${kind} r = open(); r.go(); }\nb();`, true), `{ ${kind} r = open(); r.go(); }\nb();`);
   });
 
   test('in a component, simplifies the script and only replaces calls in the template', () => {
