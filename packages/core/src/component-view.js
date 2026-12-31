@@ -300,7 +300,7 @@ const plainImport = /import\s*\{\s*env\s*,?\s*\}\s*from\s*(["'])build-gates\/com
  * @param {string} source
  * @param {string} filename
  * @param {(text: string) => boolean} usesModule whether a script may import the compile-time module
- * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[] }}
+ * @returns {{ text: string, filename: string, end?: number, repeated: { start: number, end: number }[], scripts: { start: number, end: number }[] }}
  *   `filename` says how to parse it, `end` is where the last script ends, and
  *   `repeated` are imports that an earlier script already has.
  */
@@ -353,5 +353,5 @@ export function viewComponent(source, filename, usesModule) {
       if (end < view.length) view[end] = statements ? '}' : ';';
     }
   }
-  return { text: view.join(''), filename: `component.${lang}`, end: scripts.at(-1)?.end, repeated };
+  return { text: view.join(''), filename: `component.${lang}`, end: scripts.at(-1)?.end, repeated, scripts };
 }

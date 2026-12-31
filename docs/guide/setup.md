@@ -627,7 +627,8 @@ The `build-gates` command ships with the package.
 | --- | --- |
 | `build-gates init` | Writes the config and prints what to add for each tool. See [above](#start-with-init). |
 | `build-gates validate --all-targets src` | Compiles every module under `src` that uses `env()`, for every environment, without building. Finds errors in files no entry reaches yet. |
-| `build-gates list src` | Shows each `env()` call and the environments where it is true, and counts those that are true everywhere. `--target E3` shows what E3 turns on. `--name E3` shows the calls that name E3: read those before you remove it from the config. |
+| `build-gates list src` | Shows each `env()` call and the environments where it is true, and counts those that are true everywhere. `--target E3` shows what E3 turns on. `--name E3` shows the calls that name E3. |
+| `build-gates retire staging src` | Takes a finished environment or group out of the code. See [below](#retire-a-gate). |
 | `build-gates test --all-targets -- npm test` | Runs a command once per target, with the target set, and reports each result. |
 | `build-gates doctor` | Checks the config, target, installed tool versions, plugin setup, TypeScript resolution, sources, Nx or Turborepo cache inputs, and workspace libraries built with a plugin. |
 | `build-gates report --verify dist/build-gates.json --target E3` | Checks that a build's manifest matches the config and was built for E3. |
@@ -678,6 +679,39 @@ directories such as `.next` and `node_modules` directories inside the output,
 such as a server bundle's, but not `.git`, and it does not follow symbolic
 links. It decompresses `.gz`, `.br` and `.zst` files, and fails on one it cannot
 decompress. In a binary file it reports the byte offset.
+
+### Retire a gate
+
+When an environment is gone, or a feature has shipped everywhere, `retire` takes its name
+out of the code. It prints the change, and makes it when you add `--write`:
+
+```sh
+npx build-gates retire staging src                   # the environment is gone
+npx build-gates retire new-search src --as true      # the group's code now ships everywhere
+```
+
+```diff
+-  if (env('staging')) {
+-    showBanner();
+-  } else {
+-    track();
+-  }
+-  const title = env('new-search', 'qa') ? 'Search' : 'Find';
++  track();
++  const title = env('new-search', 'qa') ? 'Search' : 'Find';
+```
+
+- `--as false`, the default for an environment, removes the gated code. `--as true` keeps it
+  for every environment. A group needs one of the two.
+- A call that names others too keeps them: `env('staging', 'qa')` becomes `env('qa')`.
+- It simplifies `if`, `? :`, `&&`, `||` and `!` where the result is sure to do the same,
+  and removes the import when nothing uses it. Everywhere else, such as
+  `const on = env('staging')` or a Vue template's `v-if`, it writes `true` or `false` and
+  **lists the place for you to look at**.
+- It doesn't remove imports and variables that nothing uses any more. Run your linter,
+  formatter and tests after it.
+- Run it before you change the config, because every module has to compile. Then take the
+  name out of the config, and update CI and hosting that set the target.
 
 ## Recording the target in the output
 

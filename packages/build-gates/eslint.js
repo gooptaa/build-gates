@@ -213,7 +213,19 @@ const noRedundantGate = nestingRule({
 });
 
 const typeWrappers = new Set(['TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
-const tests = new Set(['IfStatement', 'ConditionalExpression', 'WhileStatement', 'DoWhileStatement', 'ForStatement']);
+const tests = new Set(['IfStatement', 'ConditionalExpression', 'DoWhileStatement']);
+const loops = new Set(['WhileStatement', 'ForStatement']);
+
+const passesOn = node => typeWrappers.has(node.type) || node.type === 'LogicalExpression' || node.type === 'ConditionalExpression'
+  || (node.type === 'UnaryExpression' && node.operator === '!');
+
+/** Whether `node` is in the condition of a loop, whose body esbuild and Rollup keep when it never runs (issue #201). */
+function decidesLoop(node) {
+  for (let child = node, { parent } = node; ; child = parent, { parent } = parent) {
+    if (loops.has(parent.type) && child === parent.test) return true;
+    if (!passesOn(parent)) return false;
+  }
+}
 
 /** Whether a condition uses the value of `node`, so that nothing passes it on. */
 function decidesHere(node) {
@@ -222,9 +234,7 @@ function decidesHere(node) {
     // The left side decides whether the right side runs.
     if (parent.type === 'LogicalExpression' && parent.operator !== '??' && child === parent.left) return true;
     if (parent.type === 'ExpressionStatement') return true;
-    const passes = typeWrappers.has(parent.type) || parent.type === 'LogicalExpression' || parent.type === 'ConditionalExpression'
-      || (parent.type === 'UnaryExpression' && parent.operator === '!');
-    if (!passes) return false;
+    if (!passesOn(parent)) return false;
   }
 }
 
@@ -233,14 +243,18 @@ const noIndirectGate = {
     type: 'suggestion',
     docs: { description: 'Disallow passing the value of env() on, which can keep the gated code in the build', url: `${docs}#no-indirect-gate` },
     schema: [],
-    messages: { indirect: '{{call}} is passed on instead of deciding here, so your bundler may keep the code that depends on it in every build. Use it in the condition itself.' },
+    messages: {
+      indirect: '{{call}} is passed on instead of deciding here, so your bundler may keep the code that depends on it in every build. Use it in the condition itself.',
+      loop: '{{call}} is the condition of a loop, and some bundlers keep the body of a loop that never runs. Put the loop in an if with the env() call.',
+    },
   },
   create(context) {
     return {
       Program(program) {
         if (!mentionsSpecifier(context.sourceCode.text)) return;
         for (const { node } of envCalls(context, program)) {
-          if (!decidesHere(node)) context.report({ node, messageId: 'indirect', data: { call: context.sourceCode.getText(node) } });
+          const messageId = decidesLoop(node) ? 'loop' : decidesHere(node) ? undefined : 'indirect';
+          if (messageId) context.report({ node, messageId, data: { call: context.sourceCode.getText(node) } });
         }
       },
     };

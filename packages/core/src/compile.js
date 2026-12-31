@@ -347,6 +347,12 @@ export function referencesCompileTime(source, filename, { runtimeOnly = false } 
     || otherModuleReferences(ast, filename).some(({ typeOnly }) => !(runtimeOnly && typeOnly)));
 }
 
+/** The parsed module of a file, with what of it is a component's script: all of it in a plain module. */
+export function parseSource(source, filename) {
+  const { text, filename: kind, scripts } = viewOf(source, filename);
+  return { ast: parseModule(text, filename, kind), scripts };
+}
+
 /**
  * Replace each `env('NAME')` call imported from `build-gates/compile-time`
  * with `true` when NAME is the target and `false` otherwise, and remove the
@@ -364,7 +370,7 @@ export function referencesCompileTime(source, filename, { runtimeOnly = false } 
  *   resolution: { config: { environments: readonly string[] }, target: string },
  *   sourceMap?: boolean,
  *   stamp?: string,
- *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }) => void,
+ *   onCall?: (call: { names: string[], environments: string[], line: number, column: number }, node: object) => void,
  * }} options `resolution` is the result of `resolveBuildGates`. `stamp`, from
  *   `targetStamp`, is appended as a legal comment (ADR 0016). `onCall` gets each
  *   call it replaces, in no particular order, with the environments where it is true.
@@ -477,7 +483,7 @@ export function transform(source, { filename, resolution, sourceMap = true, stam
     }
     if (unknown.length > 0) return;
     onCall?.({ names: values, line: call.loc.start.line, column: call.loc.start.column + 1,
-      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) });
+      environments: environments.filter(environment => expanded.some(names => names.includes(environment))) }, call);
     const value = expanded.some(names => names.includes(target));
     edits.overwrite(call.start, call.end, replacement(source, call, value));
   };

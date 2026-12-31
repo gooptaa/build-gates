@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { retire } from '../src/index.js';
+
+const resolution = { config: { environments: ['old', 'qa', 'prod'], groups: { g: ['old', 'qa'] } }, target: 'qa' };
+const IMPORT = "import { env } from 'build-gates/compile-time';\n";
+const change = (code, value, filename = 'a.tsx') => retire(IMPORT + code, { filename, resolution, names: new Set(['old']), value });
+/** The code after the change, without the import; `keeps` says whether that has to be there. */
+function after(code, value, { keeps = false, filename } = {}) {
+  const result = change(code, value, filename);
+  assert.equal(result.code.startsWith(IMPORT), keeps, result.code);
+  return result.code.replace(IMPORT, '');
+}
+
+describe('retire (#148)', () => {
+  test('keeps one side of an if, at its own indentation', () => {
+    const code = "function f() {\n  if (env('old')) {\n    const a = 1;\n    // Why.\n    go(a);\n  } else {\n    other();\n  }\n}";
+    assert.equal(after(code, true), 'function f() {\n  const a = 1;\n  // Why.\n  go(a);\n}');
+    assert.equal(after(code, false), 'function f() {\n  other();\n}');
+    assert.equal(after("a();\nif (env('old')) {\n  b();\n}\nc();", false), 'a();\nc();');
+  });
+
+  test('keeps an else if chain', () => {
+    const code = "if (x) a();\nelse if (env('old')) b();\nelse c();";
+    assert.equal(after(code, true), 'if (x) a();\nelse b();');
+    assert.equal(after(code, false), 'if (x) a();\nelse c();');
+    assert.equal(after("if (x) a();\nelse if (env('old')) b();", false), 'if (x) a();');
+  });
+
+  test('simplifies expressions', () => {
+    for (const [code, yes, no] of [
+      ["x = env('old') ? a : b;", 'x = a;', 'x = b;'], ["x = !env('old') && a;", 'x = false;', 'x = a;'],
+      ["x = () => env('old') ? { a } : b;", 'x = () => ({ a });', 'x = () => b;'], ["x = 1 + (env('old') ? a : b);", 'x = 1 + (a);', 'x = 1 + (b);'],
+      ["env('old') && a();", 'a();', ''], ["x = env('old') || (a, b);", 'x = true;', 'x = (a, b);'],
+      ["x = <p>{env('old') && <b />}</p>;", 'x = <p><b /></p>;', 'x = <p></p>;'],
+    ]) assert.deepEqual([after(code, true), after(code, false)], [yes, no]);
+  });
+
+  test('a call that names others too keeps them', () => {
+    assert.equal(after("x = env('old', 'qa');", false, { keeps: true }), "x = env('qa');");
+    assert.equal(after("x = env('old', 'qa');", true), 'x = true;');
+    assert.equal(after("x = env('g') && env('old');", false, { keeps: true }), "x = env('g') && false;");
+  });
+
+  test('lists what stays for a person to look at', () => {
+    assert.deepEqual(change("const on = env('old');\nwhile (env('old')) a();", false).left, [
+      { line: 2, column: 12, value: false }, { line: 3, column: 8, value: false },
+    ]);
+    assert.deepEqual(change("if (env('old')) a();", false).left, []);
+  });
+
+  test('keeps what other code could need', () => {
+    assert.equal(after("if (env('old')) { var a = 1; }\nlog(a);", false), 'if (false) { var a = 1; }\nlog(a);');
+    assert.equal(after("const a = 1;\nif (env('old')) { const a = 2; go(a); }", true), 'const a = 1;\n{ const a = 2; go(a); }');
+    assert.equal(after("a()\nif (env('old')) [b].forEach(c)", true), 'a()\n{ [b].forEach(c) }');
+  });
+
+  test('in a component, simplifies the script and only replaces calls in the template', () => {
+    const vue = `<script setup>\n${IMPORT}const a = env('old') ? 1 : 2;\n</script>\n<template>\n  <p v-if="env('old')">{{ env('old') ? 'x' : 'y' }}</p>\n</template>\n`;
+    const { code, left } = retire(vue, { filename: 'A.vue', resolution, names: new Set(['old']), value: true });
+    assert.equal(code, "<script setup>\nconst a = 1;\n</script>\n<template>\n  <p v-if=\"true\">{{ 'x' }}</p>\n</template>\n");
+    assert.deepEqual(left, [{ line: 6, column: 12, value: true }]);
+  });
+
+  test('a module that does not name it is not changed', () => {
+    assert.equal(change("env('qa') && a();", false), null);
+    assert.equal(retire('a();', { filename: 'a.js', resolution, names: new Set(['old']), value: true }), null);
+  });
+});

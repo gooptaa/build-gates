@@ -186,6 +186,7 @@ const cases = [
     ['early-return', "`if (!env('E3')) return;` in a function"],
     ['callback', 'A gate inside a callback'],
     ['switch', "`switch (env('E3'))`"],
+    ['while', "`while (env('E3')) { … }`, and `for`"],
   ]],
   ['The value passed through code first', [
     ['local-const', "`const on = env('E3'); if (on)`"],

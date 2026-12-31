@@ -98,6 +98,8 @@ export const isProd = env('PROD');           // reported: a Vue template would k
 const features = { search: env('PROD') };    // reported
 function run(on = env('PROD')) { /* … */ }   // reported: every bundler keeps the code
 
+while (env('PROD') && more()) { /* … */ }    // reported: esbuild and Rollup keep the body
+
 if (env('PROD')) { /* … */ }                 // fine, and so are ? : and && and ||
 const title = env('PROD') ? 'New' : 'Old';   // fine: the condition is here
 ```

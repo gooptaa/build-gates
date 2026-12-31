@@ -18,6 +18,7 @@ export {
 export { componentExtensions, componentReferencesCompileTime, unsupportedFileReason } from './components.js';
 export { isCompiledComponent } from './component-view.js';
 export { inlineScripts } from './html.js';
+export { retire } from './retire.js';
 export { supportedNode, unsupportedNodeHint } from './node-version.js';
 export { beginOutputs, combineOutputs, settleOutputs, settlePromised } from './outputs.js';
 export { createProvenanceCheck, manifestRecords, stampComment, stampsIn, targetStamp, mentionsStamp } from './provenance.js';

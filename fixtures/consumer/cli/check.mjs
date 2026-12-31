@@ -126,6 +126,30 @@ async function verifyValidate() {
     await rm(join(root, 'src/Notes.svelte'));
   }
 
+  // retire (#148): prints the change, and makes it with --write.
+  const finished = "import { env } from 'build-gates/compile-time';\nif (env('E3')) {\n  gone();\n} else {\n  kept();\n}\nexport const on = env('E3');\n";
+  await mkdir(join(root, 'finished'));
+  await writeFile(join(root, 'finished/a.js'), finished);
+  try {
+    const printed = cli(['retire', 'E3', 'finished']);
+    assert.match(printed, /^-if \(env\('E3'\)\) \{$/m);
+    assert.match(printed, /^\+kept\(\);$/m);
+    assert.match(printed, /Nothing was written/);
+    assert.equal(await readFile(join(root, 'finished/a.js'), 'utf8'), finished);
+    cli(['retire', 'E33', 'finished'], { fails: /E33 is not a configured/ });
+    cli(['retire', 'E3', '--as', 'maybe', 'finished'], { fails: /--as is true or false/ });
+    // Nothing is written while a module doesn't compile.
+    await writeFile(join(root, 'finished/b.js'), "import { env } from 'build-gates/compile-time';\nenv('E33');\n");
+    cli(['retire', 'E3', '--write', 'finished'], { fails: /\[BG102\][^]*Nothing was changed/ });
+    assert.equal(await readFile(join(root, 'finished/a.js'), 'utf8'), finished);
+    await rm(join(root, 'finished/b.js'));
+    const done = cli(['retire', 'E3', '--write', 'finished']);
+    assert.match(done, /finished\/a\.js:7:19\s+false/);
+    assert.equal(await readFile(join(root, 'finished/a.js'), 'utf8'), 'kept();\nexport const on = false;\n');
+  } finally {
+    await rm(join(root, 'finished'), { recursive: true });
+  }
+
   // Usage errors exit with 2 and run nothing.
   cli(['validate', '--target', 'E3', '--all-targets'], { fails: usageError });
   cli(['validate', '--target', 'E3', 'missing-dir'], { fails: /missing-dir does not exist/ });
