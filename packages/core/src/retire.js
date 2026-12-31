@@ -199,7 +199,13 @@ export function retire(source, { filename, resolution, names, value }) {
   }
 
   /** A statement's text with a semicolon where what follows `at` would join it. */
-  const terminated = (at, text) => (/[;}]$/.test(text) || /^[ \t]*\r?\n\s*(?![[(`+\-/*<,.?%&|^=\s])|^\s*(?:\}|$)/.test(source.slice(at)) ? text : `${text};`);
+  function terminated(at, text) {
+    if (text.endsWith(';')) return text;
+    const next = source.slice(at).replace(/^(?:\s|\/\/.*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)+/, '');
+    // A brace can end a block, or an object that what follows would join.
+    if (text.endsWith('}')) return /^[[(`+\-/<]/.test(next) || /^[ \t]*(?!else\b|while\b)[^\s}/]/.test(source.slice(at)) ? `${text};` : text;
+    return /^[ \t]*\r?\n\s*(?![[(`+\-/*<,.?%&|^=\s])|^\s*(?:\}|$)/.test(source.slice(at)) ? text : `${text};`;
+  }
 
   /** An `if` whose test became a constant: its text, or null when nothing is left. */
   function renderIf(node, parent) {
